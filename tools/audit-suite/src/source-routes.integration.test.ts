@@ -32,8 +32,8 @@ import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.
 
 const GUIDE = readFileSync(new URL('../../../docs/audit-events.md', import.meta.url), 'utf8');
 
-/** What the two mocks below are told by a test: the certificate of the stand-in of the lookup destination, and whether the policy lets a holder of the sensitive-properties grant reveal. */
-const switches = vi.hoisted(() => ({ ca: '', reveals: false }));
+/** What the mock below is told by a test: the certificate of the stand-in of the lookup destination. */
+const switches = vi.hoisted(() => ({ ca: '' }));
 
 // the stand-in is on the loopback address, which the real transport refuses to send to
 vi.mock(import('../../../services/api/src/lookup/transport.js'), async (original) => {
@@ -41,23 +41,10 @@ vi.mock(import('../../../services/api/src/lookup/transport.js'), async (original
   return { ...actual, createLookupTransport: () => actual.createLookupTransport({ resolve: () => Promise.resolve(['127.0.0.1']), ca: switches.ca, permitAddress: (address) => address === '127.0.0.1' }) };
 });
 
-// no one may reveal in the application as it starts; the calls that need a person who may switch it on, as the API's own tests do
-vi.mock(import('@neburyx/ee-policy'), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    createPolicyExtension: () => {
-      const extension = actual.createPolicyExtension();
-      // the application's own policy, but where a call needs a person who may reveal
-      return { ...extension, policyProvider: (context: Parameters<NonNullable<typeof extension.policyProvider>>[0]) => (switches.reveals ? actual.createRolePolicy({ ...context, reveal: true }) : extension.policyProvider?.(context)) };
-    },
-  };
-});
-
 const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
 type Setup = NonNullable<Parameters<typeof install>[1]>;
-type Need = 'reveal' | 'tested source';
+type Need = 'tested source';
 
 const OWNER = marked('Synthetic Owner');
 /** The text a person searches for, which the widgets hold under a property that is not masked. */
@@ -177,7 +164,6 @@ afterAll(async () => {
 });
 
 function setupOf(need: Need | undefined): Setup {
-  switches.reveals = need === 'reveal';
   return { env, declares: DECLARES, answers: need === 'tested source' ? (call) => testedSource(call) ?? graph(call) : graph };
 }
 
@@ -249,7 +235,7 @@ const signed = (what: string, status: number, events: readonly Expected[], ask: 
 });
 
 const revealing = (status: number, events: readonly Expected[], ask: Ask, answered?: Call['answered']): Call =>
-  needing('reveal', signed('for values, by a person who may reveal them', status, [durable('sensitive.access'), ...events], ask, answered, { granted: true, asksForValues: true }));
+  signed('for values, by a person who may reveal them', status, [durable('sensitive.access'), ...events], ask, answered, { granted: true, asksForValues: true });
 const notRevealing = (status: number, events: readonly Expected[], ask: Ask, answered?: Call['answered']): Call =>
   signed('for values, by a person who may not reveal them', status, [queued('sensitive.access', 'denied'), ...events], ask, answered, { asksForValues: true });
 
@@ -406,8 +392,6 @@ const CALLS: Calls = {
       unknownSource('entity.load', async () => get(`/v1/entities/${OTHER}/widget/W-1`)),
       signed('of a widget that is not there', 404, [INDEXES, durable('entity.load')], async () => get(`/v1/entities/demo/widget/${ABSENT}`)),
       notRevealing(200, [INDEXES, durable('entity.load')], readsEntity, hidesOwner),
-      // the application as it starts offers the reveal to no one, the holder of the grant included, and records nothing for the asking
-      signed('for values, by a holder of the grant in the application as it starts', 200, [INDEXES, durable('entity.load')], readsEntity, hidesOwner, { granted: true, asksForValues: true }),
     ],
   },
   'POST /v1/entities/lookup': {

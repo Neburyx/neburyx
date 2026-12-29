@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { communityDecision } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import Fastify from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -166,6 +167,30 @@ describe('every route that takes mask, for a person the policy masks', () => {
       expect(response.json(), `mask ${String(mask)}`).toMatchObject(where === 'body' ? { body: { kept: 1, mask: true } } : { query: { kept: '1', mask: 'true' } });
       expect(response.headers['x-neburyx-mask-floor'], `mask ${String(mask)}`).toBe('policy');
     }
+    await app.close();
+  });
+
+  it.each(Object.entries(MASKED_ROUTES))('reaches the handler of %s with the mask on for a person who may reveal and did not ask, with nothing on record', async (route, where) => {
+    const app = Fastify();
+    const recorded: string[] = [];
+    const masks: PolicyProvider = {
+      authorizeSource: () => Promise.resolve({ allowed: true }),
+      decidePerson: () => Promise.resolve({ ...communityDecision(), maskSensitive: true, sensitiveGrant: true, mayReveal: true, policyVersion: 'investigator.g1' }),
+      decideSource: () => Promise.resolve({ ...communityDecision(), maskSensitive: true, sensitiveGrant: true, mayReveal: true, policyVersion: 'investigator.g1.s1.m1' }),
+    };
+    resolvePrincipals(app, { resolve: () => Promise.resolve(viewer) }, { record: () => Promise.resolve() });
+    raiseMaskFloor(app, masks, { declaredTypesOf: undefined, sourceOf: () => Promise.resolve({ sourceId: 'demo', configured: true }), record: () => Promise.resolve(void recorded.push('revealed')), refused: () => Promise.resolve(void recorded.push('denied')) });
+    const [method, path = ''] = route.split(' ');
+    app.route({ method: method === 'GET' ? 'GET' : 'POST', url: path, config: { permission: 'principal' }, handler: (request) => Promise.resolve({ body: request.body ?? null, query: request.query }) });
+    const url = path.replace(/:[A-Za-z]+/g, 'x');
+    for (const mask of [undefined, true]) {
+      const response =
+        where === 'body'
+          ? await app.inject({ method: 'POST', url, payload: { kept: 1, ...(mask === undefined ? {} : { mask }) } })
+          : await app.inject({ method: 'GET', url: `${url}?kept=1${mask === undefined ? '' : `&mask=${String(mask)}`}` });
+      expect(response.json(), `mask ${String(mask)}`).toMatchObject(where === 'body' ? { body: { kept: 1, mask: true } } : { query: { kept: '1', mask: 'true' } });
+    }
+    expect(recorded).toEqual([]);
     await app.close();
   });
 

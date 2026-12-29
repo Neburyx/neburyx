@@ -9,7 +9,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { memoryAppStore, memoryStoreWith, LOCAL_IDENTITY, type MemoryAppStore } from '../testing/app-store.js';
 import { entityCalls, entityRows, plainNode } from '../testing/entity-fixtures.js';
-import { TestExecutor } from '../testing/gate.js';
+import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -29,6 +29,7 @@ const mapping = parseMapping(
       entities: [
         { type: 'widget', label: 'Widget', stable_id: 'widgetId', display: { name: 'Widget record' } },
         { type: 'gadget', label: 'Gadget', stable_id: 'gadgetId', title: '{gadgetName}', pii: [{ property: 'gadgetName', class: 'name' }] },
+        { type: 'tag', label: 'Tag', stable_id: 'code', search: ['code'], title: '{code}', display: { name: 'Tag' }, pii: [{ property: 'code', class: 'name' }] },
       ],
       relationships: [{ type: 'LINKS', from: 'widget', to: 'gadget' }],
     }),
@@ -43,7 +44,7 @@ const body = (overrides: Record<string, unknown> = {}) => ({ sourceId: 'demo', e
 
 async function started(answer: ExecuteOutcome = entityRows(WIDGET), store: MemoryAppStore = memoryAppStore()) {
   const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), () => Promise.resolve(answer)));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor }).gate });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS });
   const post = (payload: object, url = '/v1/investigations') => app.inject({ method: 'POST', url, payload });
   return { app, store, executor, post };
 }
@@ -90,6 +91,16 @@ describe('POST /v1/investigations', () => {
     const other = await started();
     expect(openInvestigationResponseSchema.parse((await other.post(body())).json()).investigation.title).toBe('Widget record W-1');
     await other.app.close();
+  });
+
+  it('keeps a keyed personal-data value out of the stored title of an entity opened with mask false', async () => {
+    const tag = plainNode(['Tag'], { code: 'Ana Silva' });
+    const { app, store, post } = await started(entityRows(tag));
+    const response = await post({ sourceId: 'demo', entity: { sourceId: 'demo', entityType: 'tag', value: 'Ana Silva' }, mask: false });
+    expect(response.statusCode, response.body).toBe(201);
+    expect(store.investigations[0]?.title).toContain('Tag');
+    expect(store.investigations[0]?.title).not.toContain('Ana Silva');
+    await app.close();
   });
 
   it('stores and answers the real stable ID of an entity made only of dots', async () => {

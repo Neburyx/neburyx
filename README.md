@@ -66,10 +66,11 @@ network or behind a proxy that others can reach. [Set up sign-in](docs/identity.
 on for a fresh install; the app's port stays on `127.0.0.1` there too, and other machines reach an
 isolated test deployment through a TLS proxy only. A signed-in person reads a source only with a grant
 for it ([Give people access to sources](docs/grants.md)). With sign-in on, every person sees the values of the properties the
-mapping marks as personal data (`pii`) masked, whatever their role. A role can also have entity types
+mapping marks as personal data (`pii`) masked; only a person whose grant allows it can turn masking off, and each time is
+recorded ([sensitive-properties grant](docs/grants.md#the-sensitive-properties-grant)). A role can also have entity types
 and relationship types hidden from it, with `hidden_types` rules in the mapping
-([restricted types](docs/technical-architecture.md#restricted-types)). Where neither applies, a role
-does not limit what data a person reads in a source they may read.
+([restricted types](docs/technical-architecture.md#restricted-types)). Beyond these a role does not limit what data a
+person reads in a source they may read.
 
 ## Quickstart
 

@@ -227,8 +227,26 @@ describe('the routes that take mask', () => {
   });
 });
 
+/**
+ * The kinds of copy asked again elsewhere, each with its own rig: an evidence pack (`ee/evidence/src/pack-reveal.test.ts`), the checked list of an agent run (`profile/ee-ai-reveal.test.ts`), the approval of an outside lookup
+ * (`lookup/send.test.ts`) and a screening (`ee/ask/src/assistant/screening-masked.test.ts`).
+ */
 describe('the copies made under a reveal, once the grant that permitted it is gone', () => {
   const VALUE = 'Zed Marker';
+
+  it('does not send the stored reply of a pattern run made with values again', async () => {
+    let person: Principal = holding(FUZZ_SOURCE);
+    const app = await appFor(() => person);
+    const run: Case = { name: 'run a pattern', method: 'POST', url: '/v1/patterns/run', body: { sourceId: FUZZ_SOURCE, definition: { anchorType: 'widget', steps: [{ relationshipTypes: ['USES'], direction: 'out', arrivesAt: 'phone' }] }, anchor: WIDGET_ANCHOR }, shows: true };
+    const key = 'reveal-sweep-replayed-run';
+    const made = await app.send(run, false, key);
+    expect(made).toMatchObject({ code: 'served' });
+    expect(made.marked).toBeGreaterThan(0);
+    // sent again from what was stored: nothing is read
+    expect(await app.send(run, false, key)).toMatchObject({ code: 'served', marked: made.marked, reads: 0 });
+    person = { ...holding(), grantsVersion: 2 };
+    expect(await app.send(run, false, key)).toMatchObject({ code: 'CONFLICT', marked: 0, reads: 0 });
+  });
   const sentence = (cite: string) => `{"sentences":[{"text":"Widget ${VALUE} W-1 is listed.","cites":["${cite}"]}]}`;
 
   it('each held a value while the grant stood, none gives one afterwards, and no log line or event ever held one', async () => {
@@ -283,5 +301,33 @@ describe('the copies made under a reveal, once the grant that permitted it is go
     expect(JSON.stringify([lines, events, rig.events])).not.toContain(VALUE);
     // the record of a model call keeps what was sent, values included: no route reads it, and it leaves with the retention period
     expect(JSON.stringify([rig.turnRuns, rig.summaryRuns])).toContain(VALUE);
+  }, 60_000);
+
+  it('leaves a copy made before the switch was on as it was made: masked', async () => {
+    const person: Principal = { ...LOCAL_PRINCIPAL, ...grantedOn(true) };
+    let switched = false;
+    const before = createRolePolicy();
+    const since = revealingPolicy();
+    const now = () => (switched ? since : before);
+    const policy: PolicyProvider = { authorizeSource: (request) => now().authorizeSource(request), decidePerson: async (request) => (await now().decidePerson?.(request)) ?? { allowed: false, reason: 'no-role' }, decideSource: async (request) => (await now().decideSource?.(request)) ?? { allowed: false, reason: 'no-role' } };
+    const events: AuditEvent[] = [];
+    const sink: AuditSink = { record: (event) => Promise.resolve(void events.push(event)) };
+    const principals = { resolve: () => Promise.resolve(person), current: () => Promise.resolve(person), again: () => Promise.resolve(person) };
+    const rig = await startDeliveryRig({ sink }, { policy, principals, auditMember: sink, name: (id) => `${VALUE} ${id}` });
+    const ask = (url: string) => rig.app.inject({ method: 'GET', url, headers: { [REVEAL_MARKER_HEADER]: '6f1c3a52-9d2e-4a58-9a57-0f4a1c2b3d4e' } });
+
+    rig.stub.script(ROUTE_TO_W1, DONE, sentence('r1'));
+    expect((await rig.turn('Which of these is listed?', { mask: false })).statusCode).toBe(200);
+    await rig.threadWritten(1);
+    const made = await rig.post(`/v1/investigations/${rig.investigationId}/exports`, { kind: 'view', format: 'json', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], mask: false }, { 'idempotency-key': 'before-the-switch' });
+    expect(made.statusCode, made.body).toBe(201);
+
+    switched = true;
+    // the person may reveal now, and a fresh read says so
+    expect((await ask(`/v1/entities/demo/widget/W-1?mask=false`)).body).toContain(VALUE);
+    const thread = await ask(`${rig.threadUrl}?mask=false`);
+    const file = await ask(`/v1/exports/${made.json<{ readonly id: string }>().id}/download?mask=false`);
+    expect([thread.statusCode, thread.body.includes(VALUE), file.statusCode, file.body.includes(VALUE)]).toEqual([200, false, 200, false]);
+    await rig.stop();
   }, 60_000);
 });

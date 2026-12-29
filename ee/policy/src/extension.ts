@@ -7,7 +7,7 @@ export function createPolicyExtension(): ProfileExtension {
   return {
     name: 'policy',
     routeGroups: [],
-    policyProvider: ({ typeRestrictionsOf }) => createRolePolicy({ typeRestrictionsOf }),
+    policyProvider: ({ typeRestrictionsOf }) => createRolePolicy({ typeRestrictionsOf, reveal: true }),
     commands: createGrantCommands(),
   };
 }

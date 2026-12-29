@@ -14,7 +14,6 @@
     "@neburyx/ee-audit": "workspace:*",
     "@neburyx/ee-auth": "workspace:*",
     "@neburyx/ee-evidence": "workspace:*",
-    "@neburyx/ee-policy": "workspace:*",
     "@neburyx/test-containers": "workspace:*",
     "@neburyx/test-idp": "workspace:*",
     "@neburyx/test-register": "workspace:*",

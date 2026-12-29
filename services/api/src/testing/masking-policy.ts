@@ -17,6 +17,6 @@ export function maskingPolicy(on: () => boolean = () => true, onSources: () => b
   };
 }
 
-/** The role policy with the reveal switched on, which only tests do, and an Investigator who holds or lacks the sensitive-properties grant on `demo`. */
+/** The role policy with the reveal switched on, as the application's extension has it, and an Investigator who holds or lacks the sensitive-properties grant on `demo`. */
 export const revealingPolicy = (): PolicyProvider => createRolePolicy({ reveal: true });
 export const grantedOn = (viewSensitive: boolean) => ({ role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive }] });

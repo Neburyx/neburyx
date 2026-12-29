@@ -16,14 +16,16 @@ describe('the policy extension', () => {
     expect(await policy?.authorizeSource({ principal, sourceId: 'other' })).toEqual({ allowed: false, reason: 'no-grant' });
   });
 
-  it('never says that anyone may turn masking off, a holder of the grant included', async () => {
+  it.each([
+    ['administrator', false, true],
+    ['investigator', true, true],
+    ['investigator', false, false],
+    ['viewer', true, false],
+  ] as const)('lets a person turn masking off only with the grant: %s, sensitive flag %s, may %s, and masked until they ask', async (role, viewSensitive, may) => {
     const policy = createPolicyExtension().policyProvider?.({ typeRestrictionsOf: () => undefined });
-    for (const role of ['administrator', 'investigator'] as const) {
-      const principal = { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role, grantsVersion: 1, grants: [{ sourceId: 's', viewSensitive: true }] };
-      for (const decision of [await policy?.decidePerson?.({ principal }), await policy?.decideSource?.({ principal, sourceId: 's' })]) {
-        expect(decision).toMatchObject({ allowed: true, maskSensitive: true });
-        expect(decision).not.toHaveProperty('mayReveal');
-      }
+    const principal = { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role, grantsVersion: 1, grants: [{ sourceId: 's', viewSensitive }] };
+    for (const decision of [await policy?.decidePerson?.({ principal }), await policy?.decideSource?.({ principal, sourceId: 's' })]) {
+      expect(decision).toMatchObject({ allowed: true, maskSensitive: true, mayReveal: may });
     }
   });
 });

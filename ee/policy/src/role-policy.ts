@@ -15,7 +15,7 @@ export interface RolePolicyOptions {
    * it must be a function of the principal's role and grants, which the session lookup reads. An answer that comes from anywhere else would change a decision without changing its version.
    */
   readonly sensitiveGrantOf?: (principal: ResolvedPrincipal) => Promise<boolean>;
-  /** Whether a holder of the sensitive-properties grant may turn masking off. Off unless given: the application's extension does not give it, so no one may. */
+  /** Whether a holder of the sensitive-properties grant may turn masking off. Off unless given: the application's extension gives it. */
   readonly reveal?: boolean;
   /**
    * What the mapping hides from each role on each source. A policy given it restricts those types and says that it enforces the rules; one not given it says nothing, so a mapping with a rule does not start under it.

@@ -42,7 +42,7 @@ Six invariants hold in every part of the code; the sections below say where each
 Two scope statements the rest of the page relies on:
 
 - **One organization per deployment.** There is no tenant column anywhere in the schema.
-- **Access is per source, and marked values are masked.** A signed-in person reads a source only with a grant for it, and sees the values of its `pii` properties masked, whatever their role. Beyond that a role hides inside a source only the entity types and relationship types a `hidden_types` rule of the mapping file names ([restricted types](#restricted-types); [Identity, roles and access](#identity-roles-and-access)).
+- **Access is per source, and marked values are masked.** A signed-in person reads a source only with a grant for it, and sees the values of its `pii` properties masked; only an Administrator, or an Investigator with the sensitive-properties grant, can turn masking off ([Masking](#masking)). Beyond that a role hides inside a source only the entity types and relationship types a `hidden_types` rule of the mapping file names ([restricted types](#restricted-types); [Identity, roles and access](#identity-roles-and-access)).
 
 ## The image and its processes
 
@@ -1193,11 +1193,11 @@ The mapping may set a `link` template per entity type and an `evidence_link` per
 
 ## Masking
 
-Masking replaces the value of a `pii` property with its class mask. It is on when a request sends `mask: true`, or when the policy masks the person: the role policy does so for every role (`maskSensitive`, `ee/policy/src/role-policy.ts`), and with no `auth.mode` only the request decides. No grant or setting shows the values to a person the policy masks. For such a person:
+Masking replaces the value of a `pii` property with its class mask. It is on when a request sends `mask: true`, or when the policy masks the person: the role policy does so for every role (`maskSensitive`, `ee/policy/src/role-policy.ts`), and with no `auth.mode` only the request decides. A person the policy masks sees values only where they may reveal and ask for them: an Administrator on a source they are granted, or an Investigator on a source granted with `--sensitive` ([grants](grants.md#the-sensitive-properties-grant)). A request reveals only when it says `mask: false` and the policy's decision says `mayReveal`, and the `sensitive.access` event is stored first. For everyone else the policy masks, and for a request of theirs that asks for no values:
 
 - every route that takes `mask` reads its request as one with it on (`services/api/src/masking/floor.ts`), and the gate masks on its own as well;
 - what was made without the mask is not shown or used: an agent run with its result and checked list, a saved checked list, an evidence pack, an export file, an assistant turn and a case summary drafted without it;
-- `GET /v1/me` reports `maskedByPolicy: true` for each source, and the client holds its mask switch on.
+- `GET /v1/me` reports `maskedByPolicy: true` for each source and `canReveal` for those the person may reveal on; the client holds its mask switch on where `canReveal` is false.
 
 Masking hides values, not access: which sources a person reads is decided by their grants ([grants](grants.md)), and which types a role sees by the `hidden_types` rules of the mapping ([restricted types](#restricted-types)).
 
@@ -1249,8 +1249,8 @@ A read or export request may carry `mask: true`: the body field `mask`, or `?mas
 
 - The gate masks the `pii` fields, in properties and in titles built from them, in its redact stage (`gate/redact/index.ts`): after normalize, before the page bound and before the cursor is signed.
 - The setting also enters the cursor filter hash and the degree-preview cache key, and it refuses `pii` fields in search, filter and sort at validate (`gate/validate.ts`).
-- The web client has a switch, "Mask sensitive values" (per session, off by default, not saved with a view). The export dialog has "Mask critical fields" (off by default). Turning the switch on re-reads the loaded view with `mask: true` and drops results read without it. For a person the policy masks, both are on and locked. The client learns that from `GET /v1/me`, and also from the `x-neburyx-mask-floor: policy` header that every answer of a route taking `mask` carries for such a person; it reads nothing of an answer's content to decide it.
-- Masking on request is a convenience for screen sharing and file hygiene. It is not access control: with no identity mode a client can always send `mask: false`. A person the policy masks cannot turn it off.
+- The web client has a switch, "Mask sensitive values" (per session, off by default, not saved with a view). The export dialog has "Mask critical fields" (off by default). Turning the switch on re-reads the loaded view with `mask: true` and drops results read without it. For a person the policy masks, both are on. Where `canReveal` is false both are locked; where it is true the switch can be turned off for that source, and the export follows it. The client learns the rule from `GET /v1/me`, and also from the `x-neburyx-mask-floor: policy` header that every answer of a route taking `mask` carries for such a person; it reads nothing of an answer's content to decide it.
+- Masking on request is a convenience for screen sharing and file hygiene. It is not access control: with no identity mode a client can always send `mask: false`. Of the persons the policy masks, only one who may reveal can turn it off.
 
 ### Mask shapes
 
@@ -3211,7 +3211,7 @@ The list below is the whole of it. None of these exists in the code, the migrati
 **Identity and access**
 
 - SAML, bearer tokens, API keys and service accounts: single sign-on is OpenID Connect only, and every API call is made under a browser session.
-- Per-team access to a source, a way to show masked values (the sensitive-properties grant is stored and reveals nothing yet), and shares of investigations, views, exports or packs. An Administrator can open another person's investigation [read-only](#the-administrators-view); only its owner can change, export or capture it.
+- Per-team access to a source, and shares of investigations, views, exports or packs. An Administrator can open another person's investigation [read-only](#the-administrators-view); only its owner can change, export or capture it.
 - An admin console and any `/v1/admin/*` route, alert rules and alert routes, and a command that changes a role.
 - Rules that hide single records or single properties from a person: a `hidden_types` rule hides whole entity and relationship types from a role ([restricted types](#restricted-types)), and `pii` values are masked for every signed-in person.
 
