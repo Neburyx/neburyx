@@ -63,7 +63,10 @@ describe('a request refused because its source is unavailable', () => {
   it('is about the source of the investigation it names, and the one shown where it names none', async () => {
     const h = await reading();
     h.record.hold();
+    const before = h.record.reads();
     await h.refused({ investigationId: 'another-investigation' });
+    // never shown here, so no source is held back; the person is still read again
+    expect(h.record.reads()).toBe(before + 1);
     expect([h.covered(), h.of('a'), h.of('b')]).toEqual([false, 'current', 'current']);
     await h.refused({ investigationId: INVESTIGATION });
     expect(h.covered()).toBe(true);
@@ -78,6 +81,7 @@ describe('a request refused because its source is unavailable', () => {
     const h = await reading('none');
     const before = h.record.reads();
     await h.refused({ sourceId: 'a' });
+    await h.refused({ investigationId: 'another-investigation' });
     expect([h.record.reads(), h.covered(), h.of('a')]).toEqual([before, false, 'current']);
   });
 });

@@ -10,11 +10,13 @@ import type { HeldUnder, Made } from './held-made.js';
 
 export { askedOnce, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type HeldAccess, type Standing } from './held-record.js';
 
-/** A request was answered that its source is unavailable: the record is read before anything more of that source is drawn. A request that names none is about the source shown. */
+/** A request was answered that its source is unavailable: the record is read before anything more of that source is drawn. A request that names none is about the source shown. One that names an investigation never shown here has no source to hold back, and the record is read all the same. */
 export function recheckSource(state: ClientState, source: RequestSource | undefined): void {
   const shown = state.investigation.getState();
   const named = source === undefined ? shown.sourceId : 'sourceId' in source ? source.sourceId : (state.sourceOfInvestigation(source.investigationId) ?? (shown.id === source.investigationId ? shown.sourceId : null));
-  heldAccessOf(state).recheck(named);
+  const held = heldAccessOf(state);
+  if (named === null && source !== undefined && held.watched()) held.reread();
+  else held.recheck(named);
 }
 
 /** Gives the holders of results each reading of the person's record. */
