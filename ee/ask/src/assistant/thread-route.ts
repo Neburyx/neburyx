@@ -28,9 +28,14 @@ export async function checkTurns(request: ExtensionRequest, scope: { readonly id
     const listed = turn.stored?.answer?.given ?? [];
     return listed.length === 0 ? [] : [{ id: turn.id, holds: storedElementsOf(listed) }];
   });
-  const { restricted, sourceChanged, copies } = await request.checkStored({ investigationId: scope.id, sourceId: scope.sourceId, madeUnder: sourceVersion }, [...candidates, ...given].map((candidate) => candidate.holds));
-  const of = new Map(candidates.map(({ id }, at) => [id, copies[at] ?? 'unchecked'] as const));
-  const givenOf = new Map(given.map(({ id }, at) => [id, copies[candidates.length + at] ?? 'unchecked'] as const));
+  const context = { investigationId: scope.id, sourceId: scope.sourceId, madeUnder: sourceVersion };
+  const held = await request.checkStored(context, candidates.map((candidate) => candidate.holds));
+  // asked apart, so that the lists, which may be long, take none of the time of the check of what the turns hold: a list not checked in time costs only the model's words
+  const lists = held.restricted && !held.sourceChanged && given.length > 0 ? await request.checkStored(context, given.map((list) => list.holds)) : undefined;
+  const { restricted } = held;
+  const sourceChanged = held.sourceChanged || lists?.sourceChanged === true;
+  const of = new Map(candidates.map(({ id }, at) => [id, held.copies[at] ?? 'unchecked'] as const));
+  const givenOf = new Map(given.map(({ id }, at) => [id, lists?.copies[at] ?? 'unchecked'] as const));
   // a list the source could not be asked about leaves the whole turn unchecked, so that a later read can ask again
   for (const [id, result] of givenOf) if (result === 'unreachable' && of.get(id) === 'checked') of.set(id, 'unreachable');
   return { restricted, sourceChanged, of, givenOf };

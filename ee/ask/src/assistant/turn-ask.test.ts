@@ -260,6 +260,17 @@ describe('the continue of a heavy stop', () => {
     expect(r.runs).toHaveLength(reads);
   });
 
+  it('reads nothing of the folder for a continue token that is not the person’s own', async () => {
+    let reads = 0;
+    const r = await stopped({ onRouteFolder: () => void (reads += 1) });
+    reads = 0;
+    expect(await answerOf(r.route.handler(r.request(r.continueBody({ token: `${r.token.slice(0, -2)}00` }))))).toMatchObject({ status: 'continue-invalid' });
+    expect(reads).toBe(0);
+    // the person's own token is what has the folder read
+    await answerOf(r.route.handler(r.request(r.continueBody())));
+    expect(reads).toBeGreaterThan(0);
+  });
+
   it('holds a token until the millisecond before its expiry and refuses it at the expiry', async () => {
     const r = await stopped();
     r.clock.now += ASK_CONTINUE_LIFETIME_MS - 1;

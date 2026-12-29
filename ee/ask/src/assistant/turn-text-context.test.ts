@@ -165,8 +165,28 @@ describe('the stored text of the thread given to the loop, by the real route', (
     expect(labelled.given[0]?.context).toContain('Answer: (no text of it is shown)');
     expect(labelled.given[0]?.context).not.toContain('PLAIN-WORDS');
     // what the turn holds, and beside it what its model was given
-    const both = [{ entities: [A1], relationships: [] }, { entities: [A1], relationships: [] }];
-    expect(asked).toEqual([both, both]);
+    const each = [{ entities: [A1], relationships: [] }];
+    expect(asked).toEqual([each, each, each, each]);
+  });
+
+  it('keeps with a new answer nothing of what withheld words were written from', async () => {
+    const sourceVersion = 'investigator.g1.s0.m0';
+    const gone = { sourceId: 'demo', entityType: 'widget', stableId: 'A-9' };
+    const seed = [stored({ policyVersion: sourceVersion, answer: { given: [A1, gone], blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'PLAIN-WORDS about the holder.', cites: [A1] }] }] } })];
+    const turn = await run({
+      seed,
+      sourceVersion,
+      // the turn still reads, and its list does not: an element it was given is hidden now
+      checkStored: async (_scope, copies) => ({ restricted: true, sourceChanged: false, copies: copies.map((copy) => (JSON.stringify(copy).includes('A-9') ? 'unchecked' : 'checked')) }),
+      env: { NEBURYX_ASSISTANT_CONTEXT_TEXT: 'true' },
+      body: VIEW_BODY,
+      reply: ok('{"route":"view"}'),
+      view: ok(JSON.stringify({ sentences: [{ text: 'The account is in view.', cites: ['n1'] }] })),
+    });
+    expect(turn.given[0]?.context).not.toContain('PLAIN-WORDS');
+    const [, written] = (await turn.threads.read(INVESTIGATION, PERSON, 10)).turns;
+    expect(written?.stored?.answer?.given).toBeDefined();
+    expect(written?.stored?.answer?.given).not.toContainEqual(gone);
   });
 
   it('gives the model no figure of an earlier answer once a type is hidden from the person, their role, grant and masking unchanged', async () => {
@@ -197,6 +217,14 @@ describe('the stored text of the thread given to the loop, by the real route', (
     const off = await answerWith(undefined, 'false');
     expect(off?.given).toBeDefined();
     expect(off?.given).not.toContainEqual(elsewhere);
+  });
+
+  it('keeps no list with a new answer written beside an earlier refusal that names an element and keeps none', async () => {
+    const answer = { blocks: [{ kind: 'refusal' as const, sentence: { form: 'frozen' as const, text: 'SENTINEL-TITLE is a gadget; this question needs a widget. Nothing was run.' } }] };
+    const turn = await run({ seed: [stored({ answer })], env: { NEBURYX_ASSISTANT_CONTEXT_TEXT: 'true' }, body: VIEW_BODY, reply: ok('{"route":"view"}'), view: ok(JSON.stringify({ sentences: [{ text: 'The account is in view.', cites: ['n1'] }] })) });
+    const [, written] = (await turn.threads.read(INVESTIGATION, PERSON, 10)).turns;
+    expect(written?.stored?.answer?.blocks).toBeDefined();
+    expect(written?.stored?.answer).not.toHaveProperty('given');
   });
 
   it('leaves the router\'s request and the references\' context as they are with the text on', async () => {

@@ -18,6 +18,7 @@ import {
   type ExtensionRequest,
   isAccessChanged,
   rulesFailureOf,
+  type ElementRef,
 } from '@neburyx/contracts';
 import { gateClientOf, type ModelAnswer } from '@neburyx/ee-ai-runtime';
 import { gateCodeOf } from '@neburyx/ee-assistant-agent';
@@ -496,6 +497,13 @@ function citationRefsOf(notes: TurnNotes, outcome: { readonly answer: AssistantT
   return outcome.answer.answer.answered.summary?.citations.map((citation) => citation.element) ?? [];
 }
 
+/** The element a refusal names by its title: the sentence was written from it, though no model was given it. */
+function namedByRefusal(answer: AssistantTurnAnswer): readonly ElementRef[] {
+  if (answer.status !== 'answered' || answer.route !== 'ask' || !('answer' in answer) || !('refused' in answer.answer)) return [];
+  const citation = answer.answer.refused.valueNotFit?.citation;
+  return citation === undefined ? [] : [citation.ref];
+}
+
 /** The text a turn keeps in its thread: the question as typed and the answer in its stored form, for an answered or refused turn only; a waiting turn keeps none, and a turn whose answer has no stored form yet keeps its question alone. */
 function textOf(request: ExtensionRequest, notes: TurnNotes, kept: 'answered' | 'refused' | 'waiting', outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): Partial<Pick<AssistantThreadTurnWrite, 'question' | 'maskOn' | 'answer' | 'sensitivityVersion'>> | undefined {
   if (kept === 'waiting') return {};
@@ -513,7 +521,8 @@ function textOf(request: ExtensionRequest, notes: TurnNotes, kept: 'answered' | 
   const stored = 'answer' in outcome ? storedAnswerOf(outcome.answer, maskOn, (text, cited) => classifyItem(text, cited, context)) : undefined;
   // a model's answer whose own text cannot be told from what it was written from keeps no list
   const unnamed = provenance === undefined && 'answer' in outcome && 'blocks' in outcome.answer && stored?.answer !== undefined && holdsModelText(stored.answer);
-  const given = unnamed ? undefined : givenOf(request, provenance?.given ?? []);
+  const refused = 'answer' in outcome ? namedByRefusal(outcome.answer) : [];
+  const given = unnamed ? undefined : givenOf(request, [...(provenance?.given ?? []), ...refused]);
   const answer = stored?.answer === undefined || given === undefined ? stored?.answer : { ...stored.answer, given };
   // a binding to anything the classifier could not have approved refuses the write as a whole: nothing of the turn is stored
   if (stored !== undefined && !maskOn && !bindingsApproved(stored.answer, context, stored.keyOf, sourceId)) return undefined;

@@ -255,9 +255,16 @@ describe('a stored answer that cannot be checked', () => {
 
   it('asks about what the model of an answer was given beside what the turn holds, and leaves the turn to be asked again where that could not be read', async () => {
     const given = [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-9' }];
-    const { thread, asked } = await readWith([held({ answer: { ...answer, given } as never })], () => ({ restricted: true, sourceChanged: false, copies: ['checked', 'unreachable'] }));
-    expect(asked[0]?.copies[1]).toEqual({ entities: given, relationships: [] });
+    const { thread, asked } = await readWith([held({ answer: { ...answer, given } as never })], (copies) => ({ restricted: true, sourceChanged: false, copies: [copies[0]?.entities[0]?.stableId === 'W-9' ? 'unreachable' : 'checked'] }));
+    expect(asked.map((each) => each.copies)).toEqual([[expect.anything()], [{ entities: given, relationships: [] }]]);
     expect(thread?.turns.map((each) => [each.unchecked, each.retry, each.answer])).toEqual([[true, true, undefined]]);
+  });
+
+  it('keeps what a turn holds where its list could not be checked in time, and leaves out only the words of the model', async () => {
+    const given = [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-9' }];
+    const { thread } = await readWith([held({ answer: { ...answer, given } as never })], (copies) => ({ restricted: true, sourceChanged: false, copies: [copies[0]?.entities[0]?.stableId === 'W-9' ? 'unchecked' : 'checked'] }));
+    expect(thread?.turns.map((each) => [each.unchecked, each.leftOut])).toEqual([[undefined, true]]);
+    expect(JSON.stringify(thread)).not.toContain('Fixed text.');
   });
 
   it.each([

@@ -447,7 +447,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       if (findPattern === undefined) throw unsupported();
       if (issuedFor !== undefined) offer = await patternOf(findPattern, body.sourceId, asked.entities);
       definition = offer === undefined ? undefined : patternDefinitionOf(offer);
-    } else {
+    } else if (issuedFor !== undefined) {
       const found = continueOptions.folder()?.intent(body.sourceId, asked.intent);
       definition = found === undefined ? undefined : definitionOf(found);
     }

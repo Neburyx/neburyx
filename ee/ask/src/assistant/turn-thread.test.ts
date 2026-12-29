@@ -220,6 +220,14 @@ describe('a turn kept in the thread as references and metadata', () => {
     expect(kept?.citationRefs).toEqual(answer.citations.flatMap((citation) => (citation.kind === 'description' || citation.kind === 'read' ? [] : [citation.ref])));
   });
 
+  it('keeps the element a refusal names by its title, though no model was given it', async () => {
+    const turn = await turnRig({ reply: routeAsk('shared', { id: 'K-1' }), source: ['gadget/K-1'], types: ['widget', 'gadget'], run: () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) });
+    await run(turn);
+    const [kept] = stored(turn);
+    expect(JSON.stringify(kept?.answer?.blocks)).toContain('this question needs a widget');
+    expect(kept?.answer?.given).toEqual([{ sourceId: 'demo', entityType: 'gadget', stableId: 'K-1' }]);
+  });
+
   it('keeps every element the model was given, the ones it cited and the ones it did not', async () => {
     const view = await turnRig({ view: ok(JSON.stringify({ sentences: [{ text: 'One account is named here.', cites: ['n1'] }] })) });
     await run(view, { ...VIEW_BODY, investigationId: INVESTIGATION });

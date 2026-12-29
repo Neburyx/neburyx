@@ -136,6 +136,9 @@ function referencedOnly(card: StoredAskBlock): { readonly card: StoredAskBlock; 
 /** The refusal of a value of another type (`valueNotFitSentence`) names the element by its title, which no reference names. */
 const TITLED_REFUSAL = /; this question needs an? [^;]+\. (?:Nothing was run|That step was not run; the results above stand)\.$/;
 
+/** Whether a sentence of the server's own in this answer names an element by its title. */
+export const holdsTitledRefusal = (answer: StoredAnswer): boolean => answer.blocks.some((block) => block.kind === 'refusal' && TITLED_REFUSAL.test(wordsOf(block.sentence)));
+
 /**
  * A stored answer as it may be drawn for a person whose access hides a type: without the figures that count elements it does not hold, without what the model wrote that states a number or cites no element, and without text of an element or a
  * relationship that no reference names, since none of these can be checked against the source. Without `prose`, nothing the model wrote stays. The server's own sentences stay. `undefined` where nothing is left; `leftOut` where something of the answer was taken out.
@@ -196,7 +199,7 @@ export interface TurnChecks {
 }
 
 /** Whether the model's words of a turn may be drawn where a type is hidden: every element its model was given is known and still reads. */
-const givenReads = (id: string, answer: StoredAnswer, checks: TurnChecks): boolean => answer.given !== undefined && (answer.given.length === 0 || checks.givenOf?.get(id) === 'checked');
+export const givenReads = (id: string, answer: StoredAnswer, checks: TurnChecks): boolean => answer.given !== undefined && (answer.given.length === 0 || checks.givenOf?.get(id) === 'checked');
 
 /**
  * The thread as it is sent: each turn with its question as typed (the person's own text; the mask does not change it) and its answer, item by item, as the mask asked for in this read and the sensitivity version of the mapping allow. No answer is sent of

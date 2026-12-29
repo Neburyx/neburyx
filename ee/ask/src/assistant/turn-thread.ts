@@ -5,7 +5,7 @@ import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { recordLostAccess } from '../agent-run/lost-access.js';
 import { THREAD_CONTEXT_ACTION } from './thread-delivery.js';
 import { holdsModelText } from './server-sentences.js';
-import { elementsOfTurn, holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
+import { elementsOfTurn, givenReads, holdsTitledRefusal, holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
 import { checkTurns } from './thread-route.js';
 import { ACCESS_UNCHECKED_CAUSE, AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadRead, type AssistantThreadStore } from './thread-store.js';
 
@@ -60,17 +60,20 @@ export interface TurnThread {
 export type WrittenFrom = (refs: readonly (ElementRef | EdgeRef)[] | undefined) => void;
 
 /**
- * What the drawn text of the earlier turns was written from: what each names and what its model was given. Nothing when one holds a model's words and no list; where a type is hidden no such words are drawn, so none is missing.
+ * What the drawn text of the earlier turns was written from: what each names and what its model was given. Nothing when one holds a model's words, or a refusal that names an element, and no list; where a type is hidden neither is drawn, so none is missing.
  */
-function writtenFrom(read: AssistantThreadRead, presented: AssistantThreadResponse, restricted: boolean): (ElementRef | EdgeRef)[] | undefined {
+function writtenFrom(read: AssistantThreadRead, presented: AssistantThreadResponse, checks: TurnChecks | undefined): (ElementRef | EdgeRef)[] | undefined {
+  const restricted = checks?.restricted === true;
   const drawn = new Set(presented.turns.flatMap((turn) => (turn.answer === undefined ? [] : [turn.id])));
   const refs: (ElementRef | EdgeRef)[] = [];
   for (const turn of read.turns) {
     const answer = turn.stored?.answer;
     if (!drawn.has(turn.id) || answer === undefined) continue;
-    if (answer.given === undefined && !restricted && holdsModelText(answer)) return undefined;
+    if (answer.given === undefined && !restricted && (holdsModelText(answer) || holdsTitledRefusal(answer))) return undefined;
     const { entities, relationships } = elementsOfTurn(turn);
-    refs.push(...(answer.given ?? []), ...entities, ...relationships);
+    // words withheld from the person are not in the context, so what only they were written from is not either
+    const listed = !restricted || givenReads(turn.id, answer, checks) ? (answer.given ?? []) : [];
+    refs.push(...listed, ...entities, ...relationships);
   }
   return refs;
 }
@@ -196,7 +199,7 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
         const { read, floored, sourceVersion, checks } = await standingOf(limit);
         if (floored && holdsUnmaskedTurns(read)) await recordHeldBack();
         const presented = presentThread(read, maskNow, sensitivityVersion(), floored, sourceVersion, checks);
-        noted?.(writtenFrom(read, presented, checks?.restricted === true));
+        noted?.(writtenFrom(read, presented, checks));
         return presented;
       } catch (error) {
         if (endsTheTurn(error)) throw error;
