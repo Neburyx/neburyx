@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CONFIG, runMutants, select, shardOf } from './runner.ts';
+import { CONFIG, jobsOf, runMutants, select, shardOf } from './runner.ts';
 import { createFixture, grantMutant, guardCase, idleMutant, TEST_FILE } from './testing/fixture.ts';
 import type { Fixture } from './testing/fixture.ts';
 import type { Case, Mutant } from './types.ts';
@@ -51,6 +51,19 @@ describe('a run of the mutants', () => {
     const before = fixture.hashes();
     expect(await outcomeOf(grantMutant)).toEqual({ status: 'caught', notes: '' });
     expect(fixture.hashes()).toEqual(before);
+  });
+
+  it('judges mutants run side by side each by its own change, and answers them in the order asked for', async () => {
+    const mutants = [guard('return 409;', { id: 'another-answer' }), grantMutant, guard('', { id: 'guard-gone' })];
+    const outcomes = await runMutants(mutants, { repository: fixture.repository, jobs: 3 });
+    expect(outcomes.map((outcome) => outcome.id)).toEqual(['another-answer', grantMutant.id, 'guard-gone']);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(['error', 'caught', 'caught']);
+  });
+
+  it('runs a few at once where the machine has the cores for it, and one where it has not', () => {
+    expect([4, 8, 18, 64].map((cores) => jobsOf(undefined, cores))).toEqual([1, 2, 4, 4]);
+    expect(jobsOf('7', 4)).toBe(7);
+    for (const asked of ['0', '100', 'two', '']) expect(() => jobsOf(asked, 4)).toThrow('jobs are asked for as a number');
   });
 
   it('takes a mutant of a package that is loaded as built output from its source', async () => {

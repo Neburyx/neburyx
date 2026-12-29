@@ -74,6 +74,9 @@ pnpm test:authorization:mutants search
 A run can be split: `--shard=2/3` runs the second of three shares, in which the mutants are dealt in turn, so the shares
 together run each mutant once. CI runs six shards side by side.
 
+Within one run, mutants are applied several at a time where the machine has the cores for it: one for every four cores,
+at most four. `--jobs=1` runs them one after another. The last line says how long the run took and how many ran at once.
+
 ```bash
 pnpm test:authorization:mutants --shard=2/3
 ```

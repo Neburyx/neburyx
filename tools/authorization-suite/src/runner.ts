@@ -18,6 +18,8 @@ export interface Options {
   readonly repository: string;
   /** The configuration of each run; a test of the runner names another. */
   readonly config?: string;
+  /** How many mutants are run at once, each in a run of its own; one by default. */
+  readonly jobs?: number;
   /** How long one run of the cases of a mutant may take. */
   readonly timeoutMs?: number;
   /** Aborting it stops the run under way. */
@@ -54,6 +56,13 @@ export function shardOf(mutants: readonly Mutant[], shard: string): Mutant[] {
   const [, at, of] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard) ?? [];
   if (at === undefined || of === undefined || Number(at) > Number(of)) throw new Error(`a shard is asked for as 2/3, not ${shard}`);
   return mutants.filter((_, index) => index % Number(of) === Number(at) - 1);
+}
+
+/** Each run holds one test worker and, for some, a database of its own, so no more than a few are worth running together, and none beside another on a small machine. */
+export function jobsOf(asked: string | undefined, cores: number): number {
+  if (asked === undefined) return Math.max(1, Math.min(4, Math.floor(cores / 4)));
+  if (!/^[1-9]\d?$/.test(asked)) throw new Error(`jobs are asked for as a number, not ${asked}`);
+  return Number(asked);
 }
 
 /** A test file's package, which the file is run from, and the file within it. */
@@ -303,13 +312,16 @@ export async function runMutants(mutants: readonly Mutant[], options: Options): 
       const notes = [...(unchanged.timedOut ? ['the unchanged run timed out'] : []), ...unchanged.broken, ...failing.map((each) => `${each.path}: "${each.title}" does not pass unchanged`)];
       outcomes.set(mutant.id, { id: mutant.id, status: 'error', notes });
     }
-    for (const mutant of sound) {
-      if (outcomes.has(mutant.id)) continue;
-      log(`applying ${mutant.id}`);
-      const started = performance.now();
-      const ran = await run(mutant.cases, mutant, options);
-      outcomes.set(mutant.id, judge(mutant, ran, (performance.now() - started) / 1000));
-    }
+    const waiting = sound.filter((mutant) => !outcomes.has(mutant.id));
+    const takeInTurn = async () => {
+      for (let mutant = waiting.shift(); mutant !== undefined; mutant = waiting.shift()) {
+        log(`applying ${mutant.id}`);
+        const started = performance.now();
+        const ran = await run(mutant.cases, mutant, options);
+        outcomes.set(mutant.id, judge(mutant, ran, (performance.now() - started) / 1000));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, options.jobs ?? 1) }, takeInTurn));
   }
   return mutants.flatMap((mutant) => outcomes.get(mutant.id) ?? []);
 }
