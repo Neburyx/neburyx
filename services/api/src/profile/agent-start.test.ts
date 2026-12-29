@@ -871,7 +871,7 @@ describe('a retried start never runs twice (failure cases first)', () => {
 describe('the public error contract of a start', () => {
   /** The real application over a start route whose lifecycle answers what the test says. */
   async function mapped(result: StartResult) {
-    const route = createAgentRunStartRoute({ start: async () => result, cancel: async () => undefined, descriptor: { version: 'look-for-me.1', steps: [{ key: 'read-selection', producesLeads: false }] }, keysInView: (selection) => selection, planOf: () => ({ plan: async () => 'finished', patterns: 0, patternListVersion: 'none' }), durable: () => undefined });
+    const route = createAgentRunStartRoute({ start: async () => result, refuseUnplanned: async () => undefined, cancel: async () => undefined, descriptor: { version: 'look-for-me.1', steps: [{ key: 'read-selection', producesLeads: false }] }, keysInView: (selection) => selection, planOf: () => ({ plan: async () => 'finished', patterns: 0, patternListVersion: 'none' }), durable: () => undefined });
     const extension: ProfileExtension = { name: 'agent-start-contract', routeGroups: [{ routes: [route] }] };
     const rig = await startExportRig({ extension, previewOn: true });
     const investigation = await rig.open();

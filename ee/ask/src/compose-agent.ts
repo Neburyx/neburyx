@@ -265,7 +265,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   const readRecord = createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version });
   const routes = [
     createAgentPlanRoute({ descriptor: configuration.descriptor, limits: configuration.settings.limits }),
-    createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf: planOfWith(configuration.settings.heavyStepPercent), keysInView, durable: parts.durable }),
+    createAgentRunStartRoute({ start: runs.start, refuseUnplanned: runs.refuseUnplanned, cancel: runs.cancel, descriptor: configuration.descriptor, planOf: planOfWith(configuration.settings.heavyStepPercent), keysInView, durable: parts.durable }),
     createAgentRunStatusRoute({ store, reap: runs.reap, expire: runs.expire, currentBinding }),
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
     createAgentRunContinuationRoute({ store, resolveScope: resolveRecordScope }),

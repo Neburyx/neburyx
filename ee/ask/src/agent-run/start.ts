@@ -1,4 +1,4 @@
-import { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, ExtensionRefusal, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, type AgentRunStartRequest, type AgentRunStartResponse, type AuditSink, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, ExtensionRefusal, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, type AgentRunStartRequest, type AgentRunStartResponse, type AuditSink, type ExtensionRequest, type ExtensionRoute, rulesFailureOf } from '@neburyx/contracts';
 import { runTraceOf } from './audit-reader.js';
 import type { RunPlan, StartInput, StartRequest, StartResult } from './lifecycle.js';
 import type { PlanDescriptor } from './model.js';
@@ -18,6 +18,8 @@ export interface PlannedStart {
 export interface AgentRunStartOptions {
   /** The lifecycle's start entry. */
   readonly start: (input: StartInput) => Promise<StartResult>;
+  /** The lifecycle's refusal of a start with nothing to plan: what refuses the start, with its event, or undefined when nothing but the keys does. */
+  readonly refuseUnplanned: (request: StartRequest, investigationId: string, notHad: 'refused' | 'failed' | undefined) => Promise<Exclude<StartResult, { readonly ok: true }> | undefined>;
   /** The lifecycle's cancel entry: a run whose answer was not kept and whose event of that could not be stored is stopped. */
   readonly cancel: (runId: string) => Promise<unknown>;
   readonly descriptor: PlanDescriptor;
@@ -95,12 +97,23 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
       if (body.sourceId !== investigation.sourceId) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'agent-source-mismatch' });
       // the run outlives the request: it is given the request without its signal, and has a signal of its own
       const { signal: _signal, ...startRequest } = request;
-      const selection = options.keysInView(body.selection, investigation.sourceId, startRequest);
-      if (selection.length === 0) {
-        // every type is told as hidden where the person's view of the source could not be had, so the source is asked before the keys are blamed; no run is started either way
-        if ((await request.sourceReadable?.(investigation.sourceId)) === false) throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable' });
+      let selection: readonly string[] = [];
+      // why nothing of the source is in view: its rules failed, or no type of it came into view
+      let notHad: { readonly result: 'refused' | 'failed'; readonly error: unknown } | undefined;
+      const unreachable = () => new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+      try {
+        selection = options.keysInView(body.selection, investigation.sourceId, startRequest);
         // a rule never leaves a role with no entity type, so none in view means the view was not had: a refusal that is not kept under the key
-        if (request.hiddenTypes?.(investigation.sourceId)?.shown.entityTypes.length === 0) throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+        if (selection.length === 0 && request.hiddenTypes?.(investigation.sourceId)?.shown.entityTypes.length === 0) notHad = { result: 'refused', error: unreachable() };
+      } catch (error) {
+        if (rulesFailureOf(error) === undefined) throw error;
+        notHad = { result: 'failed', error };
+      }
+      if (selection.length === 0) {
+        // the start is asked about first: a person without the source is answered and recorded as such, whatever the keys name and whether or not the rules can be read
+        const refused = await options.refuseUnplanned(startRequest, investigation.id, notHad?.result);
+        if (refused !== undefined) throw refusalOf(refused);
+        if (notHad !== undefined) throw notHad.error;
         throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
       }
       const planned = options.planOf(selection, investigation.sourceId, startRequest);

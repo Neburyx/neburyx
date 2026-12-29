@@ -184,6 +184,60 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run on the %s pack
 describe('the start of a run while the record of the rules cannot be read for a moment', () => {
   const pack = PACKS[0];
 
+  /** Starts over the pack's first entity, each with what it was answered and what it recorded as refused. */
+  async function starting() {
+    const sourceId = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0]?.id ?? '';
+    const record = changingRecord(sourceId);
+    const ending = endingPolicy();
+    const rig = await packRig(pack, {}, undefined, undefined, { policy: ending.policy, file: { text: packMappingText(pack), role: 'investigator', record: record.read } });
+    const selection = [entityViewKey({ sourceId, entityType: rig.shape.anchor.type, stableId: 'S-1' })];
+    const refused = () => [...rig.durable, ...rig.app.events].filter((event) => event.action === 'agent.run.refused');
+    const start = async (answered: () => void = () => undefined) => {
+      const before = refused().length;
+      const answer = await rig.app.app.inject({ method: 'POST', url: rig.url, headers: { 'content-type': 'application/json', 'idempotency-key': `agent-run-${randomUUID()}` }, payload: { sourceId, selection } });
+      const recorded = refused().slice(before).map((event) => event.result);
+      answered();
+      if (answer.statusCode === 200) await rig.ended(answer.json<{ runId: string }>().runId);
+      return { status: answer.statusCode, reason: answer.json<{ error?: { details?: { reason?: string } } }>().error?.details?.reason, recorded };
+    };
+    return { rig, record, ending, start };
+  }
+
+  it('answers and records a lost grant the same whether the record of the rules can be read, cannot be, or holds other rules', async () => {
+    const { rig, record, ending, start } = await starting();
+    ending.end();
+
+    const answers = [await start()];
+    record.fail();
+    answers.push(await start());
+    record.differ();
+    answers.push(await start());
+
+    const lost = { status: 503, reason: 'run-source-unavailable', recorded: ['denied'] };
+    expect(answers).toEqual([lost, lost, lost]);
+    await rig.stop();
+  });
+
+  it('records a start that the rules refuse as failed or refused, never as a refusal of the person', async () => {
+    const { rig, record, start } = await starting();
+
+    // rules that differ are refused where the scope check answers them, and fail a check that throws on them
+    for (const [how, results] of [['fail', ['failed']], ['differ', ['failed', 'refused']]] as const) {
+      const recorded = new Set<string>();
+      for (let at = 1, reached = true; reached; at += 1) {
+        const disturbed = record.disturb(at, how);
+        const answer = await start(() => {
+          reached = disturbed.reached();
+          // a read the start did not come to is not left to fail the watch of the run
+          record.disturb(Number.MAX_SAFE_INTEGER, how);
+        });
+        for (const each of answer.recorded) recorded.add(each);
+      }
+      expect([...recorded].sort(), how).toEqual(results);
+    }
+    await rig.stop();
+  });
+
   it('is never answered as a selection that names nothing, at whichever read of the record it fails, and the same key starts the run afterwards', async () => {
     const source = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0];
     const sourceId = source?.id ?? '';

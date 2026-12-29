@@ -320,3 +320,33 @@ describe('a run whose type rules cannot be checked', () => {
     expect(row).toMatchObject({ state: 'failed', cause: 'dispatch-error', recordCleared: true });
   });
 });
+
+describe('a start whose selection leaves nothing to plan', () => {
+  const scoped = async (resolve: AgentRunDeps['resolveScope'], notHad?: 'refused') => {
+    const events: AuditEvent[] = [];
+    const runs = createAgentRuns({ store: createMemoryAgentRunStore(), queue: (event: AuditEvent) => void events.push(event), resolveScope: resolve, limits: DEFAULT_RUN_LIMITS, ownerId: 'owner-1' } as unknown as AgentRunDeps);
+    const refused = await runs.refuseUnplanned({ principalId: PERSON, principalRole: 'investigator', traceId: 'trace-1' } as StartRequest, INVESTIGATION, notHad);
+    return { refused, events: events.map((event) => [event.action, event.result, event.detail]) };
+  };
+  const event = (result: string) => [['agent.run.refused', result, { run: { phase: 'refused', reason: 'not-available' } }]];
+
+  it('is refused and recorded as a start is where the source may not be read, cannot be served or cannot be asked about', async () => {
+    const refusal = { ok: false, code: 'NOT_AVAILABLE' };
+    expect(await scoped(async () => ({ status: 'not-available' }))).toEqual({ refused: refusal, events: event('denied') });
+    expect(await scoped(async () => ({ status: 'unavailable' }))).toEqual({ refused: refusal, events: event('refused') });
+    expect(await scoped(async () => ({ status: 'not-available', fault: true }))).toEqual({ refused: refusal, events: event('failed') });
+  });
+
+  it('records a source that cannot be served where the person may read it and no type of it came into view, and nothing where one did', async () => {
+    expect(await scoped(resolveScope, 'refused')).toEqual({ refused: undefined, events: event('refused') });
+    expect(await scoped(resolveScope)).toEqual({ refused: undefined, events: [] });
+  });
+
+  it.each(['unread', 'unrecorded'])('records a failed start whose scope could not be asked for, the rules being %s, and passes the failure on', async (rulesFailure) => {
+    const events: AuditEvent[] = [];
+    const failure = Object.assign(new Error('the rules'), { rulesFailure });
+    const runs = createAgentRuns({ store: createMemoryAgentRunStore(), queue: (event: AuditEvent) => void events.push(event), resolveScope: () => Promise.reject(failure), limits: DEFAULT_RUN_LIMITS, ownerId: 'owner-1' } as unknown as AgentRunDeps);
+    await expect(runs.refuseUnplanned({ principalId: PERSON, principalRole: 'investigator', traceId: 'trace-1' } as StartRequest, INVESTIGATION, undefined)).rejects.toBe(failure);
+    expect(events.map((each) => each.result)).toEqual(['failed']);
+  });
+});

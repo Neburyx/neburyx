@@ -206,7 +206,7 @@ export async function packRig(pack: Pack, env: Readonly<Record<string, string>> 
     if (hold !== undefined && armed) await hold;
     return (await lookupAnswer(call, mapping, scripted)) ?? scripted(call);
   };
-  const app = await startSearchApp({ mapping, respond, ...options, ...(file === undefined ? {} : fileRules(mapping, file.record)), appOptions: { extension, previewOn: true, ...(file === undefined ? {} : { store: storeOf(file.role, source.id) }) } });
+  const app = await startSearchApp({ mapping, respond, ...(file === undefined ? {} : fileRules(mapping, file.record)), ...options, appOptions: { extension, previewOn: true, ...(file === undefined ? {} : { store: storeOf(file.role, source.id) }) } });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: source.id, entity: { sourceId: source.id, entityType: shape.anchor.type, stableId: 'S-1' } } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;

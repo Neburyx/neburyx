@@ -455,6 +455,32 @@ export function createAgentRuns(deps: AgentRunDeps) {
     detail: { run: { phase: 'refused', reason } },
   });
 
+  /** The scope a start would run under, or the refusal of the start with its event. Records past their time go first, as at every start. */
+  async function scopeOfStart(request: StartRequest, investigationId: string) {
+    await reap(request.principalId);
+    await expire();
+    const resolved = await deps.resolveScope(request, investigationId).catch((error: unknown) => {
+      // a scope that could not be asked for decides nothing about the person, and the attempt is recorded all the same
+      deps.queue(refusedEvent(request, 'not-available', undefined, 'failed'));
+      throw error;
+    });
+    if (resolved.status === 'ok') return { ok: true as const, scope: resolved.scope };
+    // a source that cannot be served now is not a refusal of the person
+    deps.queue(resolved.status === 'closed' ? refusedEvent(request, 'closed') : refusedEvent(request, 'not-available', undefined, resolved.status === 'unavailable' ? 'refused' : resolved.fault === true ? 'failed' : 'denied'));
+    return { ok: false as const, code: resolved.status === 'closed' ? ('INVESTIGATION_CLOSED' as const) : ('NOT_AVAILABLE' as const) };
+  }
+
+  /**
+   * A start whose selection leaves nothing to plan, asked about as a start is, so that a source the person may not read or that cannot be served is answered and recorded as such rather than as keys that cannot be used.
+   * `notHad` is the result to record where nothing of the source came into view and the scope refuses nothing: the view was not had all the same.
+   */
+  async function refuseUnplanned(request: StartRequest, investigationId: string, notHad: 'refused' | 'failed' | undefined) {
+    const resolved = await scopeOfStart(request, investigationId);
+    if (!resolved.ok) return resolved;
+    if (notHad !== undefined) deps.queue(refusedEvent(request, 'not-available', undefined, notHad));
+    return undefined;
+  }
+
   async function start(raw: StartInput): Promise<StartResult> {
     const parsed = startSchema.safeParse(raw);
     if (!parsed.success) {
@@ -468,14 +494,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       deps.queue(refusedEvent(request, 'invalid-plan'));
       return { ok: false, code: 'INVALID_PLAN' };
     }
-    await reap(request.principalId);
-    await expire();
-    const resolved = await deps.resolveScope(request, input.investigationId);
-    if (resolved.status !== 'ok') {
-      // a source that cannot be served now is not a refusal of the person
-      deps.queue(resolved.status === 'closed' ? refusedEvent(request, 'closed') : refusedEvent(request, 'not-available', undefined, resolved.status === 'unavailable' ? 'refused' : resolved.fault === true ? 'failed' : 'denied'));
-      return { ok: false, code: resolved.status === 'closed' ? 'INVESTIGATION_CLOSED' : 'NOT_AVAILABLE' };
-    }
+    const resolved = await scopeOfStart(request, input.investigationId);
+    if (!resolved.ok) return resolved;
     if (input.patternListVersion !== undefined && input.patternListVersion !== (resolved.scope.patternListVersion ?? '')) {
       deps.queue(refusedEvent(request, 'not-available'));
       return { ok: false, code: 'NOT_AVAILABLE' };
@@ -1354,5 +1374,5 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return true;
   };
 
-  return { start, wait, decide, lapse, waiting, cancel, accessLost, reap, expire, shutdown, verify };
+  return { start, refuseUnplanned, wait, decide, lapse, waiting, cancel, accessLost, reap, expire, shutdown, verify };
 }
