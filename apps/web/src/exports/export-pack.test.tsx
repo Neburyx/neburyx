@@ -584,3 +584,21 @@ describe('the signature line of the preview', () => {
     expect(within(dialog()).getByText('signature: Ed25519')).toBeTruthy();
   });
 });
+
+describe('the Evidence pack choice once the policy holds masking on', () => {
+  it('says it is locked by the policy as the file choices do, and asks for a masked pack', async () => {
+    const state = shownState('open');
+    state.lockMask('demo');
+    const requests: EvidencePackCaptureRequest[] = [];
+    const { user } = await chosen({ createEvidencePack: (_id: string, body: EvidencePackCaptureRequest) => (requests.push(body), ok(CREATED)) }, state);
+    const box = within(dialog());
+    const toggle = box.getByRole('button', { name: 'Mask critical fields' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle).toHaveProperty('disabled', true);
+    expect(box.getByText(/^On · Locked by policy/)).toBeTruthy();
+    expect(box.getByText('Your organization’s policy masks these fields in every export. You cannot turn this off.')).toBeTruthy();
+    await user.click(box.getByRole('button', { name: MAKE }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toMatchObject({ mask: true });
+  });
+});
