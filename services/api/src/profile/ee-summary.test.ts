@@ -1,7 +1,8 @@
 import { rmSync } from 'node:fs';
-import { summaryResponseSchema, type CaseSummarizer, type CaseSummaryInput, type CaseSummaryOutcome } from '@neburyx/contracts';
+import { communityDecision, summaryResponseSchema, type CaseSummarizer, type CaseSummaryInput, type CaseSummaryOutcome } from '@neburyx/contracts';
 import { AuditUnavailableError, buildSummaryInstructions, createAuditedModelCall, createCaseSummarizer, createEnterpriseExtension, createInlineCheckRunner, createMemorySummaryRunStore, openToken, promptRecordOf, type ModelProvider, type ModelRequest } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { Seams } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { el, exportWebRoot, linkRef, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
@@ -228,6 +229,29 @@ describe('POST /v1/summary and its Idempotency-Key', () => {
     const replay = await post(rig, rig.body, key);
     expect(replay.statusCode).toBe(409);
     expect(replay.headers['idempotent-replay']).toBeUndefined();
+    await rig.rig.stop();
+  });
+
+  it.each([
+    ['added', false, true],
+    ['taken back', true, false],
+  ])('does not hand out the stored draft once a type rule of the source has been %s', async (_label, before, after) => {
+    const calls: CaseSummaryInput[] = [];
+    let ruled = before;
+    const policy: Seams['policy'] = {
+      authorizeSource: () => Promise.resolve({ allowed: true }),
+      decidePerson: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1' }),
+      decideSource: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, restrictedEntityTypes: ruled ? ['secret'] : [], policyVersion: 'investigator.g1.s0.m0' }),
+    };
+    const rig = await appOf({ summarizer: stubSummarizer(OK, calls), policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: () => '0123456789abcdef' }) });
+    const key = freshKey();
+    expect((await post(rig, rig.body, key)).statusCode).toBe(200);
+    expect((await post(rig, rig.body, key)).headers['idempotent-replay']).toBe('true');
+    ruled = after;
+    const replay = await post(rig, rig.body, key);
+    expect([replay.statusCode, replay.headers['idempotent-replay']], replay.body).toEqual([409, undefined]);
+    expect(replay.body).not.toContain('the text sent');
+    expect(calls).toHaveLength(1);
     await rig.rig.stop();
   });
 

@@ -450,6 +450,21 @@ describe('a screening made under other access than the person has now', () => {
     await rig.stop();
   });
 
+  // the rules that hide types are part of the version, so one added or taken back since is another access
+  it.each([
+    ['added', {}, true],
+    ['taken back', RESTRICTED, false],
+  ])('answers as an expired one, with no source read, once a type rule has been %s', async (_label, binding, hidden) => {
+    const rig = await applicationOf(runOf([demoMatched('widget-first'), demoElement('gadget-first', SKIPPED, 'gadget')]), binding);
+    rig.held.hidden = hidden;
+    const answer = await rig.read();
+    expect(answer).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(answer.text).toBe((await rig.read('', UNKNOWN_ID)).text);
+    expect(rig.executor.calls).toEqual([]);
+    expect(rig.screeningEvents()).toEqual([]);
+    await rig.stop();
+  });
+
   it('shows one made before only the count of their grants moved', async () => {
     const rig = await applicationOf(RUN_OF_ONE, { policyVersion: 'investigator.g0.s0.m0' });
     expect((await rig.read()).status).toBe(200);
