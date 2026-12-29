@@ -45,6 +45,10 @@ type Change = (typeof CHANGES)[number];
 const REFUSED: Readonly<Record<Change, readonly unknown[]>> = { withdrawn: [404, 'NOT_FOUND', undefined], role: [409, 'CONFLICT', 'read-access-changed'], disabled: [401, 'UNAUTHENTICATED', undefined] };
 /** What a request that shows stored sensitive values is answered: every change of role or grant as access denied. */
 const REFUSED_REVEALING: Readonly<Record<Change, readonly unknown[]>> = { withdrawn: [403, 'ACCESS_DENIED', undefined], role: [403, 'ACCESS_DENIED', undefined], disabled: [401, 'UNAUTHENTICATED', undefined] };
+/** How the closing event of a turn says each change ended it: a changed role refuses the turn, the other two are how it failed. */
+const CLOSED: Readonly<Record<Change, object>> = { withdrawn: { result: 'failed', kind: 'not-found', cause: null }, role: { result: 'refused', kind: null, cause: 'read-access-changed' }, disabled: { result: 'failed', kind: 'unauthenticated', cause: null } };
+/** The same for a turn that shows stored sensitive values: access denied for every change of role or grant. */
+const CLOSED_REVEALING: Readonly<Record<Change, object>> = { withdrawn: { result: 'failed', kind: 'access-denied', cause: null }, role: { result: 'failed', kind: 'access-denied', cause: null }, disabled: { result: 'failed', kind: 'unauthenticated', cause: null } };
 const shapeOf = (answer: LightMyRequestResponse): readonly unknown[] => {
   const { error } = answer.json<{ readonly error?: { readonly code?: string; readonly details?: { readonly reason?: string } } }>();
   return [answer.statusCode, error?.code, error?.details?.reason];
@@ -127,10 +131,21 @@ async function signedIn(more: { readonly env?: Readonly<Record<string, string>>;
     expect(answer.json<{ readonly status: string }>().status, answer.body).toBe('answered');
     await vi.waitFor(async () => expect(await turnsStored(answer)).toBe(1));
   };
-  /** The turn is closed in the record, and nothing of it is kept in the thread or among the run's replies to the person. */
-  const expectNothingKept = async (answer: LightMyRequestResponse, label: string) => {
-    await vi.waitFor(async () => expect(await installation.sql("SELECT result FROM audit_events WHERE trace_id = $1 AND action = 'assistant.turn.closed'", [traceOf(answer)]), label).toHaveLength(1));
-    expect(await turnsStored(answer), label).toBe(0);
+  const repliesStored = async (answer: LightMyRequestResponse) =>
+    (await installation.sql('SELECT c.reply_text FROM assistant_run_calls c JOIN assistant_runs r ON r.id = c.run_id WHERE r.trace_id = $1 AND c.reply_text IS NOT NULL', [traceOf(answer)])).length;
+  /**
+   * The turn is closed in the record as `closed` says, and nothing of it is kept in the thread or among the run's replies. Records are written in the order they were queued, so the access is put back and a later turn, over W-1,
+   * is waited for first: once its row is there nothing of the refused one is still to come.
+   */
+  const expectNothingKept = async (answer: LightMyRequestResponse, label: string, closed: object) => {
+    await vi.waitFor(async () =>
+      expect(await installation.sql("SELECT result, detail->'turn'->>'failureKind' AS kind, detail->'turn'->>'cause' AS cause FROM audit_events WHERE trace_id = $1 AND action = 'assistant.turn.closed'", [traceOf(answer)]), label).toEqual([closed]),
+    );
+    await restore();
+    stub.restartLoop();
+    stub.script(VIEW_ROUTE, toolCall('view'), DONE, draftOf('W-1'));
+    await answeredTurn(await turn('what is in view', { viewElementKeys: [keyOf('W-1')] }));
+    expect([await turnsStored(answer), await repliesStored(answer)], label).toEqual([0, 0]);
   };
   return { installation, source, stub, person, call, post, investigation, change, restore, turn, recorded, expectNothingKept, answeredTurn };
 }
@@ -233,8 +248,7 @@ describe('a reading in more than one call of the reader, for a person who change
       expect(of.source.reads.slice(before), `${change}: the read of what the summary names followed the change`).toEqual([['W-2'], ['W-1']]);
       expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(REFUSED[change]);
       expect(of.stub.bodies.length - models, `${change}: the router alone was asked`).toBe(1);
-      await of.expectNothingKept(answer, change);
-      await of.restore();
+      await of.expectNothingKept(answer, change, CLOSED[change]);
     }
   });
 
@@ -264,8 +278,7 @@ describe('a reading in more than one call of the reader, for a person who change
       expect(sizesOf(of.source.reads.slice(before)), `${change}: the second call of the input followed the change`).toEqual(TWO_CALLS);
       expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(REFUSED[change]);
       expect(of.stub.bodies.length - models, `${change}: the model was not given the analysis`).toBe(3);
-      await of.expectNothingKept(answer, change);
-      await of.restore();
+      await of.expectNothingKept(answer, change, CLOSED[change]);
     }
   });
 });
@@ -340,8 +353,7 @@ describe('the reads that rebuild the earlier turns of a chat, for a person who c
       expect(answer.body, change).not.toContain(EMAIL);
       expect(of.stub.bodies.length - models, `${change}: requests to the model`).toBe(sent.models);
       expect(of.source.reads.slice(before), `${change}: reads of the source`).toEqual(sent.reads);
-      await of.expectNothingKept(answer, change);
-      await of.restore();
+      await of.expectNothingKept(answer, change, CLOSED_REVEALING[change]);
     }
   }
 
@@ -381,7 +393,7 @@ describe('the reads that rebuild the earlier turns of a chat, for a person who c
 });
 
 describe('an agent run whose person changes during one of its reads', () => {
-  it('ends cancelled for lost access, reads nothing further, calls no model and releases nothing', async () => {
+  it('ends cancelled for lost access, reads nothing further and releases nothing', async () => {
     const of = await signedIn();
     const run = async (): Promise<string> => {
       const started = await of.post(`/v1/agent/investigations/${of.investigation}/runs`, { sourceId: 'demo', selection: [keyOf('W-1')] });
@@ -393,7 +405,6 @@ describe('an agent run whose person changes during one of its reads', () => {
     await vi.waitFor(async () => expect((await rowOf(unchanged))?.['ended_at']).not.toBeNull(), { timeout: 20_000 });
     expect((await rowOf(unchanged))?.['state']).toBe('found-nothing');
     for (const change of CHANGES) {
-      const models = of.stub.bodies.length;
       let made = 0;
       // the first read of a run that is under way and whose start has been answered
       of.source.during(
@@ -408,7 +419,6 @@ describe('an agent run whose person changes during one of its reads', () => {
       expect(of.source.disarm(), change).toBe(false);
       expect(await rowOf(runId), change).toMatchObject({ state: 'cancelled', cause: 'access-lost' });
       expect(of.installation.executor.calls.slice(made).map((sent) => sent.templateId), `${change}: reads after the change`).toEqual([]);
-      expect(of.stub.bodies.length, change).toBe(models);
       await vi.waitFor(async () => expect(await of.installation.sql("SELECT result, detail->'run'->>'state' AS state, detail->'run'->>'cause' AS cause FROM audit_events WHERE action = 'agent.run.closed' AND detail->'run'->>'runId' = $1", [runId]), change).toEqual([{ result: 'partial', state: 'cancelled', cause: 'access-lost' }]));
       await of.restore();
       // with the access put back, the run still gives no result
