@@ -4,7 +4,8 @@ import { useInstallations, type Sent } from '../testing/installation.js';
 
 /**
  * Measures what reading the person once more before an answer is released adds to a search and to an expansion, over the product's own sign-in, sessions and role policy on Postgres. The same requests are sent in alternating
- * blocks, with the read as it is and with it answered from what the request arrived with, one request at a time. The source is synthetic and answers at once, so the read's share of a request is the largest it can be.
+ * blocks, with the read as it is and with it answered from what the request arrived with, one request at a time. The source is synthetic and answers at once, which makes the read a larger share of a request than it is over a
+ * network; a database across a network and many requests at once would make the read itself slower than here.
  * Run only when a record folder is named; nothing is asserted about the figures.
  */
 const looks = vi.hoisted(() => ({ read: true, milliseconds: [] as number[] }));

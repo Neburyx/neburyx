@@ -196,7 +196,7 @@ describe('what a person typed, after a grant on another source', () => {
 });
 
 describe('a question typed and not sent', () => {
-  it('stays in the field through every change of access, each of which clears the answer under it', async () => {
+  it('stays in the field through every change of access, whether or not the change clears the answer under it', async () => {
     const h = await harness();
     await h.show('ask');
     const changes = [() => h.record.change(OTHER_ALLOWANCE), () => h.record.change(OTHER_IDENTITY), () => h.grantElsewhere(), () => h.record.change(undefined)];
@@ -208,7 +208,9 @@ describe('a question typed and not sent', () => {
       await userEvent.clear(question());
       await userEvent.type(question(), 'and which cards?');
       await change();
+      // the source's own two tags clear the answer; a grant on another source keeps it
       if (index < 2) expect(answered()).toBeNull();
+      if (index === 2) expect(answered()).not.toBeNull();
       expect(question().value).toBe('and which cards?');
     }
     expect(h.asked()).toBe(4);
