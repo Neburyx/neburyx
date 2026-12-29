@@ -60,7 +60,7 @@ const RUNNER = 'ubuntu-26.04';
 const PRINT_DOCKER_VERSIONS = 'docker version\ndocker compose version\n';
 
 /** Compose test files that pull a published image: they are run by hand once per release, so no job of the push workflow lists them (they skip unless the previous image is named). */
-const RUN_ONCE_PER_RELEASE = ['src/compose/upgrade.compose.test.ts'];
+const RUN_ONCE_PER_RELEASE = ['src/compose/upgrade.compose.test.ts', 'src/compose/upgrade-sign-in.compose.test.ts'];
 
 describe('CI workflow', () => {
   it('runs on push and pull request', () => {
