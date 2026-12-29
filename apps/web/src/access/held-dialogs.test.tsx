@@ -29,7 +29,7 @@ describe('a dialog of the workspace left open while its source has no tag', () =
     const state = shownState('open', 3, TITLE);
     const slots = createSlotRegistry();
     registerBuiltInSlots(slots);
-    const client = fakeClient({ getMe: async () => ({ ok: true, value: me() }), getSources: async () => ({ ok: true, value: { items: [source('demo')] } }) });
+    const client = fakeClient({ getMe: async () => ({ ok: true, value: me() }), getSources: async () => ({ ok: true, value: { items: [source('demo')], nextCursor: null } }) });
     registerInvestigationMenu(slots, client);
     renderApp('/explore', client, state, slots);
     const record = heldRecord(state, { sourceId: 'demo' });
