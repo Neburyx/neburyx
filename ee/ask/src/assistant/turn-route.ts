@@ -640,8 +640,9 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const limit = options.maxMessageWords();
     if (limit === undefined) throw unsupported();
     if (words > limit) return { status: 'too-long', words, limit };
-    // the keys are the client's: they are read back into references before any model sees the message
-    if (options.viewAnswer?.() !== undefined && !readViewKeys(body.viewElementKeys, body.sourceId).ok) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
+    // the keys are the client's: they are read back into references before any model sees the message. Their form is judged as they were sent, so that it never differs with what is hidden
+    const sentKeys = 'viewElementKeys' in sent ? (sent.viewElementKeys ?? []) : [];
+    if (options.viewAnswer?.() !== undefined && !readViewKeys(sentKeys, body.sourceId).ok) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
     let summary: SummaryAttachment | undefined;
     if (body.summaryToken !== undefined) {
       // opened before anything is read or sent: a token that does not open ends the turn here, whatever the cause
