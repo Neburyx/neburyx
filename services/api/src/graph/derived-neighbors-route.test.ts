@@ -324,3 +324,20 @@ describe('how long the derived rows can take', () => {
     await app.close();
   });
 });
+
+describe('the audit record of a derived-neighbors request that admission refuses', () => {
+  it('says the run failed, and no element leaves or is read', async () => {
+    const { app, executor, events } = await started({ busy: true, rows: others(2) });
+    const response = await post(app, anAccount);
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'SOURCE_BUSY' } });
+    expect(response.json()).not.toHaveProperty('results');
+    expect(response.body).not.toMatch(/O-1|D-1/);
+    expect(executor.calls.filter((call) => !call.templateId.startsWith('schema-'))).toEqual([]);
+    const written = events.filter((event) => event.action === 'entity.derived_rule_run');
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ sourceId: 'demo', result: 'failed' });
+    expect(JSON.stringify(written[0])).not.toMatch(/A-1|O-1|D-1|shared-tool/);
+    await app.close();
+  });
+});

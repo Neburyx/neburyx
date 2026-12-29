@@ -416,6 +416,28 @@ describe('a stored answer drawn for a person something is hidden from', () => {
     expect(shownFor(stored as never, { ...restricted, restricted: false })?.answer?.blocks).toEqual([expect.objectContaining({ label: expect.anything() })]);
   });
 
+  it.each([
+    ['holds a number', sentence('Three of them are listed.')],
+    ['cites no element', sentence('Riley is listed.', [])],
+  ])('leaves out a list item that %s, and keeps the others', (_name, item) => {
+    const stored = { blocks: [{ kind: 'list' as const, items: [item, sentence('Jordan is listed.')] }] };
+    const shown = shownFor(stored as never);
+    expect(shown?.answer?.blocks).toEqual([{ kind: 'list', items: [{ item: { state: 'text', text: 'Jordan is listed.' }, cites: [REF] }] }]);
+    expect(shown?.leftOut).toBe(true);
+    expect(shownFor(stored as never, { ...restricted, restricted: false })?.answer?.blocks).toEqual([expect.objectContaining({ items: [expect.anything(), expect.anything()] })]);
+  });
+
+  it.each([
+    ['holds a number', sentence('Three of them are listed.')],
+    ['cites no element', sentence('Riley is listed.', [])],
+  ])('leaves out a line of the overview under a refusal that %s, and keeps the others', (_name, line) => {
+    const stored = { blocks: [{ kind: 'refusal' as const, sentence: { form: 'frozen' as const, text: 'A fixed refusal.' }, overview: [line, sentence('Jordan is listed.')] }] };
+    const shown = shownFor(stored as never);
+    expect(shown?.answer?.blocks).toEqual([{ kind: 'refusal', sentence: { state: 'text', text: 'A fixed refusal.' }, overview: [{ item: { state: 'text', text: 'Jordan is listed.' }, cites: [REF] }] }]);
+    expect(shown?.leftOut).toBe(true);
+    expect(shownFor(stored as never, { ...restricted, restricted: false })?.answer?.blocks).toEqual([expect.objectContaining({ overview: [expect.anything(), expect.anything()] })]);
+  });
+
   it('drops a table row that cites no element, whatever its cells say', () => {
     const stored = { blocks: [{ kind: 'table' as const, columns: [{ form: 'frozen' as const, text: 'Holder' }], rows: [{ cells: [{ form: 'frozen' as const, text: 'Jordan Lee' }], cites: [] }] }] };
     const shown = shownFor(stored as never);

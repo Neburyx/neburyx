@@ -225,11 +225,12 @@ describe('a stored answer that cannot be checked', () => {
     const delivered: AuditEvent[] = [];
     const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => ({ record: async (event) => void delivered.push(event) }) });
     const request = requestOf({ policyVersion: () => Promise.resolve(UNDER), sensitivityVersion: () => 'sv1:a', checkStored: async (scope, copies) => (asked.push({ scope, copies }), check(copies)), ...over });
-    const result = await route.handler(request).then(
-      (value) => ({ thread: assistantThreadResponseSchema.parse(value), error: undefined }),
-      (error: unknown) => ({ thread: undefined, error }),
-    );
-    return { ...result, asked, delivered };
+    const ask = () =>
+      route.handler(request).then(
+        (value) => ({ thread: assistantThreadResponseSchema.parse(value), error: undefined }),
+        (error: unknown) => ({ thread: undefined, error }),
+      );
+    return { ...(await ask()), asked, delivered, again: ask };
   }
   const all = (result: StoredCheck['copies'][number], restricted = true) => (copies: readonly StoredElements[]): StoredCheck => ({ restricted, sourceChanged: false, copies: copies.map(() => result) });
 
@@ -245,6 +246,17 @@ describe('a stored answer that cannot be checked', () => {
     const { thread } = await readWith([held()], all('unchecked'));
     expect(thread?.turns).toEqual([{ id: expect.any(String), seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'ask', outcome: 'answered', question: 'Who?', unchecked: true }]);
     expect(JSON.stringify(thread)).not.toContain('Fixed text.');
+  });
+
+  it.each(['unchecked', 'unreachable'] as const)('draws a turn again on a later read, though one read found it %s', async (first) => {
+    const results: StoredCheck['copies'][number][] = [first, 'checked'];
+    const { thread, again } = await readWith([held()], (copies) => ({ restricted: true, sourceChanged: false, copies: copies.map(() => results.shift() ?? 'unchecked') }));
+    expect(thread?.turns[0]).toMatchObject({ unchecked: true });
+    const later = await again();
+    expect(later.error).toBeUndefined();
+    expect(later.thread?.turns).toHaveLength(1);
+    expect(later.thread?.turns[0]).not.toHaveProperty('unchecked');
+    expect(JSON.stringify(later.thread)).toContain('Fixed text.');
   });
 
   it('offers to check again on the newest turn the source could not be asked about, and on no other', async () => {
