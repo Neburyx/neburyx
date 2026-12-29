@@ -375,6 +375,10 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       const column = await stack.psql("SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'saved_views' AND column_name = 'name_generated'", 'neburyx_migrate');
       expect(column.code, column.stderr).toBe(0);
       expect(column.stdout.trim()).toBe('boolean|YES');
+      // and so does the column it added to agent runs, beside the run the previous image has just read
+      const runColumn = await stack.psql("SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' AND column_name = 'hidden_types'", 'neburyx_migrate');
+      expect(runColumn.code, runColumn.stderr).toBe(0);
+      expect(runColumn.stdout.trim()).toBe('YES');
       await saveAnotherView(stack, id, 'Saved by the previous image');
       const savedThere = await readSavedWork(stack, id);
       expect(savedThere.views.ok && savedThere.views.value.map((view) => view['name'])).toEqual(['Saved by the previous image', 'Before the upgrade']);
