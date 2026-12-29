@@ -574,7 +574,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
         if (issuedFor !== undefined) offer = await beforeRun(options, request, ASK_CONTINUE_ACTION, body.sourceId, () => patternOf(findPattern, body.sourceId, body.entities));
         definition = offer === undefined ? undefined : patternDefinitionOf(offer);
       } else {
-        const found = options.folder()?.intent(body.sourceId, body.intent);
+        const found = issuedFor === undefined ? undefined : options.folder()?.intent(body.sourceId, body.intent);
         definition = found === undefined ? undefined : definitionOf(found);
       }
       if (definition === undefined || issuedFor?.(definition) !== true) {

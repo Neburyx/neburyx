@@ -571,6 +571,19 @@ describe('a result that stops as heavy, and Continue', () => {
     expect(rigged.events.at(-1)).toMatchObject({ action: 'ask.continue', result: 'refused' });
   });
 
+  it('reads nothing of the mapping for a token that is not the person’s own', async () => {
+    const { rigged, first } = await heavyAnswer();
+    let reads = 0;
+    const late = createAskContinueRoute({ folder: () => void (reads += 1), runs: () => undefined, logger: () => undefined, durable: () => rigged.durable, now: () => NOW });
+    const token = first.answered.continueToken;
+    const forged = `${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}`;
+    expect(await refusalOf(late.handler(rigged.request(continueBody(forged))))).toMatchObject({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
+    expect(reads).toBe(0);
+    // the person's own token is what has the mapping read
+    await refusalOf(late.handler(rigged.request(continueBody(token))));
+    expect(reads).toBe(1);
+  });
+
   it.each([
     ['under the access the token was issued under', 'investigator.g1.s0.m0'],
     ['once only the count of their grants moved', 'investigator.g2.s0.m0'],
@@ -770,7 +783,7 @@ describe('a question that names a saved pattern', () => {
       const counting = { askPatternFind: async (_sourceId: string, id: string) => ((finds += 1), id === PATTERN_HELD ? HELD : undefined) };
       const forged = `${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}`;
       // a token that is not the person's own for this request reads no saved pattern: forged, sent under the other mask, or by someone whose access differs
-      for (const [body, over] of [[continueBody(forged), {}], [continueBody(token, { mask: true }), {}], [continueBody(token), { principalId: 'p-2' }], [continueBody(token), { policyVersion: () => Promise.resolve('changed') }], [continueBody(token), { sourceIdentity: () => 'another' }]] as const) {
+      for (const [body, over] of [[continueBody(forged), {}], [continueBody(token, { mask: true }), {}], [continueBody(token), { principalId: 'p-2' }], [continueBody(token), { policyVersion: () => Promise.resolve('changed') }], [continueBody(token), { sourceIdentity: () => 'another' }], [continueBody(forged), { askPatternFind: async () => undefined }]] as const) {
         expect(await refusalOf(rigged.continueRoute.handler(rigged.request(body, { ...counting, ...over })))).toMatchObject({ reason: 'continue-invalid' });
       }
       expect(finds).toBe(0);

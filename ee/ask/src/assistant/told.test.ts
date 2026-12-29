@@ -1,7 +1,7 @@
-import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
+import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes, THREAD_GIVEN_MAX } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { hiddenBeside } from '../testing/ask-folder.js';
-import { holdElements, holdMessage, readBackView, subjectSeen, toldValues } from './told.js';
+import { givenOf, holdElements, holdMessage, noteGiven, readBackView, subjectSeen, toldValues } from './told.js';
 
 // the intents and requests below are stand-ins that hold only what the rule of a told value reads, hence the casts
 const INTENT = { kind: 'template', parameters: ['id', 'kind'], settings: { ref: { entityType: 'widget', stableId: '$id' }, neighborTypes: ['$kind'] } } as unknown as AskIntent;
@@ -89,5 +89,17 @@ describe('what a prompt may name of a view, for a person a type is hidden from',
     const read = vi.fn(async () => reading());
     expect(await readBackView(request(), 'demo', view, read)).toBe(view);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('the list of what a model was given, which a stored turn keeps', () => {
+  const refs = (count: number) => Array.from({ length: count }, (_, at) => ({ sourceId: 'demo', entityType: 'widget', stableId: `W-${String(at)}` }));
+
+  it('is kept up to its limit and is no list at all past it, so that a turn grows by no more than that', () => {
+    const within = request();
+    noteGiven(within, refs(THREAD_GIVEN_MAX));
+    expect(givenOf(within, [])).toHaveLength(THREAD_GIVEN_MAX);
+    // one more, written by the answer itself: a list that leaves one out would pass for a complete one
+    expect(givenOf(within, refs(THREAD_GIVEN_MAX + 1).slice(-1))).toBeUndefined();
   });
 });
