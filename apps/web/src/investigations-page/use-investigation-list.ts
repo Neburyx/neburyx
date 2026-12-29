@@ -127,7 +127,7 @@ export interface InvestigationList {
 }
 
 /** The pages of the caller's investigations for the filters given. A change of the filters reads the first page again and ignores what an earlier read answers late; the rows on screen stay until the new ones come, unless the server says the pages are no longer good, which `onInvalidated` is told of too. */
-export function useInvestigationList(client: ApiClient, filters: ListFilters, held = false, onInvalidated?: () => void): InvestigationList {
+export function useInvestigationList(client: ApiClient, filters: ListFilters, held = false, onInvalidated?: () => void, rows: { readonly lostSourcesReadElsewhere?: boolean } = {}): InvestigationList {
   const [state, dispatch] = useReducer(reduceList, INITIAL);
   const generation = useRef(0);
   const controller = useRef<AbortController | undefined>(undefined);
@@ -216,7 +216,7 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     });
   }, [readPage, startOver, onInvalidated]);
 
-  const { mayDraw, mayAsk, reread } = useSavedRows(state.items, loadFirst);
+  const { mayDraw, mayAsk, reread } = useSavedRows(state.items, loadFirst, rows);
 
   return {
     mayDraw,

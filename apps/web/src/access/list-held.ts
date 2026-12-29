@@ -47,10 +47,10 @@ export function useRows(state: ClientState | undefined): Rows {
 
 /** Calls `heed` when the record stops giving what a row was read under: other access, a source no longer listed, or a first tag for a source it gave none. */
 export function onRowsOutOfDate(state: ClientState, rows: () => readonly Held<unknown>[], heed: () => void): () => void {
-  return onMadeOutOfDate(state, () => rows().map(madeOf), heed);
+  return onMadeOutOfDate(state, () => rows().map(madeOf), heed, false);
 }
 
-function onMadeOutOfDate(state: ClientState, rows: () => readonly Made[], heed: () => void): () => void {
+function onMadeOutOfDate(state: ClientState, rows: () => readonly Made[], heed: () => void, lostSourcesReadElsewhere: boolean): () => void {
   const access = heldAccessOf(state);
   const read = (): ReadonlyMap<string, string | undefined> => new Map((access.record.getState().me?.sources ?? []).map((source) => [source.sourceId, tagsKeyOf(heldUnderOf(source))]));
   let known = read();
@@ -59,7 +59,7 @@ function onMadeOutOfDate(state: ClientState, rows: () => readonly Made[], heed: 
     known = read();
     const moved = rows().some(({ sourceId, under }) => {
       if (sourceId === null || !access.watched()) return false;
-      if (!known.has(sourceId)) return before.has(sourceId);
+      if (!known.has(sourceId)) return !lostSourcesReadElsewhere && before.has(sourceId);
       const key = known.get(sourceId);
       return key !== undefined && key !== before.get(sourceId) && key !== tagsKeyOf(under);
     });
@@ -69,11 +69,12 @@ function onMadeOutOfDate(state: ClientState, rows: () => readonly Made[], heed: 
 
 /**
  * Whether a row of a list of saved work may be drawn: its title is its source's words. The list is asked for again once the access a row was read under is no longer given. A row of the list of everyone's work
- * names no access and is not read under the person's own, so it is drawn as the server answers it.
+ * names no access and is not read under the person's own, so it is drawn as the server answers it. A caller that reads the list again itself when a source is no longer listed says so, so that it is read once.
  */
 export function useSavedRows(
   rows: readonly { readonly sourceId: string }[] | undefined,
   readAgain: () => void,
+  { lostSourcesReadElsewhere = false }: { readonly lostSourcesReadElsewhere?: boolean } = {},
 ): { readonly mayDraw: (row: { readonly sourceId: string }) => boolean; readonly mayAsk: (row: { readonly sourceId: string }) => boolean; readonly reread: () => void } {
   const state = useClientStateWhenProvided();
   const listed = useListedRows();
@@ -85,8 +86,9 @@ export function useSavedRows(
       state,
       () => (latest.current.rows ?? []).map((row) => ({ sourceId: row.sourceId, under: heldUnderOf(row) })),
       () => latest.current.readAgain(),
+      lostSourcesReadElsewhere,
     );
-  }, [state]);
+  }, [state, lostSourcesReadElsewhere]);
   /** The pages that arrived under other access, each asked for again once: the record moved before they were here, so it does not move for them. */
   const late = useRef(new Set<string>());
   useEffect(() => {

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { OversightListResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import { testProfile } from '../dev/test-profile.js';
+import { accessOfSource, tagsOfSource } from '../investigations/oversight-test-data.js';
 import { me, renderApp, source } from '../test-utils.js';
 import { rowsOf, signedInClient, viewsOf } from './page-fixtures.js';
 import { useInvestigationList } from './use-investigation-list.js';
@@ -14,7 +15,7 @@ const tabLabels = (): (string | null)[] => screen.getAllByRole('tab').map((tab) 
 const sourceOptions = (): (string | null)[] => within(within(screen.getByRole('group', { name: 'Filter investigations' })).getByLabelText('Source')).getAllByRole('option').map((option) => option.textContent);
 const underHeading = (): string => document.querySelector('.page-heading .source-note')?.textContent ?? '';
 
-const grantOf = (sourceId: string) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true });
+const grantOf = (sourceId: string) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, access: accessOfSource(sourceId), ...tagsOfSource(sourceId) });
 const personOf = (...sourceIds: string[]) => ({ ok: true as const, value: me({ identityMode: 'user_based', edition: 'enterprise', sources: sourceIds.map(grantOf) }) });
 const invalidated = { ok: false as const, failure: { code: 'CURSOR_INVALIDATED' as const, message: 'The list changed.', retryable: false, traceId: 'tr-2' } };
 const unreachable = { ok: false as const, failure: { code: 'INTERNAL_ERROR' as const, message: 'Something went wrong.', retryable: true, traceId: 'tr-9' } };
@@ -51,9 +52,11 @@ describe('the Investigations page when the list says what a person may read has 
   });
 
   it('offers no source the person\'s record does not name, whatever the source list read earlier holds', async () => {
-    const parts = signedInClient(rowsOf(1));
+    // a list read before the grant was removed still holds a row of the other source
+    const parts = signedInClient(rowsOf(2));
     renderApp('/investigations', { ...parts.client, getMe: async () => personOf('source-b') });
-    await screen.findByRole('link', { name: 'Case 1' });
+    await screen.findByRole('link', { name: 'Case 2' });
+    expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull();
     await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-b']));
   });
 
@@ -435,8 +438,9 @@ describe('a record read over a contradiction that fails', () => {
     const view = renderApp('/investigations', client);
     await screen.findByText('No source is granted to you');
     await act(async () => void (await view.router.navigate('/investigations?status=closed')));
-    await screen.findByRole('link', { name: 'Case 1' });
     await waitFor(() => expect(reads).toBe(3));
+    // the row is not drawn while no record grants its source
+    expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull();
     await act(async () => void (await view.router.navigate('/investigations?status=closed&q=Case')));
     await screen.findByRole('link', { name: 'Case 1' });
     await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));

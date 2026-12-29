@@ -2,6 +2,7 @@ import type { InvestigationListItem, InvestigationListResponse, OwnedView } from
 import type { ApiClient, ApiResult, InvestigationPageQuery } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { testProfile } from '../dev/test-profile.js';
+import { accessOfSource, tagsOfSource } from '../investigations/oversight-test-data.js';
 import { investigationOf, investigationOfRow, listItemOf, nodeOf, readOf } from '../investigations/test-data.js';
 import { me, source } from '../test-utils.js';
 
@@ -24,7 +25,7 @@ export const viewsOf = (count: number): OwnedView[] =>
   Array.from({ length: count }, (_, index) => ({
     id: idOf(5000 + index),
     name: `View ${index + 1}`,
-    investigation: { id: idOf(index + 1), title: `Case ${index + 1}`, sourceId: 'source-a', sourceAlias: 'Source source-a', status: 'open' as const },
+    investigation: { id: idOf(index + 1), title: `Case ${index + 1}`, sourceId: 'source-a', sourceAlias: 'Source source-a', status: 'open' as const, ...tagsOfSource('source-a') },
     savedBy: { name: 'Local user' },
     createdAt: new Date(Date.UTC(2026, 10, 5, 13) - index * 60_000).toISOString(),
     version: 1,
@@ -121,12 +122,31 @@ export function pagedClient(all: readonly InvestigationListItem[], views: readon
   return { client, recorded };
 }
 
+/**
+ * As the server answers a person who signed in: each row of the list of investigations, and each read of a source, says under which of its source's tags it was made. A row of a removed source says none, and an answer that
+ * names tags of its own keeps them.
+ */
+function tagged(client: ApiClient): ApiClient {
+  return {
+    ...client,
+    listInvestigationPage: async (query, signal) => {
+      const answer = await client.listInvestigationPage(query, signal);
+      if (!answer.ok) return answer;
+      return { ok: true, value: { ...answer.value, items: answer.value.items.map((item) => (item.sourceState === 'removed' ? item : { ...tagsOfSource(item.sourceId), ...item })) } };
+    },
+    readRefs: async (request, signal) => {
+      const answer = await client.readRefs(request, signal);
+      return answer.ok ? { ok: true, value: { access: accessOfSource(request.sourceId), ...tagsOfSource(request.sourceId), ...answer.value } } : answer;
+    },
+  };
+}
+
 /** `pagedClient` for a person who signed in, whose answers count every investigation of theirs too. */
 export function signedInClient(all: readonly InvestigationListItem[], overrides: Partial<ApiClient> = {}, role: 'administrator' | 'investigator' | 'viewer' = 'investigator'): { readonly client: ApiClient; readonly recorded: Recorded } {
   // the rows are of these two sources, so the person holds a grant on both, as the server would list none otherwise
-  const sources = ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true }));
+  const sources = ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, access: accessOfSource(sourceId), ...tagsOfSource(sourceId) }));
   const person = me({ identityMode: 'user_based', edition: 'enterprise', sources, ...(role === 'viewer' ? { capabilities: ['explore'] } : {}) });
-  return pagedClient(
+  const parts = pagedClient(
     all,
     [],
     {
@@ -136,4 +156,5 @@ export function signedInClient(all: readonly InvestigationListItem[], overrides:
     },
     { countsEvery: true },
   );
+  return { client: tagged(parts.client), recorded: parts.recorded };
 }

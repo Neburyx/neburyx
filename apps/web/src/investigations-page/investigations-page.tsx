@@ -155,7 +155,8 @@ export function InvestigationsPage() {
     readGrantsAgain();
     setViewsReadOver((held) => held + 1);
   }, [readGrantsAgain]);
-  const list = useInvestigationList(client, filters, awaitingPerson, listInvalidated);
+  // this page reads the list again itself when a source is no longer listed
+  const list = useInvestigationList(client, filters, awaitingPerson, listInvalidated, { lostSourcesReadElsewhere: true });
   const { invalidate, dropRows } = list;
   // what the saved views are told holds for the investigations read earlier too
   const viewsInvalidated = useCallback(
