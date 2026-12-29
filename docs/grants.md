@@ -75,6 +75,8 @@ From then on a running process that holds other rules for a source serves nothin
 docker compose up --wait --force-recreate api
 ```
 
+A change of what is hidden from a role ends what its people made on that source under the earlier rules, also when a rule is taken back: the export files and evidence packs are refused, and trying to download such an export deletes its file. They make them again ([Limitations](identity.md#limitations)). Have them download what they still need before you record.
+
 To go back to an earlier file, do steps 2 to 5 with it. To take a rule back, remove the key, the role or the names (an empty list hides nothing), then do steps 3 to 5.
 
 ### A first install whose file already has a rule
@@ -103,13 +105,13 @@ docker compose up --wait
 
 With the database down, `record` says that nothing was recorded and exits `1`; `type-rules` prints what the file hides, says it cannot compare, and exits `1`.
 
-Run every process with the same mapping file. A process whose file does not have a source refuses a download of that source's export files and deletes the file.
+Run every process with the same mapping file. A process whose file does not have a source refuses a download of that source's export files. It also deletes the file, unless rules are recorded for the source and the person still has a grant on it.
 
 ### What a rule does not do
 
 - **A copied value stays visible.** If the source copies a value of a hidden record onto a node that the person sees, they see it there.
-- **Your own text is shown as written.** This covers the descriptions of types that stay visible, the classification text of the Ask folder and the details of a watchlist. A description, a classification text or a typology that names something hidden from a role is not sent to an AI model for its people, and the API warns of it at start. Taking a name out does not catch a rewording, so do not put restricted details in these texts.
-- **A model's own words are checked for the names of hidden types, not of their properties,** which the model is never given.
+- **Your own text is shown as written.** This covers the descriptions of types that stay visible, the classification text of the Ask folder and the details of a watchlist. A description, a classification text or a typology that names something hidden from a role is not sent to an AI model for its people, and the API warns of it at start. The match is by word and covers the names and labels of properties that only hidden types have, so a common word can leave out a whole text; the warning names the word. Taking a name out does not catch a rewording, so do not put restricted details in these texts.
+- **A sentence a model writes is not searched for hidden names.** The product does not send a model the names of hidden types or of their properties, but a name can reach it in the person's own words or in data they may see, and a model can write one from its general knowledge. Such a sentence is shown like any other.
 
 ### What the people of a restricted role lose
 

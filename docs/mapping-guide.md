@@ -311,7 +311,7 @@ A wrong rule stops the start with one of these:
 | `needs a sign-in mode: set auth.mode, or remove the rule` | A rule in a file with no `auth.mode` |
 | `invalid configuration: the loaded policy cannot enforce hidden_types` | What runs cannot enforce a rule |
 | `the type rules of source <id> differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded` | The file's rules are not the recorded ones |
-| `the mapping file has type rules and the database schema is behind this version: run neburyx migrate first` | `migrate` has not run. With no rule in the file, the API starts and is not ready until it has |
+| `the mapping file has type rules and the database schema is behind this version: run neburyx migrate first` | `migrate` has not run on this database. Run it, then record the rules. [Upgrade](install.md#upgrade) covers a start with no rule in the file |
 
 The first nine are faults of the file: each names the file, the key, the source and the line, and no value of your data.
 
