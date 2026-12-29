@@ -1186,7 +1186,7 @@ Masking replaces the value of a `pii` property with its class mask. It is on whe
 - what was made without the mask is not shown or used: an agent run with its result and checked list, a saved checked list, an evidence pack, an export file, an assistant turn and a case summary drafted without it;
 - `GET /v1/me` reports `maskedByPolicy: true` for each source, and the client holds its mask switch on.
 
-Masking hides values, not access: which sources a person reads is decided by their grants ([grants](grants.md)), and roles hide no type, relationship or property that is not marked `pii`.
+Masking hides values, not access: which sources a person reads is decided by their grants ([grants](grants.md)), and a role hides an entity type or relationship type only where a `hidden_types` rule of the mapping names it ([restricted types](#restricted-types)); no rule hides a single property that is not marked `pii`.
 
 ### Marking critical fields
 
@@ -1368,7 +1368,7 @@ Rules (`services/api/src/patterns/saved-pattern-service.ts`, `saved-run-service.
 
 Audit actions: `pattern.run`, `pattern.count`, `pattern.list`, `pattern.preview`, `pattern.validate`, `pattern.save`, `pattern.change`, `pattern.share`, `pattern.unshare`, `pattern.copy`, `pattern.delete`, `pattern.purge` (see [audit-events.md](audit-events.md)). The lifecycle events are written after commit through the queued writer, to `pattern_events` and the audit sink.
 
-Roles hide no entity or relationship from a pattern run, and `pii` values are masked as in any read; access is the source and investigation access of [identity.md](identity.md). Changing a saved pattern does depend on the role: it needs the capability `save`, which a Viewer does not have, so a Viewer lists and runs patterns and cannot save, rename, change, share, unshare, delete or copy one, their own from an earlier role included. Ask can run a person's own saved pattern by id (never a shared one of someone else); see [ai-preview.md](ai-preview.md).
+A pattern run hides from a role only what a `hidden_types` rule names for it ([restricted types](#restricted-types)), and `pii` values are masked as in any read; access is the source and investigation access of [identity.md](identity.md). Changing a saved pattern does depend on the role: it needs the capability `save`, which a Viewer does not have, so a Viewer lists and runs patterns and cannot save, rename, change, share, unshare, delete or copy one, their own from an earlier role included. Ask can run a person's own saved pattern by id (never a shared one of someone else); see [ai-preview.md](ai-preview.md).
 
 ## Agent runs
 
@@ -1584,7 +1584,7 @@ Three features call a language model: **Ask** (one question becomes one of the o
 
 Every source read these features make goes through the same gate as a manual read (resolve context, validate, authorize, execute, normalize, redact, audit) with the person's mask. The model never writes Cypher. What it is sent is listed below, per feature.
 
-Roles hide no entity type or relationship ([`docs/identity.md`](identity.md)), and for a person the policy masks the case summary and the assistant send the model the masked values the gate returned ([masking](#masking)). Roles do decide who may use these features: every route of Ask, the case summary, the assistant and the agent needs the capability `ai`, which a Viewer does not have. Such a person is refused before the request is judged against its schema and before anything of the feature runs, whether or not the feature is on (`ACCESS_DENIED`, reason `role-not-allowed`), nothing is sent to the provider or read from the source, and the refusal is recorded (`ai.route_refused`, result `denied`). The web client draws the AI controls dimmed with the reason, and the Assistant's page says why.
+A role hides an entity type or relationship type only where a `hidden_types` rule names it ([restricted types](#restricted-types)), and for a person the policy masks the case summary and the assistant send the model the masked values the gate returned ([masking](#masking)). Roles do decide who may use these features: every route of Ask, the case summary, the assistant and the agent needs the capability `ai`, which a Viewer does not have. Such a person is refused before the request is judged against its schema and before anything of the feature runs, whether or not the feature is on (`ACCESS_DENIED`, reason `role-not-allowed`), nothing is sent to the provider or read from the source, and the refusal is recorded (`ai.route_refused`, result `denied`). The web client draws the AI controls dimmed with the reason, and the Assistant's page says why.
 
 ### Loading and switches
 
@@ -2104,7 +2104,7 @@ Three things keep a person's work or hand it on, and they differ in what they pr
 - **A plain export** is a file of what the person is showing, built by the server from a fresh read through the gate. It is a partial view with a header that says so.
 - **An evidence pack** is a signed zip of a capture, with the history of the reads that made it. It is a record of a capture, not a snapshot and not a legal archive.
 
-All three act on the caller's own investigation. Roles hide no entity type or relationship ([identity.md](identity.md)); the few role checks below are stated where they exist.
+All three act on the caller's own investigation. What a role is not shown of a source is set by `hidden_types` ([restricted types](#restricted-types)); the few role checks below are stated where they exist.
 
 ### Investigations
 
@@ -2843,7 +2843,7 @@ Read limits (two reads per person, 32 per source, the wait for a slot) and the r
 
 #### Role limits in code
 
-The role checks are the table under [Roles](#roles). Nothing else in a route depends on the role; beyond the mask of `pii` values ([masking](#masking)), roles do not limit which data a person reads.
+The role checks are the table under [Roles](#roles). Nothing else in a route depends on the role; beyond the mask of `pii` values ([masking](#masking)) and the types a `hidden_types` rule hides ([restricted types](#restricted-types)), roles do not limit which data a person reads.
 
 #### Streaming
 
