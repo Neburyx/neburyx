@@ -121,6 +121,14 @@ describe('the summary section of an export', () => {
     if (outcome.status === 'ok') expect(outcome.section).not.toHaveProperty('coverage');
   });
 
+  it('leaves out a sentence that cites no element, whether or not something is hidden from the person', () => {
+    const token = sealed([{ text: 'Ana Silva is listed.', cites: ['n1'] }, { text: 'Ana Silva is linked to Bo Chen.', cites: [] }]);
+    for (const restricted of [true, false]) {
+      const outcome = render(token, reading([ANA, BO]), { restricted });
+      expect(outcome, `restricted: ${restricted}`).toMatchObject({ status: 'ok', kept: 1, dropped: 1, section: { sentences: [{ text: 'Ana Silva is listed.' }] } });
+    }
+  });
+
   it('gives a person something is hidden from the same section whether a sentence was left out or was never drafted', () => {
     vi.useFakeTimers({ now: Date.parse('2026-05-01T12:00:00.000Z') });
     try {
