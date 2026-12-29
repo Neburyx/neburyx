@@ -2,7 +2,7 @@ import { sentencesOfBlocks, tablesOfBlocks, type AssistantBlocks } from '@nebury
 import { describe, expect, it } from 'vitest';
 import type { TypeDescriptions } from '@neburyx/contracts';
 import { VIEW_BODY, answerOf, ok, rig } from '../testing/assistant-rig.js';
-import { typeLinesOf } from './type-lines.js';
+import { tellableDescriptions, typeLinesOf } from './type-lines.js';
 
 const reply = (sentences: readonly { text: string; cites: readonly string[] }[]) => ok(JSON.stringify({ sentences }));
 const WIDGET = 'A widget is a small unit that holds up to 12 parts.';
@@ -133,3 +133,20 @@ describe('the types in play for a call', () => {
   });
 });
 
+
+describe('the descriptions the model may be told of', () => {
+  const offered: TypeDescriptions = {
+    entityTypes: [{ type: 'widget', label: 'Widget', displayName: 'Widget', description: WIDGET }],
+    relationshipTypes: [
+      { type: 'HOLDS', description: 'A widget holds a sprocket.' },
+      { type: 'LINKS', description: 'Two widgets are linked.' },
+    ],
+  };
+
+  it('leave out whole the description of a relationship type that names what is hidden, and keep one that does not', () => {
+    const told = tellableDescriptions(offered, ['sprocket']);
+    expect(told?.relationshipTypes).toEqual([{ type: 'HOLDS' }, { type: 'LINKS', description: 'Two widgets are linked.' }]);
+    expect(told?.entityTypes[0]?.description).toBe(WIDGET);
+    expect(tellableDescriptions(offered, undefined)).toEqual(offered);
+  });
+});
