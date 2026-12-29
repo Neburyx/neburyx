@@ -9,6 +9,11 @@ const FOLDERS = ['ee', 'services', 'packages', 'apps', 'tools'];
 const ALLOWED = new Set(['ee/ask/src/assistant/thread-store.ts', 'ee/migrations/0008-assistant-threads.sql', 'ee/migrations/0009-assistant-pending-confirmations.sql', 'ee/migrations/0013-assistant-thread-text.sql', 'ee/migrations/0041-assistant-turn-policy-version.sql', 'tools/dev/old-row-turn.sql']);
 const SKIPPED = new Set(['node_modules', 'dist', 'coverage', '.turbo']);
 
+// the list of every place that keeps a result names each table, to say how it is checked: it reads none
+const REGISTER_OF_TABLES = 'tools/workspace-checks/src/architecture/stored-results-register.ts';
+// the list of the checks a test takes out, as the source text it replaces: it imports nothing
+const TAKEN_OUT_CHECKS = 'tools/authorization-suite/src/mutants.ts';
+
 function filesUnder(folder: string): string[] {
   return readdirSync(folder).flatMap((name) => {
     if (SKIPPED.has(name)) return [];
@@ -46,7 +51,7 @@ const contextSelectsText = (statement: string): boolean => /question_text|\bansw
 describe('the text a thread keeps', () => {
   const sources = FOLDERS.flatMap((folder) => filesUnder(join(ROOT, folder)))
     .map((path) => relative(ROOT, path))
-    .filter((path) => /\.(ts|tsx|js|mjs|sql|yaml|yml)$/u.test(path) && !/\.test\.ts$/u.test(path));
+    .filter((path) => /\.(ts|tsx|js|mjs|sql|yaml|yml)$/u.test(path) && !/\.test\.ts$/u.test(path) && path !== REGISTER_OF_TABLES && path !== TAKEN_OUT_CHECKS);
 
   it('is read from its columns by the thread store alone: no route, query, export or log names a column of it or the table of the turns', () => {
     expect(forbiddenNamers(sources.map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') })))).toEqual([]);

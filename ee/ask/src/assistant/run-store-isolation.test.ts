@@ -9,6 +9,9 @@ const ALLOWED = new Set(['ee/ask/src/assistant/run-store.ts', 'ee/ask/src/assist
 // the thread store names the tables once, in the statement that blanks the call text when a person clears their thread (checked below); and the one named exception beyond the store and the migration: the evaluation reader of tools/ask-eval, which only reads the records of a run it made, by trace id, with a read-only login; no route, query or export of the product reads them
 const SKIPPED = new Set(['node_modules', 'dist', 'coverage', '.turbo']);
 
+// the list of every place that keeps a result names each table, to say how it is checked: it reads none
+const REGISTER_OF_TABLES = 'tools/workspace-checks/src/architecture/stored-results-register.ts';
+
 function filesUnder(folder: string): string[] {
   return readdirSync(folder).flatMap((name) => {
     if (SKIPPED.has(name)) return [];
@@ -29,7 +32,7 @@ const selectsOutsideGuard = (text: string): string[] => text.split('\n').filter(
 describe('the stored assistant turn records', () => {
   const sources = FOLDERS.flatMap((folder) => filesUnder(join(ROOT, folder)))
     .map((path) => relative(ROOT, path))
-    .filter((path) => /\.(ts|tsx|js|mjs|sql|yaml|yml)$/.test(path) && !/\.test\.ts$/.test(path));
+    .filter((path) => /\.(ts|tsx|js|mjs|sql|yaml|yml)$/.test(path) && !/\.test\.ts$/.test(path) && path !== REGISTER_OF_TABLES);
 
   it('are named in the run store and the migration only: no route, query or export reads the tables', () => {
     expect(forbiddenNamers(sources.map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') })))).toEqual([]);

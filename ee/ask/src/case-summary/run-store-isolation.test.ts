@@ -8,6 +8,9 @@ const FOLDERS = ['ee', 'services', 'packages', 'apps', 'tools'];
 const ALLOWED = new Set(['ee/ask/src/case-summary/run-store.ts', 'ee/migrations/0006-summary-runs.sql', 'ee/migrations/0011-summary-run-removals.sql', 'tools/ask-eval/src/thread/records.ts']);
 const SKIPPED = new Set(['node_modules', 'dist', 'coverage', '.turbo']);
 
+// the list of every place that keeps a result names each table, to say how it is checked: it reads none
+const REGISTER_OF_TABLES = 'tools/workspace-checks/src/architecture/stored-results-register.ts';
+
 function filesUnder(folder: string): string[] {
   return readdirSync(folder).flatMap((name) => {
     if (SKIPPED.has(name)) return [];
@@ -22,7 +25,7 @@ const forbiddenNamers = (files: readonly { readonly path: string; readonly text:
 describe('the stored case summary records', () => {
   const sources = FOLDERS.flatMap((folder) => filesUnder(join(ROOT, folder)))
     .map((path) => relative(ROOT, path))
-    .filter((path) => /\.(ts|tsx|js|mjs|sql|yaml|yml)$/.test(path) && !/\.test\.ts$/.test(path));
+    .filter((path) => /\.(ts|tsx|js|mjs|sql|yaml|yml)$/.test(path) && !/\.test\.ts$/.test(path) && path !== REGISTER_OF_TABLES);
 
   it('are named in the run store and the migration only: no route, query or export reads the tables', () => {
     expect(forbiddenNamers(sources.map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') })))).toEqual([]);
