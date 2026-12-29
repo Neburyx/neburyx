@@ -27,7 +27,9 @@ const outcomeOf = async (mutant: Mutant, timeoutMs?: number) => {
 };
 
 /** A check replaced by a worker that writes down its process and never ends. */
-const loopAfterMarking = (marker: string) => `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); for (;;) {}`;
+// renamed into place, so that whoever sees the marker reads the whole process id
+const loopAfterMarking = (marker: string) =>
+  `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(`${marker}.writing`)}, String(process.pid)); fs.renameSync(${JSON.stringify(`${marker}.writing`)}, ${JSON.stringify(marker)}); for (;;) {}`;
 
 const alive = (pid: number) => {
   try {
