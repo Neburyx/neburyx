@@ -39,7 +39,7 @@ Each change is one audit event, `admin.grants.update`, written in the same datab
 
 Everyone sees the properties the mapping marks `pii` masked. `--sensitive` lets an Investigator turn masking off on that source, and an Administrator can do so on any source they are granted. A Viewer never can, whatever their grant holds.
 
-To see the values, the person turns off **Mask sensitive values**. Every reveal is recorded in the audit log before any value is read, and when it cannot be recorded nothing is shown ([`sensitive.access`](audit-events.md)). The switch is on again after the page is reloaded.
+To see the values, the person turns off **Mask sensitive values**. Every reveal is recorded in the audit log before any value is read, and when it cannot be recorded nothing is shown ([Audit events](audit-events.md) says what the `sensitive.access` record lists). The switch is on again after the page is reloaded.
 
 Giving or taking the grant is a change of the person's access, so [what was made under the earlier access](identity.md#limitations) is refused or made again. A thread, an export file, an evidence pack, a checked list or a drafted summary that was made with values is not handed to a person who can no longer see them.
 
@@ -116,7 +116,7 @@ Run every process with the same mapping file. A process whose file does not have
 ### What a rule does not do
 
 - **A copied value stays visible.** If the source copies a value of a hidden record onto a node that the person sees, they see it there.
-- **Your own text is shown as written.** This covers the descriptions of types that stay visible, the classification text of the Ask folder and the details of a watchlist. A description, a classification text or a typology that names something hidden from a role is not sent to an AI model for its people, and the API warns of it at start. The match is by word and covers the names and labels of properties that only hidden types have, so a common word can leave out a whole text; the warning names the word. Taking a name out does not catch a rewording, so do not put restricted details in these texts.
+- **Your own text is served and sent as written.** This covers the descriptions of types that stay visible, the classification text of the Ask folder and the details of a watchlist. Where an AI feature uses your text, it also goes to the AI provider: Ask and the assistant send the source's `classification.md`; the assistant sends the descriptions and display names of the types that matter to a question, and the names, labels and inputs of the intents of `intents.json` that it offers; the case summary and the assistant send the typology. The details of a watchlist are shown to people and are not sent to the provider. A description, a classification text or a typology that names something hidden from a role is not sent to an AI model for its people, and the API warns of it at start. The match is by word and covers the names and labels of properties that only hidden types have, so a common word can leave out a whole text; the warning names the word. Taking a name out does not catch a rewording, so do not put restricted details in these texts.
 - **A sentence a model writes is not searched for hidden names.** The product does not send a model the names of hidden types or of their properties, but a name can reach it in the person's own words or in data they may see, and a model can write one from its general knowledge. Such a sentence is shown like any other.
 
 ### What the people of a restricted role lose
