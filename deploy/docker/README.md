@@ -34,6 +34,9 @@ docker run --rm -e DATABASE_URL=… -e NEBURYX_CONFIG=… -v …:… neburyx sou
 | `admin enable <sign-in name> \| --id <account id> \| --email <address>` | Enables a disabled account again (any sign-in mode). |
 | `admin break-glass create [--replace]` | Creates the break-glass account of single sign-on, asking for its name, password and authenticator in an interactive terminal (`docker run -it`); `--replace` gives the existing one a new password and authenticator and ends its sessions. |
 | `admin break-glass unlock` | Clears the sign-in limits of the break-glass account (single sign-on). |
+| `grant [--sensitive] <person> <source>`, `revoke <person> <source>`, `grants [<person>]` | Gives a person a source, takes it back, or lists the grants. With sign-in on, nobody reads a source without one ([grants](../../docs/grants.md)). |
+| `link <source> <entity-type> <stable-id> [--case-ref <reference>] [--expires-in <hours>]` | Prints a signed deep link ([signed links](../../docs/signed-links.md)). |
+| `verify-audit` | Checks the audit trail against its seals ([audit storage](../../docs/audit-storage.md#checking-the-trail)). |
 | `verify-pack <pack-file> --public-key <key-file>` | Checks a downloaded evidence pack offline, with the signer's public key: the signature, every checksum and the manifest ([evidence packs](../../docs/evidence-packs.md#checking-a-pack-offline)). |
 
 The `admin` commands work on an installation: they need the same `DATABASE_URL` and `NEBURYX_CONFIG` (with `auth.mode` set) as the API, the mapping file mounted and an API that has started once on the database; see [Set up sign-in](../../docs/identity.md). `verify-pack` opens no database.

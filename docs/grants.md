@@ -5,6 +5,7 @@ When a sign-in mode is set (`auth.mode`, see [Set up sign-in](identity.md)), a p
 - **Every role needs a grant.** An Administrator reads a source only with a grant for it, like everyone else.
 - **A source with no grant answers as a source that does not exist.** The person gets the same answer as for a source that is not in the mapping file, so nothing tells them what exists.
 - **A change applies to the next request.** Nothing restarts and no one signs in again.
+- **For an Administrator a grant also covers other people's work.** With it they can list and open, read-only, the investigations anyone made on that source, and each such read is recorded ([the Administrator's view](technical-architecture.md#the-administrators-view)).
 - **A person sees only what they are granted.** The list of sources, the sources named by `GET /v1/me`, a source's description and its templates answer for granted sources only. A person with a role who can read none of the sources in the mapping file when the page loads sees a page headed **Signed in · no source access**, with their name, their role and **Sign out**; a grant kept for a source that is no longer in the file does not count. After a grant, a reload shows the application.
 - **With no sign-in mode, nothing changes.** There is one local person, who reads every source. These commands refuse.
 
