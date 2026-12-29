@@ -220,6 +220,14 @@ describe('a turn kept in the thread as references and metadata', () => {
     expect(kept?.citationRefs).toEqual(answer.citations.flatMap((citation) => (citation.kind === 'description' || citation.kind === 'read' ? [] : [citation.ref])));
   });
 
+  it('keeps every element the model was given, the ones it cited and the ones it did not', async () => {
+    const view = await turnRig({ view: ok(JSON.stringify({ sentences: [{ text: 'One account is named here.', cites: ['n1'] }] })) });
+    await run(view, { ...VIEW_BODY, investigationId: INVESTIGATION });
+    const [kept] = stored(view);
+    expect(kept?.citationRefs).toHaveLength(1);
+    expect(kept?.answer?.given?.map((ref) => ('entityType' in ref ? ref.stableId : ref))).toEqual(['A-1', 'A-2']);
+  });
+
   it('keeps an answered table turn with the references its rows cited and the count the audit event holds, and its cells in the stored form', async () => {
     const view = await turnRig({ reply: ok('{"route":"view","form":"table"}'), view: ok(JSON.stringify({ table: { columns: ['Element'], rows: [{ cells: ['Account A-1'], cites: ['n1'] }, { cells: ['Account A-2'], cites: ['n2'] }] } })) });
     const result = await run(view, { ...VIEW_BODY, investigationId: INVESTIGATION });
@@ -229,7 +237,7 @@ describe('a turn kept in the thread as references and metadata', () => {
     expect(kept).toMatchObject({ route: 'view', outcome: 'answered' });
     expect(kept?.citationRefs).toHaveLength(2);
     expect(kept?.citationRefs).toEqual(answer.citations.flatMap((citation) => (citation.kind === 'description' || citation.kind === 'read' ? [] : [citation.ref])));
-    expect(kept?.answer).toEqual({ model: 'fixture-model', coverage: { retrieval: expect.any(String), summary: expect.any(String) }, blocks: [{ kind: 'table', caption: { subject: 'widget' }, columns: [{ form: 'unbound', text: 'Element' }], rows: tablesOfBlocks(answer.blocks).flatMap((shown) => shown.rows).map((row, index) => ({ cells: [{ form: 'unbound', text: row.cells[0] }], cites: [answer.citations.flatMap((citation) => (citation.kind === 'description' || citation.kind === 'read' ? [] : [citation.ref]))[index]] })) }] });
+    expect(kept?.answer).toEqual({ given: kept?.citationRefs, model: 'fixture-model', coverage: { retrieval: expect.any(String), summary: expect.any(String) }, blocks: [{ kind: 'table', caption: { subject: 'widget' }, columns: [{ form: 'unbound', text: 'Element' }], rows: tablesOfBlocks(answer.blocks).flatMap((shown) => shown.rows).map((row, index) => ({ cells: [{ form: 'unbound', text: row.cells[0] }], cites: [answer.citations.flatMap((citation) => (citation.kind === 'description' || citation.kind === 'read' ? [] : [citation.ref]))[index]] })) }] });
     const closed = view.r.events.find((event) => event.action === TURN_CLOSED_ACTION);
     expect(closed?.detail).toMatchObject({ turn: { route: 'view', outcome: 'answered', citedElements: 2, form: 'table', tableRowsShown: 2 } });
     expect((closed?.detail as { turn: Record<string, unknown> }).turn).not.toHaveProperty('tableRowsDropped');

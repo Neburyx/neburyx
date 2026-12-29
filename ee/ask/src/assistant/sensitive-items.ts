@@ -1,3 +1,4 @@
+import type { EdgeRef, ElementRef } from '@neburyx/contracts';
 import type { SentValue } from '../case-summary/assemble.js';
 
 /** What the classifier reads of the turn: the values sent for every element (structured pairs, parsed from no line), the entity type of each element key, and the sensitive keys of the mapping per entity type. Any of them absent means nothing can be said to be free of sensitive values. */
@@ -42,10 +43,14 @@ const skeletonOf = (text: string): string => text.normalize('NFKD').replace(/\p{
 const plainOf = (text: string): string => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** What the classifier reads of a turn's assembled text: the values sent, and every element key the lines name (the completeness of the provenance is judged from all of them, never from a list the caller chooses). */
-export type Provenance = Pick<ClassifyContext, 'sentValues' | 'sent' | 'typeOf'>;
+export type Provenance = Pick<ClassifyContext, 'sentValues' | 'sent' | 'typeOf'> & {
+  /** The element or relationship behind each key of the text. */
+  readonly given: readonly (ElementRef | EdgeRef)[];
+};
 export const provenanceOf = (assembled: { readonly keys: ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>; readonly sentValues?: ReadonlyMap<string, readonly SentValue[]> | undefined }): Provenance => ({
   sentValues: assembled.sentValues,
   sent: [...assembled.keys.keys()],
+  given: [...assembled.keys.values()].map((held) => held.ref as ElementRef | EdgeRef),
   typeOf: (key) => {
     const held = assembled.keys.get(key);
     return held?.kind === 'entity' ? (held.ref as { entityType: string }).entityType : undefined;

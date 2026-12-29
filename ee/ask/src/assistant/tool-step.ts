@@ -9,7 +9,7 @@ import { execute, patternOf, refusal, type Execution } from '../questions/questi
 import { summarizeRun } from '../questions/run-summary.js';
 import { rebuildNotesFor } from '../case-summary/notes-read-route.js';
 import { tellableValues } from './permitted-folder.js';
-import { holdElements, toldValues } from './told.js';
+import { holdElements, noteGiven, toldValues } from './told.js';
 import { notePropertyValuesSent, noteStep, noteSummaryCalls } from './turn-audit.js';
 import { stepsOf } from './steps.js';
 import { assembleText } from '../case-summary/assemble.js';
@@ -160,6 +160,8 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
     const citations = sentence.cites.map((key) => shown.get(key));
     return citations.length === 0 || citations.some((citation) => citation === undefined) ? [] : [{ text: sentence.text, citations: citations.flatMap((citation) => (citation === undefined ? [] : [citation])) }];
   });
+  // a sentence may name any element the draft was written from, cited or not
+  noteGiven(scope.request, [...reading.nodes.map((node) => node.ref), ...reading.edges.map((edge) => edge.ref)]);
   return { status: 'ai-summary', sentences, calls: outcome.calls, rows, reading };
 }
 

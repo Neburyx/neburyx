@@ -1,5 +1,6 @@
+import { isServerSentence } from './server-sentences.js';
 import { holdsNumber, statesNumber } from '../case-summary/notes-rule.js';
-import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, SCREENING_LINE, sameAllowance, type AssistantThreadResponse, type EdgeRef, type ElementRef, type ReadAnswer, type StoredAnswer, type StoredCheckResult, type StoredElements, type StoredTurnText } from '@neburyx/contracts';
+import { SCREENING_LINE, sameAllowance, type AssistantThreadResponse, type EdgeRef, type ElementRef, type ReadAnswer, type StoredAnswer, type StoredCheckResult, type StoredElements, type StoredTurnText } from '@neburyx/contracts';
 import { ACCESS_UNCHECKED_CAUSE, type AssistantThreadRead } from './thread-store.js';
 
 type StoredItem = StoredAnswer['blocks'][number] extends infer Block ? (Block extends { readonly items: readonly (infer Item)[] } ? Item : never) : never;
@@ -103,15 +104,16 @@ function blockRefs(block: Block): Ref[] {
 
 /** Everything a stored turn holds of its source: what it ran over, what it cited and every element its stored answer names. */
 export function elementsOfTurn({ held, stored }: Pick<HeldTurn, 'held' | 'stored'>): StoredElements {
-  const refs: Ref[] = [...(held?.entities.map((entity) => entity.ref) ?? []), ...(held?.citationRefs ?? []), ...(stored?.answer?.blocks.flatMap(blockRefs) ?? [])];
+  return storedElementsOf([...(held?.entities.map((entity) => entity.ref) ?? []), ...(held?.citationRefs ?? []), ...(stored?.answer?.blocks.flatMap(blockRefs) ?? [])]);
+}
+
+/** References as the stored check takes them. */
+export function storedElementsOf(refs: readonly Ref[]): StoredElements {
   return {
     entities: refs.filter((ref): ref is ElementRef => 'entityType' in ref),
     relationships: refs.filter((ref): ref is EdgeRef => !('entityType' in ref)),
   };
 }
-
-/** The server's fixed sentences that a turn stored before they were marked can be told from: they are the same text each time. */
-const SERVER_SENTENCES: ReadonlySet<string> = new Set([...Object.values(ASSISTANT_POINTER_SENTENCES), ASSISTANT_LAST_CALL_SENTENCE]);
 
 interface Words {
   readonly form: string;
@@ -136,13 +138,12 @@ const TITLED_REFUSAL = /; this question needs an? [^;]+\. (?:Nothing was run|Tha
 
 /**
  * A stored answer as it may be drawn for a person whose access hides a type: without the figures that count elements it does not hold, without what the model wrote that states a number or cites no element, and without text of an element or a
- * relationship that no reference names, since none of these can be checked against the source. The server's own sentences stay. `undefined` where nothing is left; `leftOut` where something of the answer was taken out.
+ * relationship that no reference names, since none of these can be checked against the source. Without `prose`, nothing the model wrote stays. The server's own sentences stay. `undefined` where nothing is left; `leftOut` where something of the answer was taken out.
  */
-function withoutUnchecked(answer: StoredAnswer): { readonly answer?: StoredAnswer; readonly leftOut: boolean } {
+function withoutUnchecked(answer: StoredAnswer, prose: boolean): { readonly answer?: StoredAnswer; readonly leftOut: boolean } {
   let leftOut = false;
   const checkable = <T extends Words & { readonly cites: readonly unknown[]; readonly by?: string }>(item: T): boolean => {
-    const server = item.by === 'server' || (item.cites.length === 0 && SERVER_SENTENCES.has(item.text ?? ''));
-    const kept = server || (item.cites.length > 0 && !itemStatesNumber(item, item.cites));
+    const kept = isServerSentence(item) || (prose && item.cites.length > 0 && !itemStatesNumber(item, item.cites));
     leftOut ||= !kept;
     return kept;
   };
@@ -154,14 +155,14 @@ function withoutUnchecked(answer: StoredAnswer): { readonly answer?: StoredAnswe
     if (block.kind === 'list') {
       const { label, ...rest } = block;
       const items = block.items.filter(checkable);
-      const labelled = label !== undefined && !holdsNumber(wordsOf(label));
+      const labelled = label !== undefined && prose && !holdsNumber(wordsOf(label));
       leftOut ||= label !== undefined && !labelled;
       return items.length === 0 ? [] : [{ ...rest, ...(labelled ? { label } : {}), items }];
     }
     if (block.kind === 'table') {
       // the anchor is the title of an element the table was listed from, which no reference names
       const { droppedRows: _dropped, moreNotShown: _more, caption, ...table } = block;
-      const headed = !table.columns.some((column) => holdsNumber(wordsOf(column)));
+      const headed = prose && !table.columns.some((column) => holdsNumber(wordsOf(column)));
       const rows = headed ? table.rows.filter((row) => row.cites.length > 0 && !row.cells.some((cell) => itemStatesNumber(cell, row.cites))) : [];
       leftOut ||= rows.length < table.rows.length;
       return rows.length === 0 ? [] : [{ ...table, ...(caption === undefined ? {} : { caption: caption.subject === undefined ? {} : { subject: caption.subject } }), rows }];
@@ -190,7 +191,12 @@ export interface TurnChecks {
   readonly sourceChanged: boolean;
   readonly restricted: boolean;
   readonly of: ReadonlyMap<string, StoredCheckResult>;
+  /** The same of what the model of each turn's answer was given, for a turn that keeps a list. */
+  readonly givenOf?: ReadonlyMap<string, StoredCheckResult>;
 }
+
+/** Whether the model's words of a turn may be drawn where a type is hidden: every element its model was given is known and still reads. */
+const givenReads = (id: string, answer: StoredAnswer, checks: TurnChecks): boolean => answer.given !== undefined && (answer.given.length === 0 || checks.givenOf?.get(id) === 'checked');
 
 /**
  * The thread as it is sent: each turn with its question as typed (the person's own text; the mask does not change it) and its answer, item by item, as the mask asked for in this read and the sensitivity version of the mapping allow. No answer is sent of
@@ -223,7 +229,7 @@ export function presentThread(read: AssistantThreadRead, maskNow: boolean, curre
       const told = checks.restricted && result !== 'checked' ? uncited : { ...uncited, ...(citedElements === undefined ? {} : { citedElements }) };
       if (stored === undefined) return told;
       const verified = stored.sensitivityVersion !== undefined && currentVersion !== undefined && stored.sensitivityVersion === currentVersion;
-      const drawn = checks.restricted && stored.answer !== undefined ? withoutUnchecked(stored.answer) : { answer: stored.answer, leftOut: false };
+      const drawn = checks.restricted && stored.answer !== undefined ? withoutUnchecked(stored.answer, givenReads(id, stored.answer, checks)) : { answer: stored.answer, leftOut: false };
       const answer = presentAnswer(drawn.answer, maskNow, verified, checks.restricted);
       return { ...told, ...(stored.question === undefined ? {} : { question: stored.question }), ...(answer === undefined ? {} : { answer }), ...(drawn.leftOut ? { leftOut: true } : {}) };
     }),

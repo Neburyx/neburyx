@@ -64,6 +64,19 @@ describe('a follow-up answered with an attached summary', () => {
     expect(view?.values).toContain('s1: Account A-1 and account A-3 are both listed. (keys: n1, n3)');
   });
 
+  it('keeps with the answer every element the attached summary was written from, one in no view and cited by no sentence too', async () => {
+    const investigationId = '0192f000-0000-7000-8000-0000000000a1';
+    const principalId = '0192f000-0000-7000-8000-000000000001';
+    const threads = createMemoryAssistantThreadStore();
+    const t = await withSummary({ view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]), threadStore: threads, records: { enqueue: (job) => void job.write() } });
+    const elsewhere = { key: 'n4', kind: 'entity' as const, ref: ref('A-9') };
+    const token = tokenOf({ investigationId, generatedBy: principalId, policyVersion: 'investigator.g1.s0.m0', inputRefs: [...DRAFT.inputRefs, elsewhere] });
+    await answerOf(t.route.handler(t.request({ ...VIEW_BODY, investigationId, summaryToken: token }, { principalId, policyVersion: () => Promise.resolve('investigator.g1.s0.m0') })));
+    await new Promise((done) => setImmediate(done));
+    const [written] = (await threads.read(investigationId, principalId, 10)).turns;
+    expect(written?.stored?.answer?.given).toContainEqual(ref('A-9'));
+  });
+
   it('checks a reply against the elements alone: the summary section is not part of the text the checks read', async () => {
     const inner = inlineChecks();
     const seen: string[] = [];

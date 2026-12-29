@@ -71,6 +71,17 @@ describe('entity and type placeholders', () => {
     expect(reasonOf(only)).toBe(reason);
   });
 
+  it('does not store the name of an uncited element made only of words that are each listed', () => {
+    const [only] = convert([sentence('The open record is linked.', 'n1')], [node('W-1', 'Ana Silva'), node('W-2', 'open record')]);
+    expect(reasonOf(only)).toBe('name');
+  });
+
+  it.each([['uncited', ['n1']], ['cited', ['n1', 'n2']]])('does not store the start of a title that the read cut, of an element that is %s, though its words are listed', (_name, cites) => {
+    const cut: GraphNode = { ...node('W-2', 'open record'), display: { title: 'open record', type: 'widget', truncated: { limit: 11 } } as GraphNode['display'] };
+    const [only] = convert([sentence('The open record is linked.', ...cites)], [node('W-1', 'Ana Silva'), cut]);
+    expect(only?.storable).toBe(false);
+  });
+
   it('does not store a title that two elements share, because it cannot tell which one the sentence means', () => {
     const [only] = convert([sentence('Ana Silva is linked.', 'n1', 'n2')], [node('W-1', 'Ana Silva'), node('W-2', 'Ana Silva')]);
     expect(reasonOf(only)).toBe('name');

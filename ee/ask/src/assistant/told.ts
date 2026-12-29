@@ -1,4 +1,4 @@
-import { readViewKeys, type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
+import { readViewKeys, type AskIntent, type EdgeRef, type ElementRef, type ElementRefs, type ExtensionRequest, type HiddenTypes, THREAD_GIVEN_MAX } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import { chunksOf } from './analysis-input.js';
 import { roleEntityType } from './clarification.js';
@@ -14,6 +14,9 @@ interface Held {
   message: string;
   readonly sentBack: Set<string>;
   readonly elements: Map<string, { readonly sourceId: string; readonly entityType: string }[]>;
+  /** What a model of this turn was given the text of, by reference; `givenUnknown` when some of it cannot be named. */
+  readonly given: Map<string, ElementRef | EdgeRef>;
+  givenUnknown: boolean;
 }
 
 const requests = new WeakMap<ExtensionRequest, Held>();
@@ -21,7 +24,7 @@ const requests = new WeakMap<ExtensionRequest, Held>();
 function heldBy(request: ExtensionRequest): Held {
   let found = requests.get(request);
   if (found === undefined) {
-    found = { message: '', sentBack: new Set(), elements: new Map() };
+    found = { message: '', sentBack: new Set(), elements: new Map(), given: new Map(), givenUnknown: false };
     requests.set(request, found);
   }
   return found;
@@ -51,6 +54,26 @@ export function holdElements(request: ExtensionRequest, given: unknown): void {
     return;
   }
   for (const value of Object.values(given)) holdElements(request, value);
+}
+
+/** Notes what a model is given the text of: the thread keeps these references with the answer, so that a sentence that names an element it does not cite is checked too. */
+export function noteGiven(request: ExtensionRequest, refs: Iterable<ElementRef | EdgeRef>): void {
+  const { given } = heldBy(request);
+  for (const ref of refs) given.set(canonicalText(ref), ref);
+}
+
+/** A model was given text whose elements cannot all be named: the turn keeps no list. */
+export function noteGivenUnknown(request: ExtensionRequest): void {
+  heldBy(request).givenUnknown = true;
+}
+
+/** Every reference noted for the turn with those the answer's own text was written from; nothing when the list would not be complete. */
+export function givenOf(request: ExtensionRequest, written: readonly (ElementRef | EdgeRef)[]): (ElementRef | EdgeRef)[] | undefined {
+  const { given, givenUnknown } = heldBy(request);
+  if (givenUnknown) return undefined;
+  const all = new Map(given);
+  for (const ref of written) all.set(canonicalText(ref), ref);
+  return all.size > THREAD_GIVEN_MAX ? undefined : [...all.values()];
 }
 
 /** A saved pattern is named by the product under this key; a question type may declare an input of the same name, which is a value like any other. */

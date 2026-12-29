@@ -214,7 +214,7 @@ describe('the thread of a source the person may no longer read', () => {
 
 describe('a stored answer that cannot be checked', () => {
   const UNDER = 'investigator.g2.s0.m0';
-  const answer = { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }] }] }] };
+  const answer = { given: [], blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }] }] }] };
   const held = (over: Partial<AssistantThreadTurnWrite> = {}) => turn({ question: 'Who?', maskOn: false, answer: answer as never, sensitivityVersion: 'sv1:a', policyVersion: UNDER, ...over });
 
   /** A thread of the turns given, read while the application answers as `check` says for the copies it is asked about. */
@@ -251,6 +251,13 @@ describe('a stored answer that cannot be checked', () => {
     const results: StoredCheck['copies'] = ['unreachable', 'unreachable', 'unchecked'];
     const { thread } = await readWith([held(), held(), held()], () => ({ restricted: true, sourceChanged: false, copies: results }));
     expect(thread?.turns.map((each) => [each.unchecked, each.retry])).toEqual([[true, undefined], [true, true], [true, undefined]]);
+  });
+
+  it('asks about what the model of an answer was given beside what the turn holds, and leaves the turn to be asked again where that could not be read', async () => {
+    const given = [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-9' }];
+    const { thread, asked } = await readWith([held({ answer: { ...answer, given } as never })], () => ({ restricted: true, sourceChanged: false, copies: ['checked', 'unreachable'] }));
+    expect(asked[0]?.copies[1]).toEqual({ entities: given, relationships: [] });
+    expect(thread?.turns.map((each) => [each.unchecked, each.retry, each.answer])).toEqual([[true, true, undefined]]);
   });
 
   it.each([

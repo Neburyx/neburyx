@@ -1,7 +1,8 @@
 import type { CaseSummarizer, CaseSummaryInput, CaseSummaryOutcome } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, answerOf, nodeOf, ok, rig, routeAsk } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, answerOf, nodeOf, ok, rig, routeAsk, type RigOptions } from '../testing/assistant-rig.js';
+import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { buildToolRegistry, SUMMARY_TOOL } from './tool-registry.js';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 
@@ -39,7 +40,19 @@ describe('the summary in the registry', () => {
 });
 
 describe('a turn that drafts the AI case summary', () => {
-  const turn = (answer: FixtureReply, extra: { maxCalls?: number } = {}) => rig({ reply: SHARED, step: sequence(SUMMARY, DONE), answer, ...extra });
+  const turn = (answer: FixtureReply, extra: Partial<RigOptions> = {}) => rig({ reply: SHARED, step: sequence(SUMMARY, DONE), answer, ...extra });
+
+  it('keeps with the answer every element the draft was written from, one no sentence of it cites too', async () => {
+    const investigationId = '0192f000-0000-7000-8000-0000000000a1';
+    const principalId = '0192f000-0000-7000-8000-000000000001';
+    const threads = createMemoryAssistantThreadStore();
+    const r = await turn(sentences({ text: 'Account A-1 is in view.', cites: ['a1'] }), { threadStore: threads, records: { enqueue: (job) => void job.write() } });
+    const one = draft({ sentences: [{ text: 'Account A-1 stands out.', cites: ['n1'], storable: true }], citations: draft().status === 'ok' ? (draft() as Extract<CaseSummaryOutcome, { status: 'ok' }>).citations.slice(0, 1) : [] });
+    await answerOf(r.route.handler(r.request({ ...VIEW_BODY, investigationId }, { principalId, caseSummarizer: summarizer(one) })));
+    await new Promise((done) => setImmediate(done));
+    const [written] = (await threads.read(investigationId, principalId, 10)).turns;
+    expect(written?.stored?.answer?.given).toContainEqual(A2);
+  });
 
   it('is not offered when the summarizer is not available or the view is empty', async () => {
     const off = await turn(sentences({ text: 'x', cites: ['r1'] }));

@@ -1,6 +1,6 @@
 import { ASSISTANT_REFUSAL_SENTENCES, assistantTurnAnswerSchema, ExtensionRefusal, readViewKeys, listsOfBlocks, sentencesOfBlocks, type AssistantTurnAnswer, type ExtensionRequest, rethrowRulesFailure } from '@neburyx/contracts';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
-import { refuseUnrecorded } from './turn-audit.js';
+import { noteGivenOf, refuseUnrecorded } from './turn-audit.js';
 import { stepsOf } from './steps.js';
 import type { ViewInput, ViewOutcome, ViewProgress } from './view-answer.js';
 
@@ -86,5 +86,7 @@ export async function verdictRefusal(input: VerdictOverviewInput): Promise<Assis
   const citations = answer.citations.flatMap((citation) => (citation.kind === 'description' || citation.kind === 'read' ? [] : [citation]));
   const drawn = { ...plain(), overview: { sentences: [...sentences], citations, coverage: { retrieval: answer.coverage.retrieval, summary: answer.coverage.summary }, model: answer.model } };
   const checked = assistantTurnAnswerSchema.safeParse(drawn);
-  return checked.success ? checked.data : plain();
+  if (!checked.success) return plain();
+  noteGivenOf(request, answer);
+  return checked.data;
 }

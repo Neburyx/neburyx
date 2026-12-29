@@ -27,7 +27,9 @@ import { createTurnRun, type CallRecord, type TurnRun, type TurnRunDeps } from '
 import { ACCESS_UNCHECKED_CAUSE, type AssistantContextTurn } from './thread-store.js';
 import { bindingsApproved, storedAnswerOf } from './thread-answer.js';
 import { classifyItem, type ClassifyContext, type Provenance } from './sensitive-items.js';
-import { openTurnThread, type TurnThread, type TurnThreadDeps } from './turn-thread.js';
+import { openTurnThread, type TurnThread, type TurnThreadDeps, type WrittenFrom } from './turn-thread.js';
+import { givenOf, noteGiven, noteGivenUnknown } from './told.js';
+import { holdsModelText } from './server-sentences.js';
 
 export const TURN_CLOSED_ACTION = 'assistant.turn.closed';
 const TURN_EVENT_NOT_BUILT = 'assistant-turn-event-not-built';
@@ -166,6 +168,12 @@ export const carryProvenance = <T extends AssistantTurnAnswer>(from: AssistantTu
   if (held !== undefined) PROVENANCE.set(copy, held);
   return copy;
 };
+/** Notes what the text of an answer was written from, for an answer that goes into the turn's own answer in another shape. */
+export const noteGivenOf = (request: ExtensionRequest, answer: AssistantTurnAnswer): void => {
+  const held = PROVENANCE.get(answer);
+  if (held === undefined) noteGivenUnknown(request);
+  else noteGiven(request, held.given);
+};
 export const stampProvenance = <T extends AssistantTurnAnswer>(answer: T, provenance: Provenance): T => {
   PROVENANCE.set(answer, provenance);
   return answer;
@@ -238,7 +246,7 @@ export const noteTurnStarted = async (started: { readonly sourceId: string; read
 export const readTurnContext = async (limit: number): Promise<readonly AssistantContextTurn[]> => (await scope.getStore()?.thread?.context(limit)) ?? [];
 
 /** The caller's last `limit` turns of the thread of the turn that is running, as a read of the thread presents them; none outside a turn, before the turn started or when the thread cannot be read. */
-export const readTurnText = async (limit: number, maskNow: boolean, sensitivityVersion: () => string | undefined): Promise<AssistantThreadResponse | undefined> => scope.getStore()?.thread?.text(limit, maskNow, sensitivityVersion);
+export const readTurnText = async (limit: number, maskNow: boolean, sensitivityVersion: () => string | undefined, noted: WrittenFrom): Promise<AssistantThreadResponse | undefined> => scope.getStore()?.thread?.text(limit, maskNow, sensitivityVersion, noted);
 
 /** The id of the run of the turn that is running, for the events it writes; absent outside a turn and before the turn started. */
 export const currentRunId = (): string | undefined => scope.getStore()?.run?.id;
@@ -503,7 +511,10 @@ function textOf(request: ExtensionRequest, notes: TurnNotes, kept: 'answered' | 
   const provenance = 'answer' in outcome ? PROVENANCE.get(outcome.answer) : undefined;
   const context: ClassifyContext = { sentValues: provenance?.sentValues, sent: provenance?.sent ?? [], typeOf: provenance?.typeOf ?? (() => undefined), sensitiveKeys: keys };
   const stored = 'answer' in outcome ? storedAnswerOf(outcome.answer, maskOn, (text, cited) => classifyItem(text, cited, context)) : undefined;
-  const answer = stored?.answer;
+  // a model's answer whose own text cannot be told from what it was written from keeps no list
+  const unnamed = provenance === undefined && 'answer' in outcome && 'blocks' in outcome.answer && stored?.answer !== undefined && holdsModelText(stored.answer);
+  const given = unnamed ? undefined : givenOf(request, provenance?.given ?? []);
+  const answer = stored?.answer === undefined || given === undefined ? stored?.answer : { ...stored.answer, given };
   // a binding to anything the classifier could not have approved refuses the write as a whole: nothing of the turn is stored
   if (stored !== undefined && !maskOn && !bindingsApproved(stored.answer, context, stored.keyOf, sourceId)) return undefined;
   return { ...(notes.question === undefined ? {} : { question: notes.question }), maskOn, ...(answer === undefined ? {} : { answer }), ...(version === undefined ? {} : { sensitivityVersion: version }) };

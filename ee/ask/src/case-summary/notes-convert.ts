@@ -60,7 +60,7 @@ const kindWord = (typeName: string): string => {
 /**
  * Converts each sentence of a draft, with the whole reading of the generation in hand: the title and stable id of a cited entity become an entity placeholder, the type name of a cited element a type placeholder, the member-count phrase or an
  * observed or valid time of exactly one cited relationship a count or a time slot (a binding that is not unique is refused); the title or id of any
- * element that was sent but not cited, a title that two elements share, and any value of a property that was sent, make the sentence not storable; what is left must be listed words (the storage rule). The placeholders are numbered
+ * element that was sent but not cited, the start a read kept of a cut title, a title that two elements share, and any value of a property that was sent, make the sentence not storable; what is left must be listed words (the storage rule). The placeholders are numbered
  * across the whole draft, so one entity has one name in every sentence.
  */
 export function templatesOf(sentences: readonly SummarySentence[], assembled: AssembledText, reading: SummaryReading): readonly NotesTemplate[] {
@@ -143,6 +143,9 @@ export function templatesOf(sentences: readonly SummarySentence[], assembled: As
         slots.push({ placeholder: { name: nameOf(`tally:${typeName}:${refs.map(canonicalText).join(',')}:${suffix}`, 'count'), descriptor: { kind: 'tally', of: refs, suffix } } });
       }
     }
+    // the start a read kept of a cut title is a name too, though no placeholder can stand for it; the text may go on from where it was cut
+    const starts = [...entities.values()].flatMap(({ node }) => (node.display.truncated === undefined || node.display.title === '' ? [] : [node.display.title]));
+    if (starts.some((start) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(start)}`, 'iu').test(text))) return { storable: false, reason: 'name' };
     for (const needle of needles) {
       if (!wholeToken(needle.value).test(text)) continue;
       const [only, ...more] = needle.keys;

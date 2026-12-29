@@ -31,6 +31,8 @@ export const THREAD_QUESTION_MAX = 4000;
 export const THREAD_SENTENCE_MAX = 2000;
 /** The most blocks one stored answer holds. */
 export const THREAD_ANSWER_BLOCKS_MAX = 8;
+/** The most references a stored answer keeps of what its model was given; a turn given more keeps no list. */
+export const THREAD_GIVEN_MAX = Math.max(ASK_SUMMARY_MAX_CITATIONS, ASSISTANT_VIEW_KEYS_MAX);
 
 /** The most segments (pieces of literal text and bindings together) one stored item holds; an item that needs more is stored `unbound`. */
 export const THREAD_SEGMENTS_MAX = 40;
@@ -70,6 +72,10 @@ const storedModel = z.string().min(1).max(200);
 const storedCoverage = z.strictObject({ retrieval: z.string().min(1).max(2000), summary: z.string().min(1).max(1000), summaryCited: z.string().min(1).max(1000).optional() });
 
 export const storedAnswerSchema = z.strictObject({
+  /**
+   * The references of every element whose text a model was given while the answer was written, since a sentence may name one it does not cite. Absent where they were not all known; an empty list says no model was given any.
+   */
+  given: z.array(threadCitationRefSchema).max(THREAD_GIVEN_MAX).optional(),
   model: storedModel.optional(),
   coverage: storedCoverage.optional(),
   /** The screenings that ran in the turn, by their IDs and variants; the line is the constant's. */

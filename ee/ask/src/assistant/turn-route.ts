@@ -46,7 +46,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
-import { choiceValues, holdElements, holdMessage, holdSentBack, keysReadBack, readBackView, toldValues } from './told.js';
+import { choiceValues, holdElements, holdMessage, holdSentBack, keysReadBack, noteGiven, noteGivenUnknown, readBackView, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
@@ -72,7 +72,7 @@ import { AssistantPendingStoreError, type AssistantPendingStore } from './pendin
 import { countWords } from './words.js';
 import type { ViewInput, ViewOutcome, ViewProgress } from './view-answer.js';
 import { toolRegistryOf, type LoopOutcome } from './turn-outcome.js';
-import { endsTheTurn } from './turn-thread.js';
+import { endsTheTurn, type WrittenFrom } from './turn-thread.js';
 import type { StepScope } from './tool-step.js';
 import type { AgentTurnInput } from './agent-turn.js';
 
@@ -329,7 +329,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       }
     };
     let presentedUnder: string | undefined;
-    const thread = await readTurnText(limit, body.mask === true, () => (presentedUnder = versionNow()));
+    let from: Parameters<WrittenFrom>[0] = [];
+    const thread = await readTurnText(limit, body.mask === true, () => (presentedUnder = versionNow()), (refs) => (from = refs));
     if (thread === undefined) return undefined;
     await request.confirmPerson?.();
     const text = await threadTextContext({ thread, sourceId: body.sourceId, maxTokens, read: (refs) => readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, refs) });
@@ -341,6 +342,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     await storeThreadDelivery(options.durable, request, THREAD_CONTEXT_ACTION, { id: body.investigationId, sourceId: body.sourceId });
     // the text holds what the analyst was shown, which may be the value of a property
     notePropertyValuesSent(true);
+    if (from === undefined) noteGivenUnknown(request);
+    else noteGiven(request, from);
     return text;
   }
 
@@ -485,6 +488,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     try {
       const stored = await storedTextOf(request, body, AbortSignal.any([request.signal, run.deadline]));
       const context = run.context === undefined ? stored : stored === undefined ? contextForAgent(run.context) : `${contextForAgent(run.context)}\n\n${stored}`;
+      noteGiven(request, run.context?.keys.values() ?? []);
       const looped = await agent({ scope, route: run.route, message: body.message, deadline: run.deadline, startedAt: run.startedAt, callsUsed: run.callsUsed, ...(context === undefined ? {} : { context }) });
       if (looped === undefined) return undefined;
       const turn = await loopAnswer(looped, run.route, waitingOf(request, access, body, body.message, run.startedAt, run.form), options.screeningVariant);
@@ -762,6 +766,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             const capabilities = capabilitiesOf(request);
             const scope = { request, capabilities, options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: viewKeys, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
             stepsOf(request).readingView();
+            // the view answer is given the earlier turns' lines and the attached summary, so what both name is kept with its answer
+            noteGiven(request, [...(context?.keys.values() ?? []), ...(summary?.given ?? [])]);
             const viewed = await answerView({ onAnswering: () => stepsOf(request).answering(), sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: viewKeys, confirmPerson: request.confirmPerson, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, readElements, signal: request.signal, deadline, callsUsed: outcome.calls, startedAt, progress, ...(summary === undefined ? {} : { summary }), ...(selectedKeys.length === 0 ? {} : { selection: selectedKeys }), ...(context === undefined ? {} : { context: context.text }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }), hiddenNames: request.hiddenTypes?.(body.sourceId)?.names, ...(askedTypes === undefined ? {} : { askedTypes }), ...(form === undefined ? {} : { form }), ...(contextTypes === undefined ? {} : { contextTypes }) });
             if (viewed.summary !== undefined) noteTurn({ summary: viewed.summary });
             return viewTurn(viewed);

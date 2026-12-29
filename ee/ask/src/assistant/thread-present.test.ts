@@ -251,9 +251,35 @@ describe('the screenings of a stored turn when the thread is read', () => {
 
 describe('a stored answer drawn for a person something is hidden from', () => {
   const restricted = { sourceChanged: false, restricted: true, of: new Map<string, StoredCheckResult>([['0192f000-0000-7000-8000-0000000000f1', 'checked']]) };
-  const shownFor = (stored: StoredAnswer, checks = restricted) => presentThread(read(turn(writtenOff({ answer: stored }))), false, 'sv1:a', false, 'none', checks).turns[0];
+  const shownFor = (stored: StoredAnswer, checks = restricted) => presentThread(read(turn(writtenOff({ answer: { given: [], ...stored } }))), false, 'sv1:a', false, 'none', checks).turns[0];
   const sentence = (text: string, cites: readonly (typeof REF)[] = [REF]) => ({ form: 'frozen' as const, text, cites: [...cites] });
   const texts = (turnShown: ReturnType<typeof shownFor>) => (turnShown?.answer?.blocks[0]?.kind === 'sentences' ? turnShown.answer.blocks[0].items.map((entry) => entry.item) : []);
+
+  const LISTED = { blocks: [{ kind: 'sentences' as const, items: [sentence('Jordan is listed beside Riley.'), { ...sentence('The server wrote this.', []), by: 'server' as const }] }] };
+  const SERVER_ONLY = [{ state: 'text', text: 'The server wrote this.' }];
+  const listedRead = (given: StoredAnswer['given'], result?: StoredCheckResult) =>
+    presentThread(read(turn(writtenOff({ answer: { ...LISTED, ...(given === undefined ? {} : { given }) } }))), false, 'sv1:a', false, 'none', { ...restricted, givenOf: new Map(result === undefined ? [] : [['0192f000-0000-7000-8000-0000000000f1', result]]) }).turns[0];
+
+  it('draws what the model wrote where everything it was given still reads', () => {
+    const shown = listedRead([REF], 'checked');
+    expect(texts(shown)).toHaveLength(2);
+    expect(shown?.leftOut).toBeUndefined();
+  });
+
+  it.each([
+    ['an element the model was given no longer reads', [REF], 'unchecked' as const],
+    ['the list was not checked', [REF], undefined],
+    ['the turn keeps no list', undefined, undefined],
+  ])('draws nothing the model wrote where %s, and says that something was left out', (_name, given, result) => {
+    const shown = listedRead(given, result);
+    expect(texts(shown)).toEqual(SERVER_ONLY);
+    expect(shown?.leftOut).toBe(true);
+    expect(JSON.stringify(shown)).not.toContain('Riley');
+  });
+
+  it('never sends the list itself', () => {
+    expect(listedRead([REF], 'checked')?.answer).not.toHaveProperty('given');
+  });
 
   it.each([
     ['a figure', 'They share 3 devices.'],

@@ -1,7 +1,7 @@
 import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sameAllowance, sourceVersionNow, withheldByPolicy, rethrowRulesFailure } from '@neburyx/contracts';
 import { z } from 'zod';
 import { recordLostAccess } from '../agent-run/lost-access.js';
-import { elementsOfTurn, holdsUnmaskedTurns, presentThread, questionsOnly, type TurnChecks } from './thread-present.js';
+import { elementsOfTurn, storedElementsOf, holdsUnmaskedTurns, presentThread, questionsOnly, type TurnChecks } from './thread-present.js';
 import { THREAD_READ_ACTION, requireThreadSource, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadRead, AssistantThreadStore } from './thread-store.js';
 
@@ -23,8 +23,17 @@ export async function checkTurns(request: ExtensionRequest, scope: { readonly id
     .filter((turn) => sameAllowance(turn.stored?.policyVersion, sourceVersion) && !(floored && turn.stored?.maskOn !== true))
     .map((turn) => ({ id: turn.id, holds: elementsOfTurn(turn), told: turn.stored?.answer !== undefined || turn.heldUnreadable === true }))
     .filter(({ holds, told }) => told || holds.entities.length + holds.relationships.length > 0);
-  const { restricted, sourceChanged, copies } = await request.checkStored({ investigationId: scope.id, sourceId: scope.sourceId, madeUnder: sourceVersion }, candidates.map((candidate) => candidate.holds));
-  return { restricted, sourceChanged, of: new Map(candidates.map(({ id }, at) => [id, copies[at] ?? 'unchecked'] as const)) };
+  // what each answer's model was given is checked beside what the turn holds: a sentence may name an element it does not cite. Where nothing is hidden the application answers without reading either
+  const given = read.turns.filter((turn) => candidates.some(({ id }) => id === turn.id)).flatMap((turn) => {
+    const listed = turn.stored?.answer?.given ?? [];
+    return listed.length === 0 ? [] : [{ id: turn.id, holds: storedElementsOf(listed) }];
+  });
+  const { restricted, sourceChanged, copies } = await request.checkStored({ investigationId: scope.id, sourceId: scope.sourceId, madeUnder: sourceVersion }, [...candidates, ...given].map((candidate) => candidate.holds));
+  const of = new Map(candidates.map(({ id }, at) => [id, copies[at] ?? 'unchecked'] as const));
+  const givenOf = new Map(given.map(({ id }, at) => [id, copies[candidates.length + at] ?? 'unchecked'] as const));
+  // a list the source could not be asked about leaves the whole turn unchecked, so that a later read can ask again
+  for (const [id, result] of givenOf) if (result === 'unreachable' && of.get(id) === 'checked') of.set(id, 'unreachable');
+  return { restricted, sourceChanged, of, givenOf };
 }
 
 export interface ThreadRouteOptions {

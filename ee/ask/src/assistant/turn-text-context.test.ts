@@ -2,7 +2,7 @@ import { ExtensionRefusal, assistantTurnAuditDetailSchema, auditDetailSchema, ty
 import { AuditUnavailableError } from '@neburyx/ee-ai-runtime';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, V, answerOf, heavyResult, nodeOf, ok, okResult, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, V, VIEW_BODY, answerOf, heavyResult, nodeOf, ok, okResult, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { THREAD_TEXT_INTRO } from './thread-text-context.js';
 import { createMemoryAssistantThreadStore, type AssistantThreadStore } from './thread-store.js';
@@ -49,18 +49,18 @@ interface Turn {
 const unchanged: NonNullable<ExtensionRequest['checkStored']> = async (_scope, copies) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked') });
 
 /** One turn through the real route whose loop is a stand-in that notes what it is given; the thread holds the turns the test seeds. */
-async function run(over: { readonly env?: Record<string, string>; readonly mask?: boolean; readonly version?: string | null; readonly versionOf?: () => string; readonly sourceVersion?: string; readonly checkStored?: ExtensionRequest['checkStored']; readonly signal?: AbortSignal; readonly confirmPerson?: () => Promise<void>; readonly rigOut?: { r?: Rig }; readonly seed?: readonly AssistantThreadTurnWrite[]; readonly store?: (inner: AssistantThreadStore) => AssistantThreadStore } & Partial<RigOptions> = {}): Promise<Turn> {
+async function run(over: { readonly env?: Record<string, string>; readonly body?: typeof VIEW_BODY; readonly mask?: boolean; readonly version?: string | null; readonly versionOf?: () => string; readonly sourceVersion?: string; readonly checkStored?: ExtensionRequest['checkStored']; readonly signal?: AbortSignal; readonly confirmPerson?: () => Promise<void>; readonly rigOut?: { r?: Rig }; readonly seed?: readonly AssistantThreadTurnWrite[]; readonly store?: (inner: AssistantThreadStore) => AssistantThreadStore } & Partial<RigOptions> = {}): Promise<Turn> {
   failures.length = 0;
   const threads = createMemoryAssistantThreadStore();
   for (const turn of over.seed ?? [stored()]) await threads.append(turn, 0);
   const reads = { count: 0 };
   const counted: AssistantThreadStore = { ...threads, read: (...args) => (reads.count++, threads.read(...args)) };
   const given: Turn['given'] = [];
-  const { env, mask, version, versionOf, sourceVersion, checkStored = unchanged, signal, rigOut, confirmPerson, seed, store, ...options } = over;
+  const { env, body = BODY, mask, version, versionOf, sourceVersion, checkStored = unchanged, signal, rigOut, confirmPerson, seed, store, ...options } = over;
   void seed;
   const made = await rig({ reply: UNPLACED, threadStore: store === undefined ? counted : store(counted), records: immediate, settingsEnv: env ?? {}, loopStub: async (input) => (given.push({ context: input.context }), undefined), readNodes: () => [nodeOf('A-1', 'Live title')], ...options });
   if (rigOut !== undefined) rigOut.r = made;
-  const answer = await made.route.handler(made.request({ ...BODY, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(confirmPerson === undefined ? {} : { confirmPerson }), ...(signal === undefined ? {} : { signal }), ...(sourceVersion === undefined ? {} : { policyVersion: () => Promise.resolve(sourceVersion), checkStored }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
+  const answer = await made.route.handler(made.request({ ...body, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(confirmPerson === undefined ? {} : { confirmPerson }), ...(signal === undefined ? {} : { signal }), ...(sourceVersion === undefined ? {} : { policyVersion: () => Promise.resolve(sourceVersion), checkStored }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
   await drain();
   return { given, rig: made, threads, reads, answer };
 }
@@ -147,7 +147,7 @@ describe('the stored text of the thread given to the loop, by the real route', (
 
   it('gives the model no text of an earlier answer once an element it cites carries a hidden label', async () => {
     const sourceVersion = 'investigator.g1.s0.m0';
-    const seed = [stored({ policyVersion: sourceVersion, answer: { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'PLAIN-WORDS about the holder.', cites: [A1] }] }] } })];
+    const seed = [stored({ policyVersion: sourceVersion, answer: { given: [A1], blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'PLAIN-WORDS about the holder.', cites: [A1] }] }] } })];
     const asked: unknown[] = [];
     const turn = (hidden: boolean) =>
       run({
@@ -164,7 +164,27 @@ describe('the stored text of the thread given to the loop, by the real route', (
     expect(labelled.given[0]?.context).toContain('Question: "Who holds the item?"');
     expect(labelled.given[0]?.context).toContain('Answer: (no text of it is shown)');
     expect(labelled.given[0]?.context).not.toContain('PLAIN-WORDS');
-    expect(asked).toEqual([[{ entities: [A1], relationships: [] }], [{ entities: [A1], relationships: [] }]]);
+    // what the turn holds, and beside it what its model was given
+    const both = [{ entities: [A1], relationships: [] }, { entities: [A1], relationships: [] }];
+    expect(asked).toEqual([both, both]);
+  });
+
+  it('keeps with a new answer what the earlier text it was written beside was given, and no list where that cannot be told', async () => {
+    const elsewhere = { sourceId: 'demo', entityType: 'account', stableId: 'A-9' };
+    const answerWith = async (given: readonly (typeof A1)[] | undefined, text: string) => {
+      const seed = [stored({ answer: { ...(given === undefined ? {} : { given: [...given] }), blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'PLAIN-WORDS about the holder.', cites: [A1] }] }] } })];
+      const turn = await run({ seed, env: { NEBURYX_ASSISTANT_CONTEXT_TEXT: text }, body: VIEW_BODY, reply: ok('{"route":"view"}'), view: ok(JSON.stringify({ sentences: [{ text: 'The account is in view.', cites: ['n1'] }] })) });
+      const [, written] = (await turn.threads.read(INVESTIGATION, PERSON, 10)).turns;
+      return written?.stored?.answer;
+    };
+    expect((await answerWith([A1, elsewhere], 'true'))?.given).toContainEqual(elsewhere);
+    const listless = await answerWith(undefined, 'true');
+    expect(listless?.blocks).toBeDefined();
+    expect(listless).not.toHaveProperty('given');
+    // with the text off the model is given none of it, so the list is the view's own
+    const off = await answerWith(undefined, 'false');
+    expect(off?.given).toBeDefined();
+    expect(off?.given).not.toContainEqual(elsewhere);
   });
 
   it('leaves the router\'s request and the references\' context as they are with the text on', async () => {

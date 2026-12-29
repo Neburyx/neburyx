@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { ASSISTANT_EPOCH_HEADER, COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy, isAccessChanged, rulesFailureOf } from '@neburyx/contracts';
+import { type EdgeRef, type ElementRef, ASSISTANT_EPOCH_HEADER, COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy, isAccessChanged, rulesFailureOf } from '@neburyx/contracts';
 import { gateCodeOf } from '@neburyx/ee-assistant-agent';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { recordLostAccess } from '../agent-run/lost-access.js';
 import { THREAD_CONTEXT_ACTION } from './thread-delivery.js';
-import { holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
+import { holdsModelText } from './server-sentences.js';
+import { elementsOfTurn, holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
 import { checkTurns } from './thread-route.js';
 import { ACCESS_UNCHECKED_CAUSE, AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadRead, type AssistantThreadStore } from './thread-store.js';
 
@@ -51,8 +52,27 @@ export interface TurnThread {
    * a failed record and gives none, so the turn goes on without it; a change of access, a lost grant or an event that could not be stored rejects.
    */
   context(limit: number): Promise<readonly AssistantContextTurn[]>;
-  /** The person's last `limit` turns of the thread as a read of it presents them for this mask and sensitivity version, for the loop's text context; it gives none, or rejects, as `context` does. */
-  text(limit: number, maskNow: boolean, sensitivityVersion: () => string | undefined): Promise<AssistantThreadResponse | undefined>;
+  /** The person's last `limit` turns of the thread as a read of it presents them for this mask and sensitivity version, for the loop's text context; it gives none, or rejects, as `context` does. `noted` is told what that text was written from. */
+  text(limit: number, maskNow: boolean, sensitivityVersion: () => string | undefined, noted?: WrittenFrom): Promise<AssistantThreadResponse | undefined>;
+}
+
+/** Told the references the drawn answers of earlier turns were written from, or nothing when they cannot all be named. */
+export type WrittenFrom = (refs: readonly (ElementRef | EdgeRef)[] | undefined) => void;
+
+/**
+ * What the drawn text of the earlier turns was written from: what each names and what its model was given. Nothing when one holds a model's words and no list; where a type is hidden no such words are drawn, so none is missing.
+ */
+function writtenFrom(read: AssistantThreadRead, presented: AssistantThreadResponse, restricted: boolean): (ElementRef | EdgeRef)[] | undefined {
+  const drawn = new Set(presented.turns.flatMap((turn) => (turn.answer === undefined ? [] : [turn.id])));
+  const refs: (ElementRef | EdgeRef)[] = [];
+  for (const turn of read.turns) {
+    const answer = turn.stored?.answer;
+    if (!drawn.has(turn.id) || answer === undefined) continue;
+    if (answer.given === undefined && !restricted && holdsModelText(answer)) return undefined;
+    const { entities, relationships } = elementsOfTurn(turn);
+    refs.push(...(answer.given ?? []), ...entities, ...relationships);
+  }
+  return refs;
 }
 
 /** The turn as it may be inserted once the person was looked at again: itself, without its answer and what it names where the look could not be made, and none where access has changed. */
@@ -171,11 +191,13 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
         return [];
       }
     },
-    async text(limit, maskNow, sensitivityVersion) {
+    async text(limit, maskNow, sensitivityVersion, noted) {
       try {
         const { read, floored, sourceVersion, checks } = await standingOf(limit);
         if (floored && holdsUnmaskedTurns(read)) await recordHeldBack();
-        return presentThread(read, maskNow, sensitivityVersion(), floored, sourceVersion, checks);
+        const presented = presentThread(read, maskNow, sensitivityVersion(), floored, sourceVersion, checks);
+        noted?.(writtenFrom(read, presented, checks?.restricted === true));
+        return presented;
       } catch (error) {
         if (endsTheTurn(error)) throw error;
         failed('context-text');
