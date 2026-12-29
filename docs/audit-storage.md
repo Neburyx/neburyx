@@ -184,7 +184,7 @@ An earlier release also refuses to start on a mapping file that holds a key it d
 
 Do this before you start the earlier image:
 
-1. Keep out everyone who may not see all of every source in the mapping file, with every type and every `pii` value, and all they have saved. Stop them reaching the application at your proxy or network, or [disable their accounts](identity.md#disable-or-let-a-person-back-in). With single sign-on, a person who has never signed in has no account to disable yet: keep them out at the proxy or at the provider.
+1. Keep out everyone who may not see all of every source in the mapping file, with every type and every `pii` value, and everyone whose saved work or files hold something they may no longer see. Stop them reaching the application at your proxy or network, or [disable their accounts](identity.md#disable-or-let-a-person-back-in). With single sign-on, a person who has never signed in has no account to disable yet: keep them out at the proxy or at the provider.
 2. Where `pii` values must not reach the model provider, switch the AI features off by taking the provider key out of `source.env`.
 3. Do not count on taking a source out of the mapping file: that stops new reads of it, but what people saved from it stays theirs to open.
 
