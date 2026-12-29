@@ -166,7 +166,8 @@ describe('the stored text of the thread given to the loop, by the real route', (
     expect(labelled.given[0]?.context).not.toContain('PLAIN-WORDS');
     // what the turn holds, and beside it what its model was given
     const each = [{ entities: [A1], relationships: [] }];
-    expect(asked).toEqual([each, each, each, each]);
+    // the list names what the turn holds, so each turn asks once
+    expect(asked).toEqual([each, each]);
   });
 
   it('keeps with a new answer nothing of what withheld words were written from', async () => {

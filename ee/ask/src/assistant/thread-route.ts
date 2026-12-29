@@ -1,6 +1,7 @@
 import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sameAllowance, sourceVersionNow, withheldByPolicy, rethrowRulesFailure } from '@neburyx/contracts';
 import { z } from 'zod';
 import { recordLostAccess } from '../agent-run/lost-access.js';
+import { canonicalText } from '../questions/canonical.js';
 import { elementsOfTurn, storedElementsOf, holdsUnmaskedTurns, presentThread, questionsOnly, type TurnChecks } from './thread-present.js';
 import { THREAD_READ_ACTION, requireThreadSource, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadRead, AssistantThreadStore } from './thread-store.js';
@@ -10,6 +11,12 @@ const threadQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optio
 
 const THREAD_URL = '/v1/assistant/investigations/:id/thread';
 const THREAD_READ_FAILED = 'assistant-thread.read-failed';
+
+/** The request has been counted against the person's rate for what the turns hold: a rate used up after it leaves the lists unchecked, and anything else goes on. */
+function unlessRateLimited(error: unknown): undefined {
+  if (error instanceof Error && 'code' in error && error.code === 'RATE_LIMITED') return undefined;
+  throw error;
+}
 
 /**
  * Asks the application which of the turns made under the access the person has now may still be drawn. Turns of other access are not drawn at all, so nothing is read for them; the source is asked about for every thread of a signed-in person, a removed
@@ -30,12 +37,16 @@ export async function checkTurns(request: ExtensionRequest, scope: { readonly id
   });
   const context = { investigationId: scope.id, sourceId: scope.sourceId, madeUnder: sourceVersion };
   const held = await request.checkStored(context, candidates.map((candidate) => candidate.holds));
-  // asked apart, so that the lists, which may be long, take none of the time of the check of what the turns hold: a list not checked in time costs only the model's words
-  const lists = held.restricted && !held.sourceChanged && given.length > 0 ? await request.checkStored(context, given.map((list) => list.holds)) : undefined;
+  // a list that names nothing beside what its turn holds has had its check with the turn
+  const holding = new Map(candidates.map(({ id, holds }) => [id, new Set([...holds.entities, ...holds.relationships].map(canonicalText))] as const));
+  const beside = given.filter(({ id, holds }) => [...holds.entities, ...holds.relationships].some((ref) => holding.get(id)?.has(canonicalText(ref)) !== true));
+  // asked apart, so that the lists, which may be long, take none of the time of the check of what the turns hold: a list not checked costs only the model's words
+  const lists = held.restricted && !held.sourceChanged && beside.length > 0 ? await request.checkStored(context, beside.map((list) => list.holds)).catch(unlessRateLimited) : undefined;
   const { restricted } = held;
   const sourceChanged = held.sourceChanged || lists?.sourceChanged === true;
   const of = new Map(candidates.map(({ id }, at) => [id, held.copies[at] ?? 'unchecked'] as const));
-  const givenOf = new Map(given.map(({ id }, at) => [id, lists?.copies[at] ?? 'unchecked'] as const));
+  const listed = new Map(beside.map(({ id }, at) => [id, lists?.copies[at] ?? 'unchecked'] as const));
+  const givenOf = new Map(given.map(({ id }) => [id, listed.get(id) ?? of.get(id) ?? 'unchecked'] as const));
   // a list the source could not be asked about leaves the whole turn unchecked, so that a later read can ask again
   for (const [id, result] of givenOf) if (result === 'unreachable' && of.get(id) === 'checked') of.set(id, 'unreachable');
   return { restricted, sourceChanged, of, givenOf };

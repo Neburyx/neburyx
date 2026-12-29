@@ -260,6 +260,27 @@ describe('a stored answer that cannot be checked', () => {
     expect(thread?.turns.map((each) => [each.unchecked, each.retry, each.answer])).toEqual([[true, true, undefined]]);
   });
 
+  it('asks once where the list of an answer names nothing beside what the turn holds', async () => {
+    const given = [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }];
+    const { thread, asked } = await readWith([held({ answer: { ...answer, given } as never })], all('checked'));
+    expect(asked).toHaveLength(1);
+    expect(thread?.turns.map((each) => [each.leftOut, each.answer !== undefined])).toEqual([[undefined, true]]);
+  });
+
+  it('keeps what a turn holds where the rate is used up before its list is asked about, and passes any other failure on', async () => {
+    const given = [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-9' }];
+    const listed = [held({ answer: { ...answer, given } as never })];
+    const failingOnTheList = (code: string) => (copies: readonly StoredElements[]): StoredCheck => {
+      if (copies[0]?.entities[0]?.stableId === 'W-9') throw Object.assign(new Error(code), { code });
+      return { restricted: true, sourceChanged: false, copies: ['checked'] };
+    };
+    const limited = await readWith(listed, failingOnTheList('RATE_LIMITED'));
+    expect(limited.thread?.turns.map((each) => [each.unchecked, each.leftOut])).toEqual([[undefined, true]]);
+    const unrecorded = await readWith(listed, failingOnTheList('AUDIT_UNAVAILABLE'));
+    expect(unrecorded.error).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(unrecorded.thread).toBeUndefined();
+  });
+
   it('keeps what a turn holds where its list could not be checked in time, and leaves out only the words of the model', async () => {
     const given = [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-9' }];
     const { thread } = await readWith([held({ answer: { ...answer, given } as never })], (copies) => ({ restricted: true, sourceChanged: false, copies: [copies[0]?.entities[0]?.stableId === 'W-9' ? 'unchecked' : 'checked'] }));
