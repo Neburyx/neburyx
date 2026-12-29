@@ -393,7 +393,7 @@ describe('a file being made while the person stops being allowed the source', ()
     expect(refused.statusCode, refused.body).toBe(403);
     expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
     expect(await made.kept()).toEqual({ ready: 0, files: 0, packs: 0 });
-    expect(made.events().map((event) => event.action)).not.toContain('evidence.pack.create');
+    expect(made.events().filter((event) => event.action === 'evidence.pack.create')).toMatchObject([{ result: 'denied', detail: { evidencePackAccess: { cause: 'grant' } } }]);
     await made.rig.stop();
   });
 });
