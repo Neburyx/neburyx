@@ -56,6 +56,8 @@ The seven built-in patterns belong to the banking pack; another pack has its own
 
 ## Look for me
 
+Where [sign-in](../identity.md) is on, a Viewer can run patterns but cannot save or change one, and cannot use Look for me.
+
 **Look for me** is the button at the top right of an investigation. It runs a fixed plan of checks, starting from your selection (or from what the canvas shows, if nothing is selected), and ranks what stands out. It does **not** use a model and does not need an AI key. (An operator can switch it off, and then the button is not there.) Every read is bounded and read-only, on this investigation's source only.
 
 Open it on Device `DV-000010` and it shows the plan before it does anything:

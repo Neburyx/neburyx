@@ -2,6 +2,8 @@
 
 Neburyx keeps a draft of your work for you. This page explains what it keeps without being asked, how to keep a named copy, how to come back to it, and how to take a view out of the app.
 
+**If your role is Viewer** (only where [sign-in](../identity.md) is on): what you open is kept in the browser and never saved, and Save, Views, Export and evidence packs are not yours to use.
+
 ## Your draft saves itself
 
 Every new investigation you open appears at once on the **Investigations** page. Its header, and the **Recent** list on Home, mark it **Unsaved**. Neburyx keeps a draft of it as you work (this is called autosave), a few seconds after each change, so you can come back to the investigation from the list.
@@ -43,6 +45,8 @@ Open **Investigations** in the left sidebar.
 - Filter by **Status**, **Source**, or text in the **Title or referral**. Choose **Deleted** to see deleted ones; they stay restorable for 30 days by default.
 - Choose a title to open it. The `···` at the end of a row offers the actions that fit its status, such as **Open**, **Rename**, **Close**, **Reopen**, **Archive** and **Delete**.
 - **Evidence packs · not available** is a tab with a lock. It is explained [below](#evidence-packs).
+
+Where [sign-in](../identity.md) is on, an Administrator also has **Oversight (Administrator)**, which lists everyone's investigations on the sources granted to them. Opening another person's is read-only, does not show the owner's notes, and is recorded in the audit log.
 
 ## Export
 

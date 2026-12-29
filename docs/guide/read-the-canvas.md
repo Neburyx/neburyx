@@ -97,7 +97,7 @@ The **Table** button at the bottom left opens a table of what the canvas shows, 
 
 ## Hide sensitive values
 
-Your mapping can mark some properties as sensitive, such as a name. On the **Properties** tab, the switch **Mask sensitive values** hides those values on the canvas, in the table and in what the AI features see. The tab shows how many sensitive fields are currently shown, for example `2 sensitive fields are shown`. Masking also protects those properties in what the AI features read. It cannot protect what you type yourself, so do not type sensitive personal details into a question or a message. Turning masking on or off clears an open Ask answer or summary draft, so ask again afterwards.
+Your mapping can mark some properties as sensitive, such as a name. On the **Properties** tab, the switch **Mask sensitive values** hides those values on the canvas, in the table and in what the AI features see. The tab shows how many sensitive fields are currently shown, for example `2 sensitive fields are shown`. Masking also protects those properties in what the AI features read. It cannot protect what you type yourself, so do not type sensitive personal details into a question or a message. Turning masking on or off clears an open Ask answer or summary draft, so ask again afterwards. Where [sign-in](../identity.md) is on, these values are masked for everyone and the switch is held on.
 
 ## Where to go next
 

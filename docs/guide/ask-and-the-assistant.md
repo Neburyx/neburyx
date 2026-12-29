@@ -1,6 +1,6 @@
 # Ask and the assistant (optional)
 
-Neburyx has three features that use an AI model: **Ask**, **Summarize** and the **Assistant**. They are optional. Everything else in this guide, including **Look for me**, works without any of them and without a key.
+Neburyx has three features that use an AI model: **Ask**, **Summarize** and the **Assistant**. They are optional. Everything else in this guide, including **Look for me**, works without any of them and without a key. Where [sign-in](../identity.md) is on, a Viewer cannot use any of these, or Look for me.
 
 This page tells you what each one does, what the operator has to set up, and what you see when it is not set up. It does not show a live answer, because the demo in this guide runs without an AI key. For the setup itself, see [Switch the AI features on](../ai-preview.md).
 
