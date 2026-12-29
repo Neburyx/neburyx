@@ -7231,7 +7231,7 @@ export const mutants: readonly Mutant[] = [
       declared: 'gives no model call any of its sentences, now under %s',
       failure: 'expected { status: \'answered\', route: \'view\',',
     }, {
-      path: 'assistant-and-summary',
+      path: 'agent-runs-lists-and-notes',
       file: 'ee/ask/src/case-summary/copy-route.test.ts',
       suite: 'copy to notes',
       title: 'refuses a token that is from another policy version with ACCESS_DENIED and stores nothing',

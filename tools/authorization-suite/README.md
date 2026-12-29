@@ -638,7 +638,6 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | access changed since | `services/api/src/investigations/stored-check.test.ts` | is CONFLICT where the decision allows other things than the copies were judged under |
 | assistant-and-summary | access changed since | `services/api/src/investigations/stored-check.test.ts` | is CONFLICT where the decision changes to %s between its two decisions |
 | assistant-and-summary | access changed since | `ee/ask/src/assistant/follow-up.test.ts` | refuses a choice offered before a rule that hides %s, with nothing read or asked of the model |
-| assistant-and-summary | access changed since | `ee/ask/src/case-summary/copy-route.test.ts` | refuses a token that is %s with ACCESS_DENIED and stores nothing |
 | assistant-and-summary | access changed since | `ee/ask/src/case-summary/export-render.test.ts` | answers the one refusal for a token of another person, another policy version, another investigation or no token at all |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | starts no run |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
@@ -687,6 +686,7 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | answers the same not found when access is lost while the references are read, after one read and with no part of the list |
 | agent-runs-lists-and-notes | access changed since | `services/api/src/profile/ee-notes.test.ts` | sends no sentence of a source since %s and reads nothing of what stands there now |
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/case-summary/notes-rebuild.test.ts` | shows no sentence of an entry %s |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/case-summary/copy-route.test.ts` | refuses a token that is %s with ACCESS_DENIED and stores nothing |
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/run-status.test.ts` | answers no figure for a run made under another version of the access, one made with no sign-in among them |
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/run-status.test.ts` | withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches |
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/continuation-describe.test.ts` | gives no description and no count when the source is no longer readable or a binding changed: SOURCE_UNAVAILABLE or CONTINUATION_UNAVAILABLE, one case per binding |
