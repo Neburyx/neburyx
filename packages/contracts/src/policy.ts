@@ -12,7 +12,7 @@ export const COMMUNITY_POLICY_VERSION = 'none';
  * (`viewer.g0`), which counts up from `g0` and never repeats. That is the version of a person; the version of a person on one source adds whether they hold the sensitive-properties grant there
  * and whether what they read is masked (`viewer.g0.s0.m1`). The version is one person's: two decisions for one person with the same version were made from the same role and the same grants, so a role that changes and changes back
  * reads as the version it had and allows exactly what it allowed then. Where the source's mapping hides something from the role, the application ends the version with `.r` and 16 hex digits
- * (`viewer.g0.s0.m1.r0123456789abcdef`), a keyed hash of what is hidden, so a changed rule is a changed version too. Where the source's mapping marks any property `pii`, it then ends with `.p` and 16 hex digits, a
+ * (`viewer.g0.s0.m1.r0123456789abcdef`), a keyed hash of what is hidden, so a changed rule is a changed version too. Stored files rest on this: the version changes whenever what is hidden on the source changes, since the application names in it the restricted types the decision answers, and a policy hides nothing from a person whose version is `none`, which never changes. Where the source's mapping marks any property `pii`, it then ends with `.p` and 16 hex digits, a
  * keyed hash of the marks, so a changed mark is one as well. Two rules keep that true: every input of a decision is the role, the grants, that rule or those marks, and a
  * change to what a role may do (the table of capabilities of a role) is a change of the form of this text (a new prefix or a new pattern), because exports, evidence packs, checked lists and agent runs store the text
  * and compare it later.
