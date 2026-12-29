@@ -470,6 +470,9 @@ that skips itself as it runs is listed, and is found by the run.
 | oversight | source grant | `services/api/src/investigations/oversight-open.test.ts` | answers an unknown, a malformed, an own, a deleted and an ungranted one alike, each with one stored event, and names the source only for the last |
 | oversight | source grant | `services/api/src/investigations/oversight-open.test.ts` | answers none of them NOT_FOUND when the event cannot be stored, and all of them alike |
 | oversight | source grant | `services/api/src/investigations/oversight-list.test.ts` | counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number |
+| oversight | source grant | `services/api/src/investigations/oversight-open.test.ts` | answers nothing of the investigation when the open cannot be recorded |
+| oversight | source grant | `services/api/src/investigations/oversight-list.test.ts` | answers no row and no count when the event cannot be stored |
+| oversight | source grant | `tools/audit-suite/src/refused-read.integration.test.ts` | lists and opens nothing of another person’s investigation for an Administrator, and answers once it can be recorded |
 | oversight | role | `services/api/src/investigations/oversight-open.test.ts` | refuses a person of the role %s, with a denied event and nothing of it |
 | oversight | role | `services/api/src/investigations/oversight-list.test.ts` | refuses a person of the role %s, with a denied event and nothing read |
 | oversight | hidden types | `services/api/src/investigations/oversight-open.test.ts` | holds nothing of a type restricted for the reader, and no sign that anything was left out |

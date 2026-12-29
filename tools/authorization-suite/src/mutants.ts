@@ -6974,4 +6974,77 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected [ 201, undefined, undefined ] to deeply equal [ 400,',
     }],
   },
+  {
+    id: 'an-oversight-open-is-answered-before-it-is-recorded',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-open.ts',
+      find: 'await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_OPEN_ACTION, result: \'success\',',
+      replace: 'await ((...given) => { void recordDelivery(...given).catch(() => undefined); })(deps.audit, { actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_OPEN_ACTION, result: \'success\',',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-open.test.ts',
+      suite: 'an open under oversight',
+      title: 'answers nothing of the investigation when the open cannot be recorded',
+      failure: 'expected [ 200, undefined, [ \'investigation\',',
+    }, {
+      path: 'oversight',
+      file: 'tools/audit-suite/src/refused-read.integration.test.ts',
+      suite: 'a read whose event the database refuses',
+      title: 'lists and opens nothing of another person’s investigation for an Administrator, and answers once it can be recorded',
+      failure: '/oversight: {"investigation":{"id":"',
+    }],
+  },
+  {
+    id: 'a-refused-oversight-open-is-answered-before-it-is-recorded',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-open.ts',
+      find: 'await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_OPEN_ACTION, ...refusal, traceId }, deps.logger);',
+      replace: 'await ((...given) => { void recordDelivery(...given).catch(() => undefined); })(deps.audit, { actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_OPEN_ACTION, ...refusal, traceId }, deps.logger);',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-open.test.ts',
+      suite: 'who may open another person\'s investigation',
+      title: 'answers none of them NOT_FOUND when the event cannot be stored, and all of them alike',
+      failure: 'expected [ 404, \'NOT_FOUND\', \'Not found.\' ] to deeply equal [ 503,',
+    }],
+  },
+  {
+    id: 'an-oversight-page-is-answered-before-it-is-recorded',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-list.ts',
+      find: 'await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_LIST_ACTION, result: \'success\',',
+      replace: 'await ((...given) => { void recordDelivery(...given).catch(() => undefined); })(deps.audit, { actorId: principal.id, actorRole: principal.role, action: OVERSIGHT_LIST_ACTION, result: \'success\',',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-list.test.ts',
+      suite: 'the record of a page of the oversight list',
+      title: 'answers no row and no count when the event cannot be stored',
+      failure: 'expected [ 200, undefined, [ \'items\', \'nextCursor\',',
+    }],
+  },
+  {
+    id: 'the-oversight-search-matches-what-a-row-withholds',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-list.ts',
+      find: 'withheld: withheld.rows };',
+      replace: 'withheld: { sourceIds: [] } };',
+    }],
+    cases: [{
+      path: 'oversight',
+      concerns: ['hidden types', 'counts'],
+      file: 'services/api/src/investigations/oversight-list.test.ts',
+      suite: 'the rows of the oversight list',
+      title: 'matches a search of the oversight list against what each row shows, and counts the rows that match',
+      failure: 'expected [ [ \'0192f000-0000-7000-8000-000000000001\' ], 1 ] to deeply equal [ [], +0 ]',
+    }, {
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-masked.test.ts',
+      suite: 'a keyed value in another person\'s work',
+      title: 'cannot be found by searching the list for it, while the title the row shows can',
+      failure: '+1-212-555-0100: expected [ 1, 1 ] to deeply equal [ +0, +0 ]',
+    }],
+  },
 ];

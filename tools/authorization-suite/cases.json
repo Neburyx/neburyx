@@ -1410,6 +1410,9 @@
     ]
   },
   "services/api/src/investigations/oversight-list.test.ts": {
+    "answers no row and no count when the event cannot be stored": [
+      "the record of a page of the oversight list > answers no row and no count when the event cannot be stored"
+    ],
     "counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number": [
       "the rows of the oversight list > counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number"
     ],
@@ -1447,6 +1450,9 @@
     ],
     "answers none of them NOT_FOUND when the event cannot be stored, and all of them alike": [
       "who may open another person's investigation > answers none of them NOT_FOUND when the event cannot be stored, and all of them alike"
+    ],
+    "answers nothing of the investigation when the open cannot be recorded": [
+      "an open under oversight > answers nothing of the investigation when the open cannot be recorded"
     ],
     "holds nothing of a type restricted for the reader, and no sign that anything was left out": [
       "an open under oversight > holds nothing of a type restricted for the reader, and no sign that anything was left out"
@@ -2666,6 +2672,11 @@
   "services/api/src/source-test/route.test.ts": {
     "answers NOT_FOUND to a person who may not read the source, and tests nothing": [
       "POST /v1/sources/{id}/test > answers NOT_FOUND to a person who may not read the source, and tests nothing"
+    ]
+  },
+  "tools/audit-suite/src/refused-read.integration.test.ts": {
+    "lists and opens nothing of another person’s investigation for an Administrator, and answers once it can be recorded": [
+      "a read whose event the database refuses > lists and opens nothing of another person’s investigation for an Administrator, and answers once it can be recorded"
     ]
   },
   "tools/summary-suite/src/hidden-names.test.ts": {
