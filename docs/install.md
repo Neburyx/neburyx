@@ -272,6 +272,8 @@ retention:
 
 The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of range or of the wrong type stops the API at start and names the key. A change applies to what is deleted after the API restarts. See [configuration.md](configuration.md).
 
+The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are also removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default ([retention](audit-storage.md#retention)).
+
 ## Try it on demo data (path B)
 
 You have installed Neburyx and have no Neo4j of your own to connect yet. [Try Neburyx on demo data](try-with-demo-data.md) starts a throwaway Neo4j with one command, loads a few hundred synthetic nodes into it with one script, points the install you just made at it and walks you through an investigation. It needs no clone. It changes nothing in your own Neo4j, because it does not touch it.
@@ -347,6 +349,11 @@ The database migrations run before the API starts. If you start the containers y
 - Where the database lacks only the table of recorded type rules and the mapping file has no type rule, the API starts, reports not ready and is ready once `migrate` has run, without a restart. With a type rule in the file it does not start, and says to run `neburyx migrate` first.
 
 Where the AI code is loaded (a provider key is set and Ask or the summary is on, or the older preview switch is on), they include the enterprise migrations, which are applied last and recorded in their own history; the `migrate` service reads the same provider key, on/off settings, mapping and `NEBURYX_PROFILE` as the `api` service, so with only one of the two older switch settings `migrate` stops first and says which is missing (see [the compose README](../deploy/compose/README.md)). If an enterprise migration fails, the others of that run stay applied. [Switch the AI features on](ai-preview.md) says how to set them up.
+
+Upgrading from 0.2.2 or earlier, check two things before you start the new release:
+
+- **Old records are removed.** The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default. To keep them longer, set it first ([retention](audit-storage.md#retention)).
+- **A `degree` entry may now be refused.** One whose `property` or `observed_at` is the `stable_id` of another entity type stops the start, and the message names the entry ([degree counts](../domain-packs/README.md#degree-counts-you-maintain-yourself)).
 
 ## Roll back by one tag
 

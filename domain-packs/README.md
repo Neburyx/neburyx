@@ -112,7 +112,7 @@ entities:
 - A value that is missing, not a whole number, negative, or not above the cap leaves the lower bound as it was. A value that is present but unusable is named in the answer's warnings (`degree-property-ignored`, once for a relationship type) without its value or the property name.
 - `observed_at` is shown with the estimate when that property holds a date, a date and time, or text. Without it, or with any other kind of value, the estimate has no date; the time of the read is never used in its place.
 - A total or a neighbor-type count made from a single pair is that pair's count, date included. One made from two or more pairs that includes an estimate is at best estimated, with no date. A lower bound that includes an estimate adds the cap for it, never the estimate, so a stale property is not shown as a minimum.
-- The mapping is refused at load for a `type` and `direction` the entity does not have, a pair declared twice, a `property` or `observed_at` that is the entity's `stable_id` or a `pii` property (or the same property as the degree), and a name that cannot be written into a query.
+- The mapping is refused at load for a `type` and `direction` the entity does not have, a pair declared twice, a `property` or `observed_at` that is the `stable_id` of any entity type or a `pii` property of the entity (or an `observed_at` that is the degree property itself), and a name that cannot be written into a query.
 - The property is read in the same read-only statement as the count. Keep it up to date yourself: Neburyx only reads it.
 
 ## Search and the mapping
