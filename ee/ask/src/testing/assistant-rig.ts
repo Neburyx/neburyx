@@ -169,7 +169,8 @@ export const inlineChecks = (): CheckRunner => createInlineCheckRunner();
 /** What a reading states of the decision it was made under. */
 async function decisionRead(request: ExtensionRequest, options: RigOptions): Promise<{ readonly readUnder?: SummaryReading['readUnder'] }> {
   if ('readUnder' in options) return options.readUnder === undefined ? {} : { readUnder: options.readUnder };
-  const policyVersion = await request.policyVersion(SOURCE);
+  const policyVersion = await request.policyVersion?.(SOURCE);
+  if (policyVersion === undefined) return {};
   const hiddenTypes = request.hiddenTypes?.(SOURCE);
   const typeDescriptions = request.typeDescriptions?.(SOURCE);
   return { readUnder: { policyVersion, ...(hiddenTypes === undefined ? {} : { hiddenTypes }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }) } };

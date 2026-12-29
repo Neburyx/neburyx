@@ -169,6 +169,18 @@ describe('the stored text of the thread given to the loop, by the real route', (
     expect(asked).toEqual([both, both]);
   });
 
+  it('gives the model no figure of an earlier answer once a type is hidden from the person, their role, grant and masking unchanged', async () => {
+    const sourceVersion = 'investigator.g1.s0.m0';
+    const said = (text: string) => ({ form: 'frozen' as const, text, cites: [A1] });
+    const seed = [stored({ policyVersion: sourceVersion, answer: { given: [A1], blocks: [{ kind: 'sentences', items: [said('PLAIN-WORDS about the holder.'), said('There are 12 holders.')] }] } })];
+    const turn = (restricted: boolean) => run({ seed, sourceVersion, checkStored: async (_scope, copies) => ({ restricted, sourceChanged: false, copies: copies.map(() => 'checked') }) });
+    const [before, after] = [await turn(false), await turn(true)];
+    expect(before.given[0]?.context).toContain('There are 12 holders.');
+    // every element of the turn can still be read, so the words stay and only the figure, which may count what is now hidden, goes
+    expect(after.given[0]?.context).toContain('PLAIN-WORDS');
+    expect(after.given[0]?.context).not.toContain('12 holders');
+  });
+
   it('keeps with a new answer what the earlier text it was written beside was given, and no list where that cannot be told', async () => {
     const elsewhere = { sourceId: 'demo', entityType: 'widget', stableId: 'A-9' };
     const answerWith = async (given: readonly (typeof A1)[] | undefined, text: string) => {

@@ -602,6 +602,7 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | is shown only as what the read ran with, for %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | holds nothing a step the gate refused was given |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | shows nothing of %s to whoever holds it |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/turn-text-context.test.ts` | gives the model no figure of an earlier answer once a type is hidden from the person, their role, grant and masking unchanged |
 | assistant-and-summary | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept |
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is left out of the view until a read returns it, by its own ID and by a relationship to it |
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is in no request of a case summary asked for by its reference |

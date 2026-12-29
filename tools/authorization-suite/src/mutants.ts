@@ -6298,6 +6298,21 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-follow-up-reads-the-earlier-answers-without-the-thread-check',
+    edits: [{
+      file: 'ee/ask/src/assistant/turn-thread.ts',
+      find: 'presentThread(read, maskNow, sensitivityVersion(), floored, sourceVersion, checks);',
+      replace: 'presentThread(read, maskNow, sensitivityVersion(), floored, sourceVersion);',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/turn-text-context.test.ts',
+      suite: 'the stored text of the thread given to the loop, by the real route',
+      title: 'gives the model no figure of an earlier answer once a type is hidden from the person, their role, grant and masking unchanged',
+      failure: "not to contain '12 holders'",
+    }],
+  },
+  {
     id: 'a-refused-step-keeps-its-values-in-the-plan-of-a-wait',
     edits: [{
       file: 'ee/ask/src/assistant/agent-turn.ts',

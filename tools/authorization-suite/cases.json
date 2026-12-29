@@ -321,6 +321,11 @@
       "an assistant turn: the checks before the model > answers NOT_FOUND for a source the caller cannot read, with no model call"
     ]
   },
+  "ee/ask/src/assistant/turn-text-context.test.ts": {
+    "gives the model no figure of an earlier answer once a type is hidden from the person, their role, grant and masking unchanged": [
+      "the stored text of the thread given to the loop, by the real route > gives the model no figure of an earlier answer once a type is hidden from the person, their role, grant and masking unchanged"
+    ]
+  },
   "ee/ask/src/assistant/verdict-overview.test.ts": {
     "hands the view path the names hidden from the person on the source of the turn": [
       "the overview step when the view path stops it > hands the view path the names hidden from the person on the source of the turn"
