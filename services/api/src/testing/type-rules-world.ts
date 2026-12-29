@@ -212,20 +212,14 @@ function expandCount(call: ExecuteCall, graph: Graph): ExecuteOutcome {
 function derivedRun(call: ExecuteCall, graph: Graph): ExecuteOutcome {
   const anchor = bound(graph, call.cypher, 'a', call.parameters['stableId']);
   if (anchor === undefined) return rowsOf([]);
-  const steps = ruleSteps(call.cypher);
-  const refused = refusedOnPaths(call.cypher);
-  // an end is kept only when every one of its supports, read with no condition, may be read
-  const supported = (end: StoredNode): boolean => !walk(graph, '', anchor, steps).some((found) => endOf(found) === end && crosses(found, refused));
-  return rowsOf(byEnd(walk(graph, call.cypher, anchor, steps)).filter((found) => supported(endOf(found))).map((found) => ({ p: pathOf(found) })));
+  return rowsOf(byEnd(walk(graph, call.cypher, anchor, ruleSteps(call.cypher))).map((found) => ({ p: pathOf(found) })));
 }
 
 function derivedSupport(call: ExecuteCall, graph: Graph): ExecuteOutcome {
   const [from, to] = references(call.parameters['ends']);
   const [a, b] = [bound(graph, call.cypher, 'a', from?.stableId), bound(graph, call.cypher, 'b', to?.stableId)];
   if (a === undefined || b === undefined) return rowsOf([]);
-  const supports = walk(graph, call.cypher, a, ruleSteps(call.cypher)).filter((found) => endOf(found) === b);
-  const refused = refusedOnPaths(call.cypher);
-  return rowsOf(supports.some((found) => crosses(found, refused)) ? [] : supports.map((found) => ({ p: pathOf(found) })));
+  return rowsOf(walk(graph, call.cypher, a, ruleSteps(call.cypher)).filter((found) => endOf(found) === b).map((found) => ({ p: pathOf(found) })));
 }
 
 function entityRead(call: ExecuteCall, graph: Graph): ExecuteOutcome {

@@ -675,7 +675,8 @@ describe('a case summary while the record of the rules changes', () => {
     expect(refused.statusCode, refused.body).toBe(403);
     expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
     expect(refused.body).not.toContain('W-1');
-    expect(closings.map((event) => event.result)).toEqual(['failed']);
+    // a lost access is a refusal of the person, not a fault of the drafting
+    expect(closings.map((event) => event.result)).toEqual(['refused']);
     await rig.stop();
   });
 

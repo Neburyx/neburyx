@@ -67,7 +67,10 @@ function process(given: (differ: () => void) => Given = () => ({})) {
   const identity = {
     ...createIdentityExtension(),
     configure: async () => ({ ok: true as const }),
-    principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }),
+    principalResolver: () => {
+      const none = () => Promise.reject(new Error('no request is made'));
+      return { resolve: none, again: none, current: none };
+    },
     requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
     openStores: () => ({ close: async () => {} }),
     policyProvider: createPolicyExtension().policyProvider,

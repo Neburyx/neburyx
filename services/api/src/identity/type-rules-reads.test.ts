@@ -158,7 +158,8 @@ async function application(options: Starting = {}) {
   if (source === undefined) throw new Error('the file has no source');
   let role: Role = 'investigator';
   const people: Readonly<Record<Role, string>> = { administrator: '0192f000-0000-7000-8000-0000000000a1', investigator: '0192f000-0000-7000-8000-0000000000a2', viewer: '0192f000-0000-7000-8000-0000000000a3' };
-  const principals = { resolve: () => Promise.resolve({ id: people[role], displayName: `Person ${role}`, role, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] }) };
+  const signedIn = () => Promise.resolve({ id: people[role], displayName: `Person ${role}`, role, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] });
+  const principals = { resolve: signedIn, again: signedIn, current: signedIn };
   // who a request is from is stood in for, so no sign-in is made; the policy is the shipped one
   const identity = async (): Promise<ProfileExtension> => ({
     ...createIdentityExtension(),
@@ -326,6 +327,7 @@ const SHOWN: readonly Shown[] = [
   { route: 'POST /v1/graph/preview-expansion', name: 'a degree preview', ask: source('/v1/graph/preview-expansion', { ref: P1 }) },
   { route: 'POST /v1/graph/expand', name: 'an expansion', ask: expand({ neighborTypes: ['item'] }) },
   { route: 'POST /v1/graph/derived-neighbors', name: 'derived neighbors', ask: source('/v1/graph/derived-neighbors', { ref: P1 }) },
+  { route: 'GET /v1/edges/:ref', name: 'a derived relationship with a support through a hidden entity', ask: edge(derived('through-item')) },
   { route: 'POST /v1/graph/paths', name: 'shortest paths', ask: paths(ref('person', 'p2'), ['OWNS']) },
   { route: 'POST /v1/templates/:id/run', name: 'a template run', ask: source('/v1/templates/shared-items/run', { params: { ref: P1 } }) },
   { route: 'POST /v1/templates/:id/run', name: 'a run of linked entities', ask: source('/v1/templates/owned-items/run', { params: { ref: P1 } }) },
@@ -385,7 +387,6 @@ const NAMED: readonly Named[] = [
   { route: 'GET /v1/edges/:ref', name: 'an aggregate that ends at a hidden entity', named: edge(aggregate('SAW', element('item', 'i-secret'))), unknown: edge(aggregate('SAW', element('item', 'i-none'))) },
   { route: 'POST /v1/graph/read-refs', name: 'a read by reference of a relationship to a hidden entity', named: source('/v1/graph/read-refs', { entities: [], edges: [stored('OWNS', 'item', 'o-secret')] }), unknown: source('/v1/graph/read-refs', { entities: [], edges: [stored('OWNS', 'item', 'o-none')] }), same: [['o-secret', 'o-none']] },
   { route: 'GET /v1/edges/:ref', name: 'a derived rule that passes through a hidden type', named: edge(derived('through-vault')), unknown: edge(derived('unheard')) },
-  { route: 'GET /v1/edges/:ref', name: 'a derived relationship supported through a hidden entity', named: edge(derived('through-item')), unknown: edge({ sourceId: 'demo', derived: { ruleId: 'through-item', from: element('person', 'p1'), to: element('person', 'p-none') } }) },
   { route: 'GET /v1/source-links/:ref', name: 'the record link of a hidden type', named: link({ form: 'entity', ref: element('vault', 'v-secret') }), unknown: link({ form: 'entity', ref: element('unheard', 'v-secret') }) },
   { route: 'GET /v1/source-links/:ref', name: 'the record link of a hidden entity', named: link({ form: 'entity', ref: element('item', 'i-secret') }), unknown: link({ form: 'entity', ref: element('item', 'i-none') }) },
   { route: 'GET /v1/source-links/:ref', name: 'the record link of a hidden relationship type', named: link({ form: 'stored', ref: stored('KNOWS', 'person', 'k-secret') }, 'needle'), unknown: link({ form: 'stored', ref: stored('UNHEARD', 'person', 'k-secret') }, 'needle') },
@@ -676,11 +677,8 @@ describe('a role with no rule, and a file with no rule', () => {
 /** The questions of `SHOWN` that are answered from the mapping and the checks of the source, with no read of its data. */
 const NO_DATA_READ = new Set(['the source list', 'the source profile', 'the source test', 'the template catalog', 'the lookup destinations']);
 
-/** A derived relationship is shown only when every support of its pair can be seen, so this one question tells the two sources apart. */
-const BY_SUPPORT = 'derived neighbors';
-
 describe('a restricted person over a source that holds what the rule hides, and over one that holds nothing of it', () => {
-  it.each(SHOWN.filter(({ name }) => name !== BY_SUPPORT))('is answered $name alike, its counts and pages included', async ({ name, ask, paged: small }) => {
+  it.each(SHOWN)('is answered $name alike, its counts and pages included', async ({ name, ask, paged: small }) => {
     const rules = small === undefined ? ruled : paged;
     const held = await answered('investigator', ask, { rules });
     const absent = await answered('investigator', ask, { rules, holding: 'nothing hidden' });
@@ -691,14 +689,6 @@ describe('a restricted person over a source that holds what the rule hides, and 
     const free = await answered('administrator', ask, { rules });
     const freeOfLess = await answered('administrator', ask, { rules, holding: 'nothing hidden' });
     expect(comparable(free).body === comparable(freeOfLess).body).toBe(NO_DATA_READ.has(name));
-  });
-
-  it('is told of a pair with a hidden support exactly what is told of no pair: no node, no number and no warning', async () => {
-    const ask = SHOWN.find(({ name }) => name === BY_SUPPORT)?.ask ?? get('/absent');
-    const result = z.object({ results: z.array(z.object({ count: z.object({ quality: z.string(), value: z.number().optional() }), nodes: z.array(z.unknown()), edges: z.array(z.unknown()), warnings: z.array(z.unknown()) })) });
-    const held = await answered('investigator', ask, {});
-
-    expect(result.parse(JSON.parse(held.body)).results).toEqual([{ count: { quality: 'unknown' }, nodes: [], edges: [], warnings: [] }]);
   });
 });
 
