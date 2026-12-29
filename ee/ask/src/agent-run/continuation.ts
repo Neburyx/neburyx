@@ -33,7 +33,10 @@ async function checkContinuation(request: StartRequest, row: RunRow, resolveScop
   const { scope } = current;
   if (scope.policyVersion !== row.policyVersion || scope.mappingVersion !== row.mappingVersion || (scope.patternListVersion ?? '') !== row.patternListVersion || scope.mask !== row.mask || scope.sourceId !== row.sourceId) return { ok: false, refusal: 'binding' };
   // a policy that cannot be asked is a fault: it ends no run and records no denial
-  const narrowed = await narrowedSinceStart(request, row).catch(() => undefined);
+  const narrowed = await narrowedSinceStart(request, row).catch((error: unknown) => {
+    rethrowRulesFailure(error);
+    return undefined;
+  });
   if (narrowed === undefined) return { ok: false, refusal: 'access', fault: true };
   if (narrowed) return { ok: false, refusal: 'binding' };
   const nowMs = await store.now();
