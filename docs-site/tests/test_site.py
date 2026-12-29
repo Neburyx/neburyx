@@ -55,7 +55,7 @@ PAGES = {
 class Site:
     """A throwaway repository: PAGES, plus the extra files given, all added to git unless listed in `untracked`."""
 
-    def __init__(self, extra_files=None, untracked=(), symlinks=None):
+    def __init__(self, extra_files=None, untracked=(), symlinks=None, config=CONFIG):
         self.root = tempfile.mkdtemp(prefix='neburyx-site-test-')
         files = dict(PAGES, **(extra_files or {}))
         for path, text in files.items():
@@ -65,7 +65,7 @@ class Site:
                 handle.write(text)
         os.makedirs(os.path.join(self.root, 'docs-site'))
         with open(os.path.join(self.root, 'docs-site', 'mkdocs.yml'), 'w') as handle:
-            handle.write(CONFIG.format(hooks=HOOKS))
+            handle.write(config.format(hooks=HOOKS))
         for link, target in (symlinks or {}).items():
             os.symlink(target, os.path.join(self.root, link))
         subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
@@ -216,6 +216,17 @@ class BuiltPages(SiteCase):
 
     def test_a_link_out_of_the_site_directory_is_refused(self):
         self.assertRefused(self.site({'docs/other.md': '<a href="../../../index.html">x</a>\n'}), 'is outside the site')
+
+    def homepage_site(self, link):
+        config = CONFIG.replace('  source_ref: main\n', '  source_ref: main\n  homepage: https://example.test/\n')
+        return self.site({'docs/other.md': f'# Other\n\n<a href="{link}">x</a>\n'}, config=config)
+
+    def test_a_link_to_the_homepage_above_the_site_is_accepted(self):
+        code, output = self.homepage_site('https://example.test/').build()
+        self.assertEqual(code, 0, output)
+
+    def test_any_other_page_above_the_site_is_still_refused(self):
+        self.assertRefused(self.homepage_site('https://example.test/pricing/'), 'is outside the site')
 
     def test_an_encoded_dot_segment_cannot_leave_the_site_directory(self):
         self.assertRefused(self.site({'docs/other.md': '<a href="/site/%2e%2e/mkdocs.yml">x</a>\n'}), 'is outside the site')

@@ -12,7 +12,8 @@
 3. The publication boundary. A symbolic link in docs/, or docs/ itself, is refused before any file is read: the build
    would follow it out of docs/.
 4. The built site, read with an HTML parser. Every link, picture and script of every built page that points into the
-   site, however it is written (relative, root-relative, absolute, in raw HTML), must resolve to a file inside the
+   site, however it is written (relative, root-relative, absolute, in raw HTML), apart from the exact address in
+   `extra.homepage`, must resolve to a file inside the
    site and to an anchor on it; a page must not hold a second <title> or another element that swallows the text that
    follows it (an unescaped <title> in a paragraph did); and every page must be reachable by links from the home
    page, so a page of the user guide that the guide's index does not reach is refused.
@@ -197,6 +198,7 @@ def on_post_build(config):
     site_dir = os.path.abspath(config['site_dir'])
     base = config['site_url'].rstrip('/') + '/'
     base_parts = urlsplit(base)
+    home = config['extra'].get('homepage')
     scans = {}
     for folder, _, names in os.walk(site_dir):
         for name in names:
@@ -214,6 +216,8 @@ def on_post_build(config):
         for link in scan.links:
             parts = urlsplit(urljoin(page_url, link))
             if parts.scheme not in ('http', 'https') or parts.netloc != base_parts.netloc:
+                continue
+            if urljoin(page_url, link) == home:  # the way back to the website the documentation is part of
                 continue
             if not parts.path.startswith(base_parts.path):
                 log.warning(f"The built page '{name}' links to '{link}', which is outside the site")
