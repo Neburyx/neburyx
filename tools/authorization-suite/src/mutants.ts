@@ -4127,7 +4127,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the source list of a person with a hidden type',
       title: 'makes each degree verdict of the relationships they may see, and never calls nothing a pass',
-      failure: 'expected { checkedAt',
+      failure: "degreeWarnings: [ 'Degree counts are estimated for person",
     }],
   },
   {
@@ -4501,8 +4501,8 @@ export const mutants: readonly Mutant[] = [
       replace: 'sourceIds: [...sourceIds],',
     }, {
       file: 'services/api/src/profile/mount.ts',
-      find: "if (!decision.allowed) throw new AppError('ACCESS_DENIED');\n    // a route held to one decision",
-      replace: "if (!decision.allowed) return 'refused';\n    // a route held to one decision",
+      find: "if (!decision.allowed) throw new AppError('ACCESS_DENIED');\n    // as the application's own source access",
+      replace: "if (!decision.allowed) return 'refused';\n    // as the application's own source access",
     }],
     cases: [{
       path: 'evidence-packs',
@@ -4747,7 +4747,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-turn-does-not-ask-about-the-source',
     edits: [{
       file: 'ee/ask/src/assistant/turn-route.ts',
-      find: 'await sourceReadable(body.sourceId);',
+      find: 'await sourceReadable(sent.sourceId);',
       replace: 'void sourceReadable;',
     }],
     cases: [{
@@ -4755,7 +4755,7 @@ export const mutants: readonly Mutant[] = [
       file: 'ee/ask/src/assistant/turn-route.test.ts',
       suite: 'an assistant turn: the checks before the model',
       title: 'answers NOT_FOUND for a source the caller cannot read, with no model call',
-      failure: "expected undefined to be 'NOT_FOUND'",
+      failure: "expected [ { promptId: 'assistant.route'",
     }],
   },
   {
@@ -5651,26 +5651,11 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
-    id: 'the-column-note-names-a-hidden-type',
-    edits: [{
-      file: 'ee/ask/src/assistant/table.ts',
-      find: '!labelsHold([label], text) && !holdsName(label, withheld) && ',
-      replace: '!labelsHold([label], text) && ',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/agent-turn.test.ts',
-      suite: 'the names of hidden types in what the agent drafts',
-      title: 'repeats to the model no rejected sentence and no refused column label that names one',
-      failure: "not to contain 'Gizmo'",
-    }],
-  },
-  {
     id: 'the-summarizer-is-not-told-the-hidden-names',
     edits: [{
       file: 'ee/ask/src/case-summary/summary-route.ts',
-      find: 'hiddenNames: under.hiddenTypes?.names, typeDescriptions',
-      replace: 'hiddenNames: undefined, typeDescriptions',
+      find: 'hiddenNames: under.hiddenTypes?.names, confirmPerson',
+      replace: 'hiddenNames: undefined, confirmPerson',
     }],
     cases: [{
       path: 'assistant-and-summary',
@@ -5681,121 +5666,40 @@ export const mutants: readonly Mutant[] = [
     }, {
       path: 'assistant-and-summary',
       file: 'services/api/src/profile/ee-ai-withheld.test.ts',
-      suite: 'a name of a hidden type the model repeats from instructions that name it',
-      title: 'keeps a sentence that uses it out of a case summary',
-      failure: "expected 'gadget' to be undefined",
+      suite: 'instructions of the operator that name a type hidden from the person, and a draft that uses its name',
+      title: 'send no part of the instructions for a case summary, and draft it as for a name nothing declares',
+      failure: "not to contain 'A gadget is what widgets are made from'",
     }],
   },
   {
-    id: 'a-summary-keeps-a-sentence-with-a-hidden-name',
+    id: 'a-prompt-that-names-what-is-hidden-is-sent',
     edits: [{
-      file: 'ee/ask/src/case-summary/summarizer.ts',
-      find: 'withheld: withheldNamesOf(input.hiddenNames, dataOf(',
-      replace: 'withheld: withheldNamesOf(undefined, dataOf(',
+      file: 'ee/ask/src/case-summary/load-instructions.ts',
+      find: 'const sent = namesHidden(prompt, hiddenNames) ? shipped : prompt;',
+      replace: 'const sent = prompt;',
     }],
     cases: [{
       path: 'assistant-and-summary',
       file: 'services/api/src/profile/ee-ai-withheld.test.ts',
-      suite: 'a name of a hidden type the model repeats from instructions that name it',
-      title: 'keeps a sentence that uses it out of a case summary',
-      failure: "expected 'gadget' to be undefined",
-    }, {
-      path: 'assistant-and-summary',
-      file: 'tools/summary-suite/src/hidden-names.test.ts',
-      suite: 'the case summary of a person with a hidden type',
-      title: 'keeps no sentence that names it, and sends its name in no request to the model',
-      failure: 'Widget W-1 is also a gizmo.',
+      suite: 'instructions of the operator that name a type hidden from the person, and a draft that uses its name',
+      title: 'send no part of the instructions for a case summary, and draft it as for a name nothing declares',
+      failure: "not to contain 'A gadget is what widgets are made from'",
     }],
   },
   {
-    id: 'an-answer-of-the-loop-is-not-checked-for-hidden-names',
+    id: 'a-classification-that-names-what-is-hidden-is-sent',
     edits: [{
-      file: 'ee/ask/src/assistant/tool-answer.ts',
-      find: 'withheld: hidden === undefined ? undefined : withheldNamesOf(hidden.names, [',
-      replace: 'withheld: hidden === undefined ? undefined : withheldNamesOf(undefined, [',
+      file: 'ee/ask/src/offered-questions.ts',
+      find: 'if (hidden === undefined || !namesHidden(text, hidden.names)) return { listed: false, text };',
+      replace: 'return { listed: false, text };',
     }],
     cases: [{
       path: 'assistant-and-summary',
       file: 'services/api/src/profile/ee-ai-withheld.test.ts',
-      suite: 'a name of a hidden type the model repeats from instructions that name it',
-      title: 'keeps a sentence that uses it out of an answer from the view and of the stored turn',
-      declared: 'keeps %s that uses it out of an answer from the view and of the stored turn',
-      failure: "expected 'gadget' to be undefined",
-    }],
-  },
-  {
-    id: 'a-list-label-keeps-a-hidden-name',
-    edits: [{
-      file: 'ee/ask/src/assistant/answer-blocks.ts',
-      find: '!holdsName(outcome.label, basis.checkedText.withheld) && ',
-      replace: '',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/answer-blocks.test.ts',
-      suite: 'the answer of several blocks',
-      title: 'shows no label that names a hidden type, though it is a heading a list may carry',
-      failure: "expected 'Notes' to be undefined",
-    }],
-  },
-  {
-    id: 'a-table-cell-keeps-a-hidden-name',
-    edits: [{
-      file: 'ee/ask/src/assistant/table.ts',
-      find: 'if (holdsName(row.text, withheld)) {',
-      replace: 'if (holdsName(row.text, undefined)) {',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/table.test.ts',
-      suite: 'the rows of a table judged against the count of the cited elements',
-      title: 'removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one',
-      failure: "expected [ { text: 'Figure B', reason: 'key' } ] to deeply equal []",
-    }],
-  },
-  {
-    id: 'a-table-column-keeps-a-hidden-name',
-    edits: [{
-      file: 'ee/ask/src/assistant/table.ts',
-      find: ' || input.columns.some((label) => holdsName(label, withheld))',
-      replace: '',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/table.test.ts',
-      suite: 'the rows of a table judged against the count of the cited elements',
-      title: 'removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one',
-      failure: "expected [ { text: 'Figure A', cites: [ 'n1' ] }, { text: 'Figure B'",
-    }],
-  },
-  {
-    id: 'an-answer-from-the-view-is-not-checked-for-hidden-names',
-    edits: [{
-      file: 'ee/ask/src/assistant/view-answer.ts',
-      find: 'withheld: withheldNamesOf(input.hiddenNames, [',
-      replace: 'withheld: withheldNamesOf(undefined, [',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/view-answer.test.ts',
-      suite: "the form of the view answer is the router's to choose",
-      title: 'keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name',
-      failure: "not to contain 'Account A-1 is also in view.'",
-    }],
-  },
-  {
-    id: 'the-model-is-told-which-text-held-a-hidden-name',
-    edits: [{
-      file: 'ee/ask/src/assistant/agent-turn.ts',
-      find: 'rejected: rejected.filter((sentence) => !holdsName(sentence',
-      replace: 'rejected: rejected.filter((sentence) => true || !holdsName(sentence',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/agent-turn.test.ts',
-      suite: 'the names of hidden types in what the agent drafts',
-      title: 'repeats to the model no rejected sentence and no refused column label that names one',
-      failure: "not to contain 'gizmo'",
+      suite: 'instructions of the operator that name a type hidden from the person, and a draft that uses its name',
+      title: 'send no part of the instructions, and give for a sentence the answer and the stored turn of a name nothing declares',
+      declared: 'send no part of the instructions, and give for %s the answer and the stored turn of a name nothing declares',
+      failure: "not to contain 'A gadget is what widgets are made from'",
     }],
   },
   {
@@ -5808,7 +5712,7 @@ export const mutants: readonly Mutant[] = [
     cases: [{
       path: 'assistant-and-summary',
       file: 'ee/ask/src/assistant/agent-turn.test.ts',
-      suite: 'the names of hidden types in what the agent drafts',
+      suite: 'what the agent drafts for a person a type is hidden from',
       title: 'asks for its instructions and the typology without what is hidden from the person',
       failure: 'expected false to be true',
     }],
@@ -5817,14 +5721,14 @@ export const mutants: readonly Mutant[] = [
     id: 'a-summary-typology-keeps-a-hidden-name',
     edits: [{
       file: 'ee/ask/src/case-summary/load-instructions.ts',
-      find: 'withoutPassagesNaming(override ?? sourceTypology, hiddenNames);',
-      replace: 'override ?? sourceTypology;',
+      find: 'const typology = namesHidden(held, hiddenNames) ? \'\' : held;',
+      replace: 'const typology = held;',
     }],
     cases: [{
       path: 'assistant-and-summary',
       file: 'ee/ask/src/case-summary/load-instructions.test.ts',
       suite: 'loading the shipped summary files',
-      title: 'leave out of the typology each item that names a hidden type, and hash what is left',
+      title: 'leave out the whole typology where it names a hidden type, and hash what is sent',
       failure: "not to contain 'Shared device or address'",
     }],
   },
@@ -5832,15 +5736,15 @@ export const mutants: readonly Mutant[] = [
     id: 'a-view-typology-keeps-a-hidden-name',
     edits: [{
       file: 'ee/ask/src/assistant/view-instructions.ts',
-      find: 'typologyLinesOf(withoutPassagesNaming(typology?.text ?? sourceTypology, hiddenNames));',
-      replace: 'typologyLinesOf(typology?.text ?? sourceTypology);',
+      find: 'return namesHidden(held, hiddenNames) ? [] : typologyLinesOf(held);',
+      replace: 'return typologyLinesOf(held);',
     }],
     cases: [{
       path: 'assistant-and-summary',
       file: 'ee/ask/src/assistant/view-instructions.test.ts',
       suite: 'the instructions of the view answer',
-      title: 'leave out, of the instructions and of the typology read as a tool, each item that names a hidden type',
-      failure: "to deeply equal [ 'Hub: many link to one.' ]",
+      title: 'leave out the whole typology, of the instructions and of its read as a tool, where it names a hidden type',
+      failure: "expected [ 'Hub: many link to one.', 'Shared gizmo: two hold one.' ] to deeply equal []",
     }],
   },
   {

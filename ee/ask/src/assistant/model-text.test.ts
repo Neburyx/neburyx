@@ -12,7 +12,8 @@ afterAll(removeAskFolders);
 
 /*
  * A stand-in for the model writes the name of a type hidden from the person into each field it fills, one field at a time. Nothing the person is answered, is told while the turn runs or finds in their
- * thread may hold the name, but what a read ran with: that is shown as "Understood as" and kept with its card, for the person to see what ran.
+ * thread may hold the name, but what a read ran with, shown as "Understood as" and kept with its card for the person to see what ran, and a sentence of the model's own prose: the model is never given the
+ * name, so what it writes of itself tells nothing, and a sentence removed for it would tell that the type exists.
  */
 const MARK = 'zzmarked';
 const PERSON = '0192f000-0000-7000-8000-000000000001';
@@ -68,7 +69,6 @@ type Ran = readonly [status: string, route: string | undefined, stored: readonly
 const FIELDS: readonly (readonly [string, RigOptions, Ran])[] = [
   ['the names it asks the meaning of', { reply: json({ route: 'meaning', types: [MARK] }) }, ['not-answered', 'view', ['view refused']]],
   ['the names beside a view route', { reply: json({ route: 'view', types: [MARK] }), view: json({ sentences: [{ text: `${V.titleOf('A-1')} is in view.`, cites: ['n1'] }] }) }, ['answered', 'view', ['view answered'], undefined, `${V.titleOf('A-1')} is in view.`]],
-  ['a sentence of an answer from the view', { reply: json({ route: 'view' }), view: json({ sentences: [{ text: `${V.titleOf('A-1')} is a ${MARK}.`, cites: ['n1'] }, { text: `${V.titleOf('A-1')} is in view.`, cites: ['n1'] }] }) }, ['answered', 'view', ['view answered'], undefined, `${V.titleOf('A-1')} is in view.`]],
   ['the cause of a refusal', { reply: json({ route: 'refuse', cause: MARK }) }, ['answered', 'refuse', ['refuse refused']]],
   ['the name of the question type it routes to', { reply: routeAsk(MARK, { id: 'A-1' }) }, ['answered', 'ask', ['ask refused']]],
   ['the name of an input of the question it routes to', { reply: routeAsk('shared', { id: 'A-1', [MARK]: MARK }) }, ['answered', 'ask', ['ask refused']]],
@@ -85,7 +85,6 @@ const FIELDS: readonly (readonly [string, RigOptions, Ran])[] = [
   ['the type value of a step', loop({ tool: 'entity', values: { entityType: MARK, stableId: MARK } }), ['answered', 'ask', ['ask answered'], 2, `${V.titleOf('A-1')} is listed.`]],
   ['the type value of a question of a step', loop({ tool: 'ofKind', values: { id: 'A-1', kind: MARK } }), ['answered', 'ask', ['ask answered'], 2, `${V.titleOf('A-1')} is listed.`]],
   ['a value of a step that is heavy', loop({ tool: 'shared', values: { id: MARK } }, { pending: createMemoryAssistantPendingStore(), run: (_continuing, asked) => (JSON.stringify(asked).includes(MARK) ? { status: 'ok', result: heavyResult() } : { status: 'ok', result: okResult() }) }), ['answered', 'ask', ['ask answered'], 2, `${V.titleOf('A-1')} is listed.`]],
-  ['the text of the answer after steps', loop({ done: true }, { answer: json({ sentences: [{ text: `A ${MARK} is listed.`, cites: ['r1'] }, { text: `${V.titleOf('A-1')} is listed.`, cites: ['r1'] }] }) }), ['answered', 'ask', ['ask answered'], 1, `${V.titleOf('A-1')} is listed.`]],
 ];
 
 describe('a name of a hidden type that the model writes into a field of its reply', () => {
@@ -95,6 +94,15 @@ describe('a name of a hidden type that the model writes into a field of its repl
     expect(stored.map((row) => `${row.route} ${row.outcome}`)).toEqual(rows);
     if (seen !== undefined) expect(readable(answer)).toContain(seen);
     expect(readable([answer, events, stored])).not.toContain(MARK);
+  });
+});
+
+describe('a sentence the model writes of its own', () => {
+  it.each([MARK, 'zzabsent'])('is answered the same for the name of a hidden type and for one nothing declares: %s', async (word) => {
+    const view = await turn({ reply: json({ route: 'view' }), view: json({ sentences: [{ text: `${V.titleOf('A-1')} is a ${word}.`, cites: ['n1'] }] }) });
+    expect(readable(view.answer)).toContain(`${V.titleOf('A-1')} is a ${word}.`);
+    const stepped = await turn(loop({ done: true }, { answer: json({ sentences: [{ text: `A ${word} is listed.`, cites: ['r1'] }] }) }));
+    expect(readable(stepped.answer)).toContain(`A ${word} is listed.`);
   });
 });
 

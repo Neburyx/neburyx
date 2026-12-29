@@ -69,7 +69,7 @@
   },
   "ee/ask/src/assistant/agent-turn.test.ts": {
     "asks for its instructions and the typology without what is hidden from the person": [
-      "the names of hidden types in what the agent drafts > asks for its instructions and the typology without what is hidden from the person"
+      "what the agent drafts for a person a type is hidden from > asks for its instructions and the typology without what is hidden from the person"
     ],
     "holds, on a confirmation, %s": [
       "a heavy read of the agent waits for the analyst > holds, on a confirmation, every element in view as the client holds it, where nothing is hidden",
@@ -84,13 +84,12 @@
     "offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person": [
       "a heavy read of the agent waits for the analyst > offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person"
     ],
-    "repeats to the model no rejected sentence and no refused column label that names one": [
-      "the names of hidden types in what the agent drafts > repeats to the model no rejected sentence and no refused column label that names one"
-    ]
-  },
-  "ee/ask/src/assistant/answer-blocks.test.ts": {
-    "shows no label that names a hidden type, though it is a heading a list may carry": [
-      "the answer of several blocks > shows no label that names a hidden type, though it is a heading a list may carry"
+    "gives the answer, and tells the model, exactly as for a name nothing declares, for %s": [
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a sentence",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a list item and its label",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a sentence the checks reject",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a cell of a table",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a column label of a table"
     ]
   },
   "ee/ask/src/assistant/follow-up.test.ts": {
@@ -206,11 +205,6 @@
       "the steps a streamed turn reports > tells no such subject for the one read of a turn with no tool loop"
     ]
   },
-  "ee/ask/src/assistant/table.test.ts": {
-    "removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one": [
-      "the rows of a table judged against the count of the cited elements > removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one"
-    ]
-  },
   "ee/ask/src/assistant/told.test.ts": {
     "holds an input a question type declares under that name to the rule of every other input": [
       "the values a line about a read may tell > holds an input a question type declares under that name to the rule of every other input"
@@ -244,13 +238,13 @@
     ]
   },
   "ee/ask/src/assistant/view-answer.test.ts": {
-    "keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name": [
-      "the form of the view answer is the router's to choose > keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name"
+    "leaves a description that names what is hidden from the person out of the view call, and names by its identifier a type whose display name does": [
+      "the form of the view answer is the router's to choose > leaves a description that names what is hidden from the person out of the view call, and names by its identifier a type whose display name does"
     ]
   },
   "ee/ask/src/assistant/view-instructions.test.ts": {
-    "leave out, of the instructions and of the typology read as a tool, each item that names a hidden type": [
-      "the instructions of the view answer > leave out, of the instructions and of the typology read as a tool, each item that names a hidden type"
+    "leave out the whole typology, of the instructions and of its read as a tool, where it names a hidden type": [
+      "the instructions of the view answer > leave out the whole typology, of the instructions and of its read as a tool, where it names a hidden type"
     ]
   },
   "ee/ask/src/assistant/written-value-check.test.ts": {
@@ -264,8 +258,8 @@
     ]
   },
   "ee/ask/src/case-summary/load-instructions.test.ts": {
-    "leave out of the typology each item that names a hidden type, and hash what is left": [
-      "loading the shipped summary files > leave out of the typology each item that names a hidden type, and hash what is left"
+    "leave out the whole typology where it names a hidden type, and hash what is sent": [
+      "loading the shipped summary files > leave out the whole typology where it names a hidden type, and hash what is sent"
     ]
   },
   "ee/ask/src/case-summary/notes-rebuild.test.ts": {
@@ -1873,15 +1867,15 @@
     "is left out of the view until a read returns it, by its own ID and by a relationship to it": [
       "an element of a shown type that has become hidden since the view was made > is left out of the view until a read returns it, by its own ID and by a relationship to it"
     ],
-    "keeps %s that uses it out of an answer from the view and of the stored turn": [
-      "a name of a hidden type the model repeats from instructions that name it > keeps a list item that uses it out of an answer from the view and of the stored turn",
-      "a name of a hidden type the model repeats from instructions that name it > keeps a list label that uses it out of an answer from the view and of the stored turn",
-      "a name of a hidden type the model repeats from instructions that name it > keeps a sentence that uses it out of an answer from the view and of the stored turn",
-      "a name of a hidden type the model repeats from instructions that name it > keeps a table cell that uses it out of an answer from the view and of the stored turn",
-      "a name of a hidden type the model repeats from instructions that name it > keeps a table column that uses it out of an answer from the view and of the stored turn"
+    "send no part of the instructions, and give for %s the answer and the stored turn of a name nothing declares": [
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a sentence the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a list label the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a list item the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a table cell the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a table column the answer and the stored turn of a name nothing declares"
     ],
-    "keeps a sentence that uses it out of a case summary": [
-      "a name of a hidden type the model repeats from instructions that name it > keeps a sentence that uses it out of a case summary"
+    "send no part of the instructions for a case summary, and draft it as for a name nothing declares": [
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions for a case summary, and draft it as for a name nothing declares"
     ],
     "leaves, for a person a type is hidden from, what the same request without them leaves: $name": [
       "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: AI notes copied from a summary and read…",
@@ -1951,8 +1945,8 @@
     "leaves out every finding, verdict and count of what they may not see, and stores all of it": [
       "the answer of a source test for a person with a hidden type > leaves out every finding, verdict and count of what they may not see, and stores all of it"
     ],
-    "serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass": [
-      "the source list of a person with a hidden type > serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass"
+    "makes each degree verdict of the relationships they may see, and never calls nothing a pass": [
+      "the source list of a person with a hidden type > makes each degree verdict of the relationships they may see, and never calls nothing a pass"
     ],
     "writes the state reason again from the findings they may see, counting no other": [
       "the source list of a person with a hidden type > writes the state reason again from the findings they may see, counting no other"
@@ -2416,8 +2410,8 @@
     ]
   },
   "tools/summary-suite/src/hidden-names.test.ts": {
-    "keeps no sentence that names it, and sends its name in no request to the model": [
-      "the case summary of a person with a hidden type > keeps no sentence that names it, and sends its name in no request to the model"
+    "is, for a draft that names it, the summary of a draft that names nothing declared, and no request sends the model the hidden names": [
+      "the case summary of a person with a hidden type > is, for a draft that names it, the summary of a draft that names nothing declared, and no request sends the model the hidden names"
     ]
   }
 }

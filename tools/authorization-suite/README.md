@@ -531,7 +531,7 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | is refused, with no read, where it counts what a type hidden from the person adds to |
 | assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | are those of the types they may see, and no hidden type is named |
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary that says nothing of a reference of it |
-| assistant-and-summary | hidden types | `tools/summary-suite/src/hidden-names.test.ts` | keeps no sentence that names it, and sends its name in no request to the model |
+| assistant-and-summary | hidden types | `tools/summary-suite/src/hidden-names.test.ts` | is, for a draft that names it, the summary of a draft that names nothing declared, and no request sends the model the hidden names |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/restricted-registry.test.ts` | name no intent, label, parameter or type that is hidden, in any request to a model |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out every query and each intent that names the hidden entity type %s |
 | assistant-and-summary | hidden types | `services/api/src/gate/file-query-restricted.test.ts` | is refused before it is sent when %s is hidden, masked or not |
@@ -541,16 +541,14 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no subject for a read whose value names, where the read takes a type, one the person does not see |
 | assistant-and-summary | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none that names a type the person may not see, in the list and by id |
 | assistant-and-summary | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none the narrowed mapping cannot run, though nothing says the view was narrowed |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | repeats to the model no rejected sentence and no refused column label that names one |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | gives the answer, and tells the model, exactly as for a name nothing declares, for %s |
 | assistant-and-summary | hidden types | `ee/ask/src/case-summary/summary-route.test.ts` | gives the summarizer the names of the hidden types beside what the gate returned, and no name when nothing is hidden |
-| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | keeps a sentence that uses it out of a case summary |
-| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | keeps %s that uses it out of an answer from the view and of the stored turn |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/answer-blocks.test.ts` | shows no label that names a hidden type, though it is a heading a list may carry |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/table.test.ts` | removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/view-answer.test.ts` | keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | send no part of the instructions for a case summary, and draft it as for a name nothing declares |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | send no part of the instructions, and give for %s the answer and the stored turn of a name nothing declares |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/view-answer.test.ts` | leaves a description that names what is hidden from the person out of the view call, and names by its identifier a type whose display name does |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | asks for its instructions and the typology without what is hidden from the person |
-| assistant-and-summary | hidden types | `ee/ask/src/case-summary/load-instructions.test.ts` | leave out of the typology each item that names a hidden type, and hash what is left |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/view-instructions.test.ts` | leave out, of the instructions and of the typology read as a tool, each item that names a hidden type |
+| assistant-and-summary | hidden types | `ee/ask/src/case-summary/load-instructions.test.ts` | leave out the whole typology where it names a hidden type, and hash what is sent |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/view-instructions.test.ts` | leave out the whole typology, of the instructions and of its read as a tool, where it names a hidden type |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/screening-route.test.ts` | shows an element that no longer resolves as skipped (unavailable), as it does one the viewer may not read |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | leaves out a made-up value, the title of an element, and the id of an element of another type |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | leaves out an element whose type has been hidden from the person |
