@@ -796,8 +796,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       checking = true;
       try {
         const broken = await bindingBroken();
-        // a waiting run releases nothing, so it is ended only for access that is gone, never for a check that could not be made
-        if (broken === 'lost' || (broken === 'unchecked' && !waitingNow)) await endRun(CHECK_ENDS[broken].state, CHECK_ENDS[broken].cause);
+        // a waiting run releases nothing, so a check that could not be made does not end it
+        if (broken !== undefined && !(broken === 'unchecked' && waitingNow)) await endRun(CHECK_ENDS[broken].state, CHECK_ENDS[broken].cause);
       } finally {
         checking = false;
       }
