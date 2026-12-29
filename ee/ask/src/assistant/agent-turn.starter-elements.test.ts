@@ -123,7 +123,7 @@ describe('get_elements in the live turn', () => {
   });
 
   it('counts, for a person a type is hidden from, the elements the read returned, so one gone since its line leaves what a key never named leaves', async () => {
-    const hidden = { hiddenTypes: () => hiddenBeside({ entityTypes: ['Hidden'], relationshipTypes: [], names: [] }) };
+    const hidden = { hiddenTypes: () => hiddenBeside({ entityTypes: ['Hidden'], relationshipTypes: [], names: [] }, { entityTypes: [V.anchor, V.other], relationshipTypes: V.links }) };
     const left = async (keys: readonly string[]) => {
       let gone = false;
       const { r } = await turnOf({
