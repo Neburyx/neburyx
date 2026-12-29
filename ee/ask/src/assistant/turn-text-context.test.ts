@@ -170,7 +170,7 @@ describe('the stored text of the thread given to the loop, by the real route', (
   });
 
   it('keeps with a new answer what the earlier text it was written beside was given, and no list where that cannot be told', async () => {
-    const elsewhere = { sourceId: 'demo', entityType: 'account', stableId: 'A-9' };
+    const elsewhere = { sourceId: 'demo', entityType: 'widget', stableId: 'A-9' };
     const answerWith = async (given: readonly (typeof A1)[] | undefined, text: string) => {
       const seed = [stored({ answer: { ...(given === undefined ? {} : { given: [...given] }), blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'PLAIN-WORDS about the holder.', cites: [A1] }] }] } })];
       const turn = await run({ seed, env: { NEBURYX_ASSISTANT_CONTEXT_TEXT: text }, body: VIEW_BODY, reply: ok('{"route":"view"}'), view: ok(JSON.stringify({ sentences: [{ text: 'The account is in view.', cites: ['n1'] }] })) });
