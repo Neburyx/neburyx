@@ -103,10 +103,14 @@ export function createAskPatternLister(deps: AskPatternListerDeps): (context: { 
 }
 
 /** One of the caller's own patterns by its id, as the listing would offer it, for a Continue of a saved pattern: it is not cut by the size of the catalog, and it is not offered when it is no longer one the caller may run on that source. */
-export function createAskPatternFinder(deps: AskPatternListerDeps): (context: { readonly principal: Principal; readonly traceId: string }) => NonNullable<ExtensionRequest['askPatternFind']> {
-  return ({ principal, traceId }) =>
+export function createAskPatternFinder(
+  deps: AskPatternListerDeps & { readonly configured: (sourceId: string) => boolean },
+): (context: { readonly principal: Principal; readonly traceId: string; readonly auditAction?: string }) => NonNullable<ExtensionRequest['askPatternFind']> {
+  return ({ principal, traceId, auditAction }) =>
     async (sourceId, id) => {
-      const { view } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: PATTERN_LIST_AUDIT_ACTION });
+      // a source that is configured no longer has no pattern that can be run: there is nothing to refuse the person
+      if (!deps.configured(sourceId)) return undefined;
+      const { view } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: auditAction ?? PATTERN_LIST_AUDIT_ACTION });
       const row = await deps.store.readPattern(id, principal.id);
       return row === undefined || row.sourceId !== sourceId ? undefined : offerOf(row, view);
     };

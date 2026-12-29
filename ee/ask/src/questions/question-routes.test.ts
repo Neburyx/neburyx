@@ -751,14 +751,13 @@ describe('a question that names a saved pattern', () => {
       expectNoLeak(rigged);
     });
 
-    it('refuses the token after the pattern was edited, and a pattern that is gone, an id that is not one, a find that fails, with an event that names no source', async () => {
+    it('refuses the token after the pattern was edited, and a pattern that is gone or an id that is not one, with an event that names no source', async () => {
       const { rigged, first } = await stopped();
       const token = first.answered.continueToken;
       const edited = { ...HELD, version: 4 };
       const cases: [string, Partial<ExtensionRequest>, Record<string, unknown>?][] = [
         ['edited', { askPatternFind: async () => edited }],
         ['gone', { askPatternFind: async () => undefined }],
-        ['failing', { askPatternFind: async () => Promise.reject(new Error('down')) }],
         ['not an id', {}, { entities: { pattern: 'pat_1' } }],
       ];
       for (const [name, over, body] of cases) {
@@ -776,6 +775,23 @@ describe('a question that names a saved pattern', () => {
       expect(finds).toBe(1);
       expectNoLeak(rigged);
       expect(await refusalOf(rigged.continueRoute.handler(rigged.request(continueBody(token), { askPatternFind: undefined })))).toMatchObject({ code: 'ASK_UNSUPPORTED' });
+    });
+
+    it.each([
+      // a refusal of access is recorded by the look that refused, and a lost record of it cannot be recorded again
+      ['a lost grant', Object.assign(new Error('refused'), { code: 'NOT_FOUND' }), 0],
+      ['an event that could not be written', Object.assign(new Error('unrecorded'), { code: 'AUDIT_UNAVAILABLE' }), 0],
+      ['a check that could not be made', Object.assign(new Error('fault'), { code: 'INTERNAL_ERROR' }), 0],
+      ['a store that is down', new Error('down'), 0],
+      ['a change of the person’s access', new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }), 1],
+    ])('passes on %s met while the pattern is looked for, and never calls the item expired', async (_name, failure, events) => {
+      const { rigged, first } = await stopped();
+      const before = rigged.events.length;
+      const failing = { askPatternFind: async () => Promise.reject(failure) };
+      await expect(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken), failing))).rejects.toBe(failure);
+      expect(rigged.events.slice(before)).toEqual(events === 0 ? [] : [expect.objectContaining({ action: 'ask.continue', result: 'refused' })]);
+      expect(rigged.runs).toHaveLength(1);
+      expectNoLeak(rigged);
     });
   });
 });

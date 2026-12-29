@@ -91,7 +91,7 @@ export interface ExtensionMount {
   /** The saved patterns the caller may run on a source, for one request; absent, no saved pattern is offered to Ask. */
   readonly askPatternsFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['askPatterns'];
   /** One saved pattern by its id, for one request; absent, a run that names a pattern is refused. */
-  readonly askPatternFindFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['askPatternFind'];
+  readonly askPatternFindFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly auditAction?: string }) => ExtensionRequest['askPatternFind'];
   /** The type names, roles, patterns and relationship ends the routes are handed, made from what the caller may see; absent, a route is handed none. */
   readonly catalogsFor?: (principal: Principal) => Promise<RouteCatalogs>;
   /** The read of what is hidden from a person as they are at each call, of the gate of work that outlives a request. */
@@ -223,7 +223,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const investigationIdentity = mount.investigationIdentityFor?.({ principal, traceId });
             const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId });
             const askPatterns = mount.askPatternsFor?.({ principal, traceId });
-            const askPatternFind = mount.askPatternFindFor?.({ principal, traceId });
+            const askPatternFind = underTheAction(() => mount.askPatternFindFor?.({ principal, traceId, ...refusedAs() }));
             const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal, ...(look === undefined ? {} : { confirmPerson: look }) });
             const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
             return {

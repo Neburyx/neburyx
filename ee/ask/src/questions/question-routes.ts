@@ -32,7 +32,6 @@ import {
   type ExtensionRequest,
   type ExtensionRoute,
   isAccessChanged,
-  rethrowRulesFailure,
 } from '@neburyx/contracts';
 import { gateClientOf, type GateClient } from '@neburyx/ee-ai-runtime';
 import { createHash, randomUUID } from 'node:crypto';
@@ -539,16 +538,10 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
   };
 }
 
-/** The saved pattern a continue names by its id, as the application offers it to the caller; anything that is not that, a refusal of the application included, is undefined; a failure of the type rules is thrown. */
+/** The saved pattern a continue names by its id, as the application offers it to the caller: one that is not there, or that may no longer be run, is undefined. A failure to look is thrown: a refusal of access, a change of it or a record that could not be written is never an expired item. */
 export async function patternOf(find: NonNullable<GateClient['findPattern']>, sourceId: string, entities: Entities): Promise<AskPatternOffer | undefined> {
   const id = entities['pattern'];
-  if (id === undefined || !PATTERN_ID_TEXT.test(id)) return undefined;
-  try {
-    return await find(sourceId, id);
-  } catch (error) {
-    rethrowRulesFailure(error);
-    return undefined;
-  }
+  return id === undefined || !PATTERN_ID_TEXT.test(id) ? undefined : find(sourceId, id);
 }
 
 export function createAskContinueRoute(options: QuestionRouteOptions): ExtensionRoute {
@@ -576,7 +569,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
       if (body.intent === ASK_SAVED_PATTERN_INTENT) {
         const { findPattern } = gateClientOf(request);
         if (findPattern === undefined) throw unsupported();
-        offer = await patternOf(findPattern, body.sourceId, body.entities);
+        offer = await beforeRun(options, request, ASK_CONTINUE_ACTION, body.sourceId, () => patternOf(findPattern, body.sourceId, body.entities));
         definition = offer === undefined ? undefined : patternDefinitionOf(offer);
       } else {
         const found = options.folder()?.intent(body.sourceId, body.intent);

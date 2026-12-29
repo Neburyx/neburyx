@@ -183,6 +183,16 @@ describe('the continue of a heavy stop', () => {
     return { ...r, token: first.answered.continueToken, continueBody };
   }
 
+  it('passes on a failure met while a saved pattern is looked for, rather than calling the continue expired', async () => {
+    const r = await stopped({ patterns: [PATTERN], reply: routeAsk('saved-pattern', { pattern: 'pat_1' }) });
+    const failure = Object.assign(new Error('unrecorded'), { code: 'AUDIT_UNAVAILABLE' });
+    const body = r.continueBody({ intent: 'saved-pattern', entities: { pattern: PATTERN.id } });
+    const runs = r.runs.length;
+    await expect(answerOf(r.route.handler(r.request(body, { askPatternFind: () => Promise.reject(failure) })))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(r.runs).toHaveLength(runs);
+    expect(askOf(await answerOf(r.route.handler(r.request(body))))).toHaveProperty('answered');
+  });
+
   it('names, in the reads of its answer, the value the continue sends back', async () => {
     const r = await stopped({ reply: routeAsk('shared', { id: 'K-9' }) });
     const answer = await answerOf(r.route.handler(r.request(r.continueBody({ entities: { id: 'K-9' } }))));

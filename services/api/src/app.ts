@@ -1133,7 +1133,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       await access.require({ traceId, principal, sourceId, auditAction });
     };
     askPatternLists.current = createAskPatternLister({ store: options.store, access });
-    askPatternFinders.current = createAskPatternFinder({ store: options.store, access });
+    askPatternFinders.current = createAskPatternFinder({ store: options.store, access, configured: (sourceId) => mapping.sources.some((source) => source.id === sourceId) });
     const fileQueries = createFileQueryRunner({ gate: options.gate });
     askRunners.current = (context) => createAskRunnerFactory({ templateRuns, entities, degrees, expansions, derivedNeighbors, edges, searching, paths, savedRuns, patternRuns, fileQueries, mapping, access, views: access })(context);
 

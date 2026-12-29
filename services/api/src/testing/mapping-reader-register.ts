@@ -51,7 +51,7 @@ const PROGRESS = ee('assistant/step-events.test.ts', 'tells no value of a read t
 const TYPOLOGY = ee('assistant/agent-turn.test.ts', 'asks for its instructions and the typology without what is hidden from the person');
 
 export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
-  'services/api/src/app.ts': view(29, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST),
+  'services/api/src/app.ts': view(30, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST),
   'services/api/src/app-store.ts': operator(2, 'hands the stored check reports to the store, whose rows are judged where they are listed'),
   'services/api/src/ask/ask-runner.ts': view(7, api('ask/ask-runner.hidden-types.test.ts', 'answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not'), api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),
   'services/api/src/ask/patterns-lister.ts': view(1, api('ask/patterns-lister.test.ts', 'holds none that names a type the person may not see, in the list and by id')),

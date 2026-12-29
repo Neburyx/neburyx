@@ -41,7 +41,7 @@ async function started() {
   const investigationId = opened.json<{ investigation: { id: string } }>().investigation.id;
   const person = await rig.store.localPrincipal();
   const append = async (refs: readonly ElementRef[], text: string) => {
-    const turn = { id: randomUUID(), investigationId, userId: person.id, at: new Date('2026-12-01T10:00:00Z'), route: 'view' as const, outcome: 'answered' as const, questionHash: 'a'.repeat(64), entities: [], citationRefs: [...refs], steps: 1, question: 'What is here?', maskOn: false, policyVersion: held.hidden ? `${UNDER}.r0123456789abcdef` : UNDER, answer: { blocks: [{ kind: 'sentences' as const, items: [{ form: 'frozen' as const, text, cites: [...refs] }] }] } };
+    const turn = { id: randomUUID(), investigationId, userId: person.id, at: new Date('2026-12-01T10:00:00Z'), route: 'view' as const, outcome: 'answered' as const, questionHash: 'a'.repeat(64), entities: [], citationRefs: [...refs], steps: 1, question: 'What is here?', maskOn: false, policyVersion: held.hidden ? `${UNDER}.r0123456789abcdef` : UNDER, answer: { blocks: [{ kind: 'sentences' as const, items: [{ form: 'frozen' as const, text, cites: [...refs] }] }], given: [...refs] } };
     expect(await threads.append(turn, await threads.epoch(investigationId, person.id))).toBe('stored');
   };
   const read = () => rig.app.inject({ url: `/v1/assistant/investigations/${investigationId}/thread` });

@@ -584,15 +584,15 @@ describe('the action a route names for the refusals of its own reads', () => {
     const given = (context: object) => (contexts.push({ ...context, principal: undefined, traceId: undefined, signal: undefined }), undefined);
     resolvePrincipals(app, { resolve: async () => ({ id: 'p-1', displayName: 'Synthetic Person', role: 'investigator' }) }, { record: async () => undefined });
     const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'GET', url: URL_OF_ROUTE, permission: 'principal', responseSchema: z.unknown(), handler: async () => 'ok', ...(refusalAction === undefined ? {} : { refusalAction }) }] }] };
-    mountExtensionRoutes(app, extension, { previewOn: true, audit: { record: async () => undefined }, askClassifier: communityAskClassifier, caseSummarizer: communityCaseSummarizer, signalOf: () => new AbortController().signal, askSourceReadableFor: given, checkStoredFor: given, readElementsFor: given, readSourceElementsFor: given });
+    mountExtensionRoutes(app, extension, { previewOn: true, audit: { record: async () => undefined }, askClassifier: communityAskClassifier, caseSummarizer: communityCaseSummarizer, signalOf: () => new AbortController().signal, askSourceReadableFor: given, askPatternFindFor: given, checkStoredFor: given, readElementsFor: given, readSourceElementsFor: given });
     await app.inject({ url: URL_OF_ROUTE });
     await app.close();
     return contexts;
   }
 
-  it('is given to the check of the source, to both readers of its elements and to the check of stored copies', async () => {
+  it('is given to the check of the source, to both readers of its elements, to the finder of a saved pattern and to the check of stored copies', async () => {
     const named = await contextsOf('probe.read');
-    expect(named).toHaveLength(4);
+    expect(named).toHaveLength(5);
     for (const context of named) expect(context).toMatchObject({ auditAction: 'probe.read' });
   });
 

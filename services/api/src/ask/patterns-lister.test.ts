@@ -1,6 +1,9 @@
+import type { AuditEvent } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import type { PatternRow, PatternStore } from '../db/patterns-repository.js';
 import { AppError } from '../errors.js';
+import { PATTERN_LIST_AUDIT_ACTION } from '../patterns/saved-pattern-service.js';
 import { createSourceAccess, type SourceAccess } from '../investigations/source-access.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Principal } from '../seams/seams.js';
@@ -27,7 +30,7 @@ function rig(access?: SourceAccess, mapping = savedMappingOf()) {
   const store: Pick<PatternStore, 'listOwnPatterns' | 'readPattern'> = { listOwnPatterns: (query) => ((reads += 1), patterns.listOwnPatterns(query)), readPattern: (id, ownerId) => patterns.readPattern(id, ownerId) };
   const deps = { store, access: access ?? real };
   const lister = createAskPatternLister(deps);
-  const finder = createAskPatternFinder(deps);
+  const finder = createAskPatternFinder({ ...deps, configured: (sourceId) => mapping.sources.some((source) => source.id === sourceId) });
   const save = async (definition: Record<string, unknown> = DEFINITION, owner: Principal = OWNER, over: Partial<Parameters<MemoryPatterns['savePattern']>[0]> = {}): Promise<PatternRow> => {
     const saved = await patterns.savePattern({ sourceId: 'demo', name: `SECRET-NAME-${(named += 1)}`, kind: 'definition', presetId: null, templateId: null, templateVersion: null, params: null, definition, anchor: null, ...over }, { principal: owner, traceId: 'tr', audit });
     if (saved.outcome !== 'saved') throw new Error('not saved');
@@ -260,12 +263,12 @@ describe('the saved patterns offered to Ask', () => {
       expect(await find(OWNER, gone.id)).toBeUndefined();
     });
 
-    it('answers NOT_FOUND for a source the caller may not read or that is not configured', async () => {
+    it('answers NOT_FOUND for a source the caller may not read, and nothing for one that is configured no longer', async () => {
       const denying: SourceAccess = { require: () => Promise.reject(new AppError('NOT_FOUND')), requireView: () => Promise.reject(new AppError('NOT_FOUND')), requireGrant: () => Promise.reject(new AppError('NOT_FOUND')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new AppError('NOT_FOUND')), refuseType: () => Promise.reject(new AppError('NOT_FOUND')), hides: () => false, noteHidden: () => undefined, admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, restrictionOn: () => undefined, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') };
       const denied = rig(denying);
       const row = await denied.save();
       expect((await failureOf(denied.find(OWNER, row.id)))?.code).toBe('NOT_FOUND');
-      expect((await failureOf(rig().find(OWNER, row.id, 'gone')))?.code).toBe('NOT_FOUND');
+      await expect(rig().find(OWNER, row.id, 'gone')).resolves.toBeUndefined();
     });
   });
 
@@ -278,5 +281,40 @@ describe('the saved patterns offered to Ask', () => {
     expect(Object.keys(offers[0] ?? {}).sort()).toEqual(['id', 'name', 'projection', 'version']);
     const rest = JSON.stringify(projection);
     for (const secret of [OTHER.id, OTHER.displayName, 'HELD-ENTITY-ID', row.createdAt, row.updatedAt, id, name]) expect(rest).not.toContain(secret);
+  });
+});
+
+describe('a saved pattern looked for by its id that cannot be looked for', () => {
+  const recorded = () => {
+    const events: AuditEvent[] = [];
+    return { events, record: (event: AuditEvent) => (events.push(event), Promise.resolve()) };
+  };
+  const finderOf = (seams: Parameters<typeof createSourceAccess>[0]['seams'], durableAudit: Parameters<typeof createSourceAccess>[0]['durableAudit']) => {
+    const mapping = savedMappingOf();
+    const access = createSourceAccess({ durableAudit, mapping, seams, logger: { warn: () => undefined } });
+    const patterns = memoryPatterns();
+    return createAskPatternFinder({ store: { listOwnPatterns: patterns.listOwnPatterns, readPattern: patterns.readPattern }, access, configured: (sourceId) => mapping.sources.some((source) => source.id === sourceId) });
+  };
+  const ungranted: Principal = { ...OWNER, role: 'investigator', grants: [], grantsVersion: 0 };
+  const find = (finder: ReturnType<typeof finderOf>, sourceId = 'demo', auditAction?: string) =>
+    failureOf(finder({ principal: ungranted, traceId: 'tr', ...(auditAction === undefined ? {} : { auditAction }) })(sourceId, '0192f000-0000-7000-8000-0000000000aa'));
+
+  it.each([['ask.continue', 'ask.continue'], [undefined, PATTERN_LIST_AUDIT_ACTION]])('records one denied event for a person with no grant, under the action %s', async (action, expected) => {
+    const audit = recorded();
+    const failure = await find(finderOf({ ...communitySeams(), policy: createRolePolicy(), audit }, audit), 'demo', action);
+    expect(failure?.code).toBe('NOT_FOUND');
+    expect(audit.events).toEqual([expect.objectContaining({ action: expected, result: 'denied', actorId: ungranted.id })]);
+  });
+
+  it('says the record could not be written where it could not', async () => {
+    const down = { record: () => Promise.reject(new AppError('AUDIT_UNAVAILABLE')) };
+    const failure = await find(finderOf({ ...communitySeams(), policy: createRolePolicy(), audit: down }, down));
+    expect(failure?.code).toBe('AUDIT_UNAVAILABLE');
+  });
+
+  it('answers a source that is configured no longer as a pattern that is not there, and records nothing', async () => {
+    const audit = recorded();
+    await expect(find(finderOf({ ...communitySeams(), policy: createRolePolicy(), audit }, audit), 'gone-source')).resolves.toBeUndefined();
+    expect(audit.events).toEqual([]);
   });
 });
