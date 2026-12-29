@@ -3,6 +3,7 @@ import { shownRefs } from '../shown-refs.js';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
+import { readUnderDecision } from './read-under.js';
 import type { TokenKeys } from './token-keys.js';
 import { SUMMARY_CLOSING_ACTION, SummaryHandled, auditInvestigationOf, elementCountOf, elementsHashOf } from './summarizer.js';
 
@@ -32,7 +33,6 @@ async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'in
 }
 
 /** Whether two catalogs of one mapping name the same: each is made by the same functions, so the same view gives the same text. */
-const sameNames = (read: unknown, began: unknown): boolean => JSON.stringify(read) === JSON.stringify(began);
 
 /** Drafts the summary of the view the request names, through the application's `CaseSummarizer`; the Community default and a summarizer that is not available both answer that the feature is not in this edition. */
 export function createSummaryRoute(options: { readonly refusals?: RefusalRecorder; readonly tokenKeys?: () => TokenKeys | undefined } = {}): ExtensionRoute {
@@ -117,7 +117,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       if (policyVersion === undefined) throw await unbound();
       // the elements, the names that go with them and the version the draft is bound to are of one decision: what changed since the request began ends it, with nothing sent to the model
       const under = reading.readUnder;
-      if (under === undefined || under.policyVersion !== policyVersion || !sameNames(under.hiddenTypes, request.hiddenTypes?.(body.sourceId)) || !sameNames(under.typeDescriptions, request.typeDescriptions?.(body.sourceId))) {
+      if (under === undefined || !readUnderDecision(reading, request, body.sourceId, policyVersion)) {
         await closeEarly(request, role, body, 'read-failed', options.tokenKeys?.());
         throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
       }

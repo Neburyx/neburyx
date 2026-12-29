@@ -41,6 +41,23 @@ describe('the summary in the registry', () => {
 
 describe('a turn that drafts the AI case summary', () => {
   const turn = (answer: FixtureReply, extra: Partial<RigOptions> = {}) => rig({ reply: SHARED, step: sequence(SUMMARY, DONE), answer, ...extra });
+  const viewThenSummary = (extra: Partial<RigOptions> = {}) => rig({ reply: ok('{"route":"view"}'), step: sequence(ok('{"tool":"view","values":{}}'), SUMMARY, DONE), answer: sentences({ text: 'Account A-1 is linked to Account A-2.', cites: ['a1'] }), ...extra });
+  const decided = { policyVersion: 'none' };
+
+  it.each([
+    ['another version', { policyVersion: 'viewer.g1.s0.m0' }],
+    ['other hidden types', { ...decided, hiddenTypes: { entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] } }],
+    ['other type names', { ...decided, typeDescriptions: { entityTypes: [], relationshipTypes: [] } }],
+    ['no decision', undefined],
+  ])('sends the summarizer nothing of elements read under %s, whether the step reads them or the turn already had them', async (_name, readUnder) => {
+    for (const make of [() => turn(sentences({ text: 'x', cites: ['r1'] }), { readUnder } as Partial<RigOptions>), () => viewThenSummary({ readUnder } as Partial<RigOptions>)]) {
+      const seen: CaseSummaryInput[] = [];
+      const r = await make();
+      await expect(r.route.handler(r.request(VIEW_BODY, { caseSummarizer: summarizer(draft(), seen) }))).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(r.elementReads).toHaveLength(1);
+      expect(seen).toEqual([]);
+    }
+  });
 
   it('keeps with the answer every element the draft was written from, one no sentence of it cites too', async () => {
     const investigationId = '0192f000-0000-7000-8000-0000000000a1';

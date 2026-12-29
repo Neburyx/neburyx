@@ -166,6 +166,15 @@ export const offerOf = (id: string, name: string): AskPatternOffer => ({
  */
 export const inlineChecks = (): CheckRunner => createInlineCheckRunner();
 
+/** What a reading states of the decision it was made under. */
+async function decisionRead(request: ExtensionRequest, options: RigOptions): Promise<{ readonly readUnder?: SummaryReading['readUnder'] }> {
+  if ('readUnder' in options) return options.readUnder === undefined ? {} : { readUnder: options.readUnder };
+  const policyVersion = await request.policyVersion(SOURCE);
+  const hiddenTypes = request.hiddenTypes?.(SOURCE);
+  const typeDescriptions = request.typeDescriptions?.(SOURCE);
+  return { readUnder: { policyVersion, ...(hiddenTypes === undefined ? {} : { hiddenTypes }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }) } };
+}
+
 export interface RigOptions {
   readonly reply?: FixtureReplies[string];
   readonly sink?: 'fails' | 'times-out';
@@ -231,7 +240,7 @@ export interface RigOptions {
   readonly viewNodes?: readonly ReturnType<typeof node>[];
   /** The elements the stand-in of the gate gives back for the references it is asked for; absent, `viewNodes` or the two exportable ones whatever is asked. */
   readonly readNodes?: (refs: ElementRefs, mask: boolean) => readonly ReturnType<typeof node>[];
-  /** What the reading says of the decision it was made under; absent, nothing is said. */
+  /** What the reading says of the decision it was made under; absent, the request's own decision, as the gate states it; set to undefined, nothing. */
   readonly readUnder?: SummaryReading['readUnder'];
   /** The relationships the stand-in of the gate gives back for the references it is asked for. */
   readonly readEdges?: (refs: ElementRefs) => readonly unknown[];
@@ -350,7 +359,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           ...(agentOptions.onRun === undefined ? {} : { onRun: agentOptions.onRun }),
         });
   const route = overPermittedFolder(() => (options.wholeFolder === true ? undefined : folder), (cut) => createAssistantTurnRoute({ durable: () => sink, ...(agentTurn === undefined ? {} : { agentTurn: () => agentTurn }), ...(options.typology === undefined ? {} : { typology: (_sourceId: string, hiddenNames?: readonly string[]) => (options.instructionsAsked?.(hiddenNames), options.typology) }), ...(options.summaryKeys === undefined ? {} : { summaryKeys: () => options.summaryKeys }),  totalTimeoutMs: () => options.totalTimeoutMs ?? 180_000, turnDeadline: () => expiry.signal, ...(viewAnswer === undefined ? {} : { viewAnswer: () => viewAnswer, overview: () => overviewAnswer }), ...(options.pending === undefined ? {} : { pending: () => options.pending }), ...(options.runStore === undefined ? {} : { runs: () => options.runStore, runSettings: () => (settings.ok ? settings.settings : undefined) }), ...(options.threadStore === undefined ? {} : { threads: () => options.threadStore, contextTurns: () => (settings.ok ? settings.settings.contextTurns : undefined), contextTextTokens: () => (settings.ok && settings.settings.contextText ? textBudgetOf(settings.settings.maxInputTokens) : undefined) }), ...(options.records === undefined ? {} : { records: () => options.records }), ...(options.refusals === undefined ? {} : { refusals: options.refusals }), router: () => router, maxMessageWords: () => options.maxMessageWords ?? 1000, folder: options.wholeFolder === true ? () => folder : cut, logger: () => (options.logs === undefined ? undefined : { warn: (fields, message) => void options.logs?.push({ fields, message }) }), now: () => clock.now }));
-  const request = (body: unknown = BODY, over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({
+  const request = (body: unknown = BODY, over: Partial<ExtensionRequest> = {}): ExtensionRequest => {
+  const built: ExtensionRequest = {
     principalId: 'p-1',
     principalRole: 'investigator',
     previewOn: true,
@@ -384,7 +394,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       if (options.viewReadThrows !== undefined) throw options.viewReadThrows;
       if (options.viewReadHangs === true) return new Promise<never>(() => undefined);
       await options.elementsHold?.(elementReads.length, scope.signal);
-      return { nodes: [...(options.readNodes?.(refs, scope.mask) ?? options.viewNodes ?? [node('A-1', options.viewTitle), node('A-2')])], edges: [...(options.readEdges?.(refs) ?? [])] as never, unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0, ...(options.readUnder === undefined ? {} : { readUnder: options.readUnder }) };
+      return { nodes: [...(options.readNodes?.(refs, scope.mask) ?? options.viewNodes ?? [node('A-1', options.viewTitle), node('A-2')])], edges: [...(options.readEdges?.(refs) ?? [])] as never, unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0, ...(await decisionRead(built, options)) };
     },
     readSourceElements: async (scope, refs) => {
       sourceReads.push({ refs, mask: scope.mask });
@@ -401,7 +411,9 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     }),
     body,
     ...over,
-  });
+  };
+  return built;
+  };
   return { route, expire: () => expiry.abort(), view: viewAnswer, events, reads, elementReads, sourceReads, runs, fixture, instructions, clock, request, viaAdapter, ...(adapter === undefined ? {} : { adapter }) };
 }
 

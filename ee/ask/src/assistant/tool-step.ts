@@ -1,5 +1,6 @@
 import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type AskIntent, type EdgeRef, type ElementRef, type GraphNode, type SummaryReading, sourceVersionNow } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
+import { readUnderDecision } from '../case-summary/read-under.js';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { SummaryHandled } from '../case-summary/summarizer.js';
 import { canonicalText } from '../questions/canonical.js';
@@ -138,6 +139,8 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
     reading = await readElements({ investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, signal: scope.request.signal }, keys.refs);
     rows = reading.nodes.length + reading.edges.length;
   }
+  // as on the summary route: the elements, the names that go with them and the version the draft is bound to are of one decision, for a reading the turn already had too
+  if (!readUnderDecision(reading, scope.request, scope.sourceId, policyVersion)) throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
   noteStep();
   let outcome;
   try {
