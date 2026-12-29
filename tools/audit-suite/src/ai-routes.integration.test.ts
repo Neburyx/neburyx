@@ -226,7 +226,7 @@ const cutStream = (answer: Answer): void => {
 };
 
 /** A continue token of the right shape that this application signed for no question. */
-const UNISSUED_TOKEN = `9999999999999.${'0'.repeat(64)}`;
+const UNISSUED_TOKEN = `9999999999999.${'0'.repeat(64)}.${'0'.repeat(64)}`;
 
 const get = (url: string): Sent => ({ method: 'GET', url });
 
