@@ -2,15 +2,15 @@
 
 Neburyx is a graph investigation workbench that runs on top of an existing Neo4j database. It is for analysts who investigate fraud, claims and similar networks. It builds a bounded, readable network around an entity, explains each link with its source evidence, and only reads from your Neo4j.
 
-## Start here
+## Quick start
 
-- **[Install Neburyx](install.md)**: run it on your own machine with Docker Compose, against your own Neo4j, with no clone of the repository.
-- **[Try it with demo data](try-with-demo-data.md)**: no data of your own yet? Load a few hundred synthetic nodes into a throwaway Neo4j and walk through them.
-- **[User guide](guide/index.md)**: a walk through the app, screen by screen.
-- **[Using Neburyx](using-neburyx.md)**: what each part of the app does, what it needs from whoever runs it, and what it does not do.
+1. **[Install Neburyx](install.md#install-without-cloning-the-repository)**: run it on your own machine with Docker Compose, with no clone of the repository.
+2. **[Load the demo data](try-with-demo-data.md)**: no graph of your own yet? Start a throwaway Neo4j with a few hundred synthetic nodes.
+3. **[Follow the user guide](guide/index.md)**: walk through the app, screen by screen.
 
 ## Set it up and run it
 
+- [Using Neburyx](using-neburyx.md): what each part of the app does, what it needs from whoever runs it, and what it does not do.
 - [Mapping guide](mapping-guide.md): tell Neburyx where your Neo4j is and what the labels and properties of your graph mean.
 - [Configuration](configuration.md) and [Set up sign-in](identity.md).
 - [Switch the AI features on](ai-preview.md) and [Evidence packs](evidence-packs.md): Ask, the case summary and the assistant need an Anthropic key and are off without one, and evidence packs and sign-in are off until you set them up.

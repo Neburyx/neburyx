@@ -34,6 +34,25 @@ validation:
 
 theme:
   name: material
+  # theme/ holds the website's colours, wordmark and the link back to it
+  custom_dir: theme
+  logo: images/wordmark.svg
+  favicon: images/favicon.svg
+  palette:
+    - media: '(prefers-color-scheme: light)'
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to the dark theme
+    - media: '(prefers-color-scheme: dark)'
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to the light theme
   # no web font, so no request goes to a font service; the repository link in the header asks GitHub for the
   # repository's facts (latest release, stars) when a page opens
   font: false
@@ -47,7 +66,12 @@ theme:
 hooks:
   - hooks.py
 
+extra_css:
+  - stylesheets/neburyx.css
+
 extra:
+  # the wordmark leads back to the website
+  homepage: https://neburyx.com/
   # The ref that links from a page to a file outside docs/ (source, deploy files, tools) point at. See hooks.py.
   source_ref: main
   generator: false
