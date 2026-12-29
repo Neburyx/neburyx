@@ -4,10 +4,11 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { privateIdentifierIn } from '../../evidence-suite/src/testing/readme-table.js';
+import { STORED_RESULTS_REGISTER } from '../../workspace-checks/src/architecture/stored-results-register.js';
 import { ciRunsOf, invocationsOf, jobsOfWorkflow, jobsRunning, MUTATION_JOB, scriptsOf, type ConfigOf, type Invocation, type Scripts } from './ci-runs.ts';
 import { mutants } from './mutants.ts';
 import { CELLS, cellOf, CONCERNS, PATHS, ROUTE_LIST_TEST } from './paths.ts';
-import { parseRegister, problems, readRegister, type Register, type Surroundings } from './register.ts';
+import { parseRegister, problems, readRegister, uncoveredResults, type Register, type Surroundings } from './register.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const text = (file: string) => readFileSync(join(root, file), 'utf8');
@@ -41,6 +42,20 @@ describe('the register of the authorization promises', () => {
     expect(register.oncePerEpic.map((row) => row.file).filter((file) => !named.includes(file))).toEqual([]);
   });
 
+  it('has a cell for both tests of every result kept of a source', () => {
+    expect(Object.keys(STORED_RESULTS_REGISTER.stores).length).toBeGreaterThan(10);
+    expect(uncoveredResults(STORED_RESULTS_REGISTER.stores, register)).toEqual([]);
+  });
+
+  it('names a result kept anew until a cell holds its two tests', () => {
+    const [access, restrictedTypes] = [{ file: 'a.test.ts', title: 'refuses once the grant is gone' }, { file: 'a.test.ts', title: 'refuses once a type is hidden' }];
+    const stores = { widgets: { access, restrictedTypes } };
+    const rows = (concern: string) => ({ ...register, proved: [{ name: cellOf('exports', 'source grant'), ...access }, { name: cellOf('exports', concern), ...restrictedTypes }] });
+    expect(uncoveredResults(stores, { ...register, proved: [] })).toEqual(['widgets: no cell names "refuses once the grant is gone"', 'widgets: no hidden-types cell names "refuses once a type is hidden"']);
+    expect(uncoveredResults(stores, rows('counts'))).toEqual(['widgets: no hidden-types cell names "refuses once a type is hidden"']);
+    expect(uncoveredResults(stores, rows('hidden types'))).toEqual([]);
+  });
+
   it('leaves no concern of search pending', () => {
     const open = [...register.pending, ...register.oncePerEpic].filter((entry) => entry.name.startsWith('search ·'));
     expect(open).toEqual([]);
@@ -71,6 +86,11 @@ describe('the check of the register', () => {
 
   it('accepts a sound register', () => {
     expect(found({})).toEqual([]);
+  });
+
+  it('finds a title whose apostrophe is escaped in the file', () => {
+    const title = 'reads another person\'s run';
+    expect(found({ proved: [{ name: CELLS[0] ?? '', file, title }] }, { read: () => "  it('reads another person\\'s run', () => {});\n" })).toEqual([]);
   });
 
   it.each<[string, Partial<Register>, Partial<Surroundings>, string]>([

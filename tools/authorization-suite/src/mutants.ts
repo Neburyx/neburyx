@@ -7244,6 +7244,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected { status: \'answered\', route: \'ask\',',
     }, {
       path: 'assistant-and-summary',
+      concerns: ['access changed since'],
       file: 'ee/ask/src/assistant/follow-up.test.ts',
       suite: 'choosing a candidate',
       title: 'refuses a choice offered before a rule that hides a type it does not name, with nothing read or asked of the model',

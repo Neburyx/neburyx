@@ -25,6 +25,9 @@ concerns. The tests of this package fail when:
 
 - a cell has no row, or a row names no cell;
 - a named test is gone, renamed or skipped, or its file holds a group that can be left out or a mark to run alone;
+- a result the application keeps of a source has no cell for it: each row of `tools/workspace-checks`' register of
+  stored results names a test of refusal after a change of access and one for a type hidden from the reader, and both are
+  to be proved rows here, the second under `hidden types`;
 - a filled cell has no mutant that proves it: a test listed under several concerns of a path proves, for a mutant,
   only the concerns its case names;
 - a named file is run by no CI job or by more than one (the job that runs the mutants runs the named cases again and is
@@ -219,6 +222,7 @@ that skips itself as it runs is listed, and is found by the run.
 | counts | hidden types | `services/api/src/graph/degree-hidden-types.test.ts` | answers NOT_FOUND for a hidden anchor, also one that carries a visible label |
 | counts | hidden types | `services/api/src/graph/degree-hidden-types.test.ts` | counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node |
 | counts | hidden types | `services/api/src/gate/hidden-read-register.test.ts` | %s, %s: refuses the hidden label on every node before it is chosen, counted or returned |
+| counts | hidden types | `services/api/src/graph/degree-cache.test.ts` | does not serve an answer stored under one rule to a request under another, or under none |
 | counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | takes no number from a degree property, which counts what is hidden too |
 | counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node |
 | counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | leaves the count of a neighbor type unknown where its pair has several permitted neighbor types |
@@ -244,6 +248,7 @@ that skips itself as it runs is listed, and is found by the run.
 | counts | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | is refused as changed, with no read, when the reveal is %s |
 | counts | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | is refused as changed, and not kept, when %s |
 | counts | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | is not kept when the version has moved by the time it would be |
+| counts | access changed since | `services/api/src/graph/degree-cache.test.ts` | does not serve an answer stored for %s |
 | derived-links | source grant | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND to a person who may not read the source, also for an entity type with no rule |
 | derived-links | source grant | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with nothing read, when access to the source ends after the check in front |
 | derived-links | source grant | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with nothing read, to a person the role policy gives no grant on the source |
@@ -338,6 +343,7 @@ that skips itself as it runs is listed, and is found by the run.
 | patterns-and-templates | source grant | `services/api/src/patterns/saved-pattern-list.test.ts` | answers NOT_FOUND for a source the caller may not read |
 | patterns-and-templates | source grant | `services/api/src/patterns/run-service.test.ts` | answers not found, and runs nothing, when the gate denies the probe |
 | patterns-and-templates | source grant | `services/api/src/patterns/saved-pattern-viewer.test.ts` | refuses an Investigator without the grant as before, on their own pattern too |
+| patterns-and-templates | source grant | `services/api/src/patterns/saved-pattern-viewer.test.ts` | is refused without the grant: the list, a fresh run and a next page read as not there, and a repeat of an earlier run releases nothing |
 | patterns-and-templates | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | patterns-and-templates | role | `services/api/src/patterns/saved-pattern-viewer.test.ts` | is refused for %s, with or without the grant, and nothing is written |
 | patterns-and-templates | role | `services/api/src/patterns/saved-pattern-viewer.test.ts` | is refused for %s, leaves the table as it was and records it |
@@ -397,6 +403,7 @@ that skips itself as it runs is listed, and is found by the run.
 | listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | counts what they may see and names no demo case of a hidden type |
 | listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
 | listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | writes the state reason again from the findings they may see, counting no other |
+| listings | hidden types | `services/api/src/gate/hidden-types.test.ts` | asks the schema for the indexes of what the person may see, and apart from the listing of another restriction |
 | listings | derived links | `services/api/src/registry/hidden-profile.test.ts` | leaves out a hidden relationship type and keeps the entity types it joins |
 | listings | derived links | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | counts what they may see and names no demo case of a hidden type |
@@ -407,6 +414,7 @@ that skips itself as it runs is listed, and is found by the run.
 | listings | access changed since | `services/api/src/registry/sources.test.ts` | follows the policy from one request to the next |
 | listings | access changed since | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
 | listings | access changed since | `services/api/src/registry/hidden-profile.test.ts` | answers 304 to its own tag and 200 to the tag of another view |
+| listings | access changed since | `services/api/src/gate/schema-read-reuse.test.ts` | does not reuse the schema read of another trace, another source, or the same trace and source under another policy version |
 | outside-lookups | source grant | `services/api/src/lookup/prepare.test.ts` | refuses in front of the gate a person who may not read the source, whatever the gate would allow |
 | outside-lookups | source grant | `services/api/src/lookup/send.test.ts` | sends nothing for a person who may no longer read the source of what they approved |
 | outside-lookups | source grant | `services/api/src/lookup/send.test.ts` | prepares nothing and reads nothing under the role policy |
@@ -419,6 +427,7 @@ that skips itself as it runs is listed, and is found by the run.
 | outside-lookups | hidden types | `services/api/src/lookup/prepare.test.ts` | holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it |
 | outside-lookups | hidden types | `services/api/src/lookup/prepare.test.ts` | answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval |
 | outside-lookups | hidden types | `services/api/src/lookup/prepare.test.ts` | offers nothing of a hidden record the source answers in place of the one asked for |
+| outside-lookups | hidden types | `services/api/src/lookup/send.test.ts` | has lapsed under a rule that hides %s, with nothing read or sent |
 | outside-lookups | counts | `services/api/src/lookup/prepare.test.ts` | holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it |
 | outside-lookups | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | outside-lookups | masked values | `services/api/src/lookup/send.test.ts` | leaves the masked field out, whatever mask is asked, and sends only what was approved |
@@ -436,6 +445,7 @@ that skips itself as it runs is listed, and is found by the run.
 | exports | source grant | `services/api/src/exports/export-routes.test.ts` | answers %s, and sends no stored answer |
 | exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses a new export to a person with no grant on the source, with no row and no file |
 | exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses at the gate an export for a person it will not read for, whatever the check in front allows |
+| exports | source grant | `services/api/src/exports/export-download.test.ts` | answers NOT_FOUND to a replay once the source is no longer readable, and returns nothing stored |
 | exports | role | `services/api/src/exports/export-routes.test.ts` | refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route |
 | exports | role | `services/api/src/exports/table-export.test.ts` | cannot download a file made before the requester became a Viewer: the file is deleted and the export expires |
 | exports | role | `services/api/src/exports/table-export.test.ts` | is told neither the name nor the size of an export made before the requester became a Viewer |
@@ -443,6 +453,9 @@ that skips itself as it runs is listed, and is found by the run.
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | refuses a column of a property only a hidden type has as one no type has |
 | exports | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | is refused and deleted: the read asked for the download leaves that element out |
+| exports | hidden types | `services/api/src/identity/type-rules-running-work.test.ts` | gives neither the file nor the figure on any way back to them, under the rule recorded for the source |
+| exports | hidden types | `services/api/src/exports/idempotency.test.ts` | does not send a stored success that %s: CONFLICT, recorded, and no event of a delivery |
+| exports | hidden types | `services/api/src/exports/export-summary.test.ts` | refuses a token sealed before a rule hid a type |
 | exports | derived links | `services/api/src/exports/export-hidden-types.test.ts` | leave it out of a %s export of a view and keep the other |
 | exports | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into a %s export of a view |
 | exports | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
@@ -459,6 +472,7 @@ that skips itself as it runs is listed, and is found by the run.
 | exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
 | exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when what the source allows changed since the file was made |
 | exports | access changed since | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
+| exports | access changed since | `services/api/src/exports/export-summary.test.ts` | refuses a token sealed under the policy version of before a change |
 | evidence-packs | source grant | `ee/evidence/src/pack-routes.test.ts` | refuses the %s to a person who may not read the source any more, whatever version they are under |
 | evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | lists no pack of an own investigation whose source can no longer be read |
 | evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | answers the list of one investigation as an unknown one once its source can no longer be read, and lists it again after |
@@ -474,6 +488,8 @@ that skips itself as it runs is listed, and is found by the run.
 | evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers an evidence capture of a hidden type as one of a type the source never declared |
 | evidence-packs | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
 | evidence-packs | hidden types | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again |
+| evidence-packs | hidden types | `services/api/src/identity/type-rules-running-work.test.ts` | is refused at its next download by the process started with the rule, an evidence pack too |
+| evidence-packs | hidden types | `services/api/src/evidence/list-route.test.ts` | names the investigation of a pack by the plain title once a rule hides a type, and by the made one before |
 | evidence-packs | derived links | `services/api/src/exports/export-hidden-types.test.ts` | capture a derived link past the cap as anyone’s capture does, for a person something is hidden from |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence, whatever preview is kept |
@@ -535,6 +551,7 @@ that skips itself as it runs is listed, and is found by the run.
 | ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | does not reach the person from %s: not in the answer, an event or a row, and nothing runs |
 | ask | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept |
 | ask | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what Ask answers where it is hidden |
+| ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | refuses a continue token issued before a rule that hides %s, with nothing run and no model call |
 | ask | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | ask | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | ask | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
@@ -611,6 +628,11 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | holds, on a confirmation, %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person |
 | assistant-and-summary | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what the assistant answers, keeps and sends to its model where it is hidden |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-thread-check.test.ts` | is drawn when its elements read again, and not when one no longer does or is of a hidden type |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-thread-check.test.ts` | lists a chat by the plain title once a type is hidden from the person, and by the made one before |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/screening-route.test.ts` | is read again element by element, screened or not; what does not come back is left out and no figure is sent |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | refuses a choice offered before a rule that hides %s, with nothing read or asked of the model |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/confirmation.test.ts` | refuses to %s once a rule hides the intent of an earlier step, so its stored name reaches no read and no model call |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what a case summary reads, whatever preview is kept |
@@ -641,12 +663,18 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | access changed since | `services/api/src/investigations/stored-check.test.ts` | is CONFLICT where the decision changes to %s between its two decisions |
 | assistant-and-summary | access changed since | `ee/ask/src/assistant/follow-up.test.ts` | refuses a choice offered before a rule that hides %s, with nothing read or asked of the model |
 | assistant-and-summary | access changed since | `ee/ask/src/case-summary/export-render.test.ts` | answers the one refusal for a token of another person, another policy version, another investigation or no token at all |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/thread-route.test.ts` | draws a turn for %s, or says that access changed and sends none of it |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/follow-up.test.ts` | refuses a choice offered before %s as no longer valid and reads nothing |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | starts no run |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ai-notes-capability.test.ts` | refuses %s as not found, and writes nothing |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-reveal.test.ts` | is refused, with nothing saved, for a person whose grant on the source is gone |
+| agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/run-status.test.ts` | is the one NOT_FOUND with one denied event once the grant of the source is gone, the event writer failing: %s |
+| agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/agent-result-route.test.ts` | answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, the event writer failing: %s |
+| agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/checked-list-ended.test.ts` | answers the one not found for a removed shell, another person's run and a closed investigation, and reads no event for them |
+| agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/saved-list-audience.test.ts` | is NOT_FOUND with one denied event, told nothing of the list or of its saver |
 | agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer %s, and changes no run |
 | agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer the decision on a run that waits, which the owner can then make |
 | agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds |
@@ -660,6 +688,10 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/hidden-patterns.test.ts` | lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists |
 | agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/hidden-patterns.test.ts` | lists no pattern where the source's mapping changed since, though the pack lists the same IDs |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what an agent run answers where it is hidden |
+| agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/run-narrowed.test.ts` | is refused on every route where the run started with more in view |
+| agent-runs-lists-and-notes | hidden types | `services/api/src/profile/agent-hidden-types.test.ts` | answers the same whether the pack had that pattern or not, and lists of the saved checks what a run of theirs would |
+| agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/checked-list-ended.test.ts` | shows the fixed figures alone, with no read: %s |
+| agent-runs-lists-and-notes | hidden types | `services/api/src/profile/agent-hidden-types.test.ts` | gives no checked list of the run once a type its checks found is hidden, and on the saved one no work figure and no count over what may no longer be read |
 | agent-runs-lists-and-notes | derived links | `ee/ask/src/agent/plan.test.ts` | reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat |
 | agent-runs-lists-and-notes | derived links | `services/api/src/profile/ee-notes.test.ts` | leaves out a sentence that cites a derived link through the type |
 | agent-runs-lists-and-notes | counts | `services/api/src/profile/ee-notes.test.ts` | are rebuilt through the mounted route with their sentences and no coverage line |
@@ -697,11 +729,15 @@ that skips itself as it runs is listed, and is found by the run.
 | saved-work | source grant | `services/api/src/investigations/saved-work-grant.test.ts` | answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal |
 | saved-work | source grant | `services/api/src/investigations/investigation-list.test.ts` | leaves out the rows of a source the policy refuses, writes no audit event and reads no source |
 | saved-work | source grant | `services/api/src/investigations/owned-views.test.ts` | never lists another person’s views, or those of a source the caller may not read |
+| saved-work | source grant | `services/api/src/investigations/resume-and-read.test.ts` | answers it while the grant is held, and once it is removed answers as for an identifier that does not exist, with one denied event naming the source |
+| saved-work | source grant | `services/api/src/identity/grant-parity.integration.test.ts` | is left out of the list, cannot be read or exported, and reads nothing |
 | saved-work | role | `services/api/src/investigations/view-only-changes.test.ts` | is refused for a Viewer, changes nothing and records it |
 | saved-work | role | `services/api/src/investigations/view-only-changes.test.ts` | answers %s |
 | saved-work | hidden types | `services/api/src/investigations/hidden-types-reopen.test.ts` | holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out |
 | saved-work | hidden types | `services/api/src/investigations/hidden-types-reopen.test.ts` | holds nothing of it after a view is restored, saved or deleted, or the status changes |
 | saved-work | hidden types | `services/api/src/investigations/list-withheld.test.ts` | shows no generated title, starting entity or count of an %s investigation on that source, and all of the others |
+| saved-work | hidden types | `services/api/src/investigations/view-names-withheld.test.ts` | answers the made title as the plain one on every answer that carries a name, and keeps what a person wrote |
+| saved-work | hidden types | `services/api/src/investigations/list-cursor-version.test.ts` | ends the pages of %s once a rule hides something on a source |
 | saved-work | derived links | `services/api/src/investigations/hidden-types-reopen.test.ts` | leaves out a derived edge whose support the person no longer sees, and keeps its ends |
 | saved-work | counts | `services/api/src/investigations/counts-version.test.ts` | shows no count once %s |
 | saved-work | masked values | `services/api/src/investigations/title-source.test.ts` | is shown as the type’s name when it was recorded as %s |

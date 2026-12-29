@@ -3,6 +3,10 @@
     "answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them": [
       "the result route (failure cases first) > answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them"
     ],
+    "answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, the event writer failing: %s": [
+      "the result route (failure cases first) > answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, the event writer failing: false",
+      "the result route (failure cases first) > answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, the event writer failing: true"
+    ],
     "drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld": [
       "the result route (failure cases first) > drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld"
     ],
@@ -26,6 +30,15 @@
     ],
     "shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures": [
       "the list of a run read by a person from whom a type is hidden > shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures"
+    ]
+  },
+  "ee/ask/src/agent-run/checked-list-ended.test.ts": {
+    "answers the one not found for a removed shell, another person's run and a closed investigation, and reads no event for them": [
+      "the list of a run whose record was not kept comes from its audit events alone > answers the one not found for a removed shell, another person's run and a closed investigation, and reads no event for them"
+    ],
+    "shows the fixed figures alone, with no read: %s": [
+      "a list read from the audit events under other access or a hidden type > shows the fixed figures alone, with no read: a hidden type",
+      "a list read from the audit events under other access or a hidden type > shows the fixed figures alone, with no read: another access"
     ]
   },
   "ee/ask/src/agent-run/continuation-describe.test.ts": {
@@ -52,12 +65,23 @@
       "a saved checked list and a type hidden since > lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists"
     ]
   },
+  "ee/ask/src/agent-run/run-narrowed.test.ts": {
+    "is refused on every route where the run started with more in view": [
+      "a run read by a person who may no longer see [ 'Depot' ] [ 'SHIPS_TO' ] > is refused on every route where the run started with more in view",
+      "a run read by a person who may no longer see [ 'Vault' ] [] > is refused on every route where the run started with more in view",
+      "a run read by a person who may no longer see [] [ 'HOLDS' ] > is refused on every route where the run started with more in view"
+    ]
+  },
   "ee/ask/src/agent-run/run-status.test.ts": {
     "answers no figure for a person a type is hidden from, under the same version of the access": [
       "the status of a run when the access it was made under no longer holds > answers no figure for a person a type is hidden from, under the same version of the access"
     ],
     "answers no figure for a run made under another version of the access, one made with no sign-in among them": [
       "the status of a run when the access it was made under no longer holds > answers no figure for a run made under another version of the access, one made with no sign-in among them"
+    ],
+    "is the one NOT_FOUND with one denied event once the grant of the source is gone, the event writer failing: %s": [
+      "the status of a run when the access it was made under no longer holds > is the one NOT_FOUND with one denied event once the grant of the source is gone, the event writer failing: false",
+      "the status of a run when the access it was made under no longer holds > is the one NOT_FOUND with one denied event once the grant of the source is gone, the event writer failing: true"
     ],
     "withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches": [
       "the status of a run, for the person who started it and no other > withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches"
@@ -71,6 +95,9 @@
   "ee/ask/src/agent-run/saved-list-audience.test.ts": {
     "answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan": [
       "a saved list's figures, recomputed for each reader > answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan"
+    ],
+    "is NOT_FOUND with one denied event, told nothing of the list or of its saver": [
+      "another reader with no grant on the source > is NOT_FOUND with one denied event, told nothing of the list or of its saver"
     ],
     "recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored": [
       "a saved list's figures, recomputed for each reader > recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored"
@@ -147,6 +174,10 @@
       "a confirmation under other access than it was made under > refuses skip under another grant of sensitive values as no longer valid, with nothing read and the row left unused",
       "a confirmation under other access than it was made under > refuses skip under another masking by the policy as no longer valid, with nothing read and the row left unused",
       "a confirmation under other access than it was made under > refuses skip under another role as no longer valid, with nothing read and the row left unused"
+    ],
+    "refuses to %s once a rule hides the intent of an earlier step, so its stored name reaches no read and no model call": [
+      "a heavy step of the loop waits for the analyst > refuses to confirm once a rule hides the intent of an earlier step, so its stored name reaches no read and no model call",
+      "a heavy step of the loop waits for the analyst > refuses to skip once a rule hides the intent of an earlier step, so its stored name reaches no read and no model call"
     ]
   },
   "ee/ask/src/assistant/follow-up.test.ts": {
@@ -165,6 +196,13 @@
     ],
     "offers no choice that names a type hidden from the person": [
       "the values a clarification sends back with each choice > offers no choice that names a type hidden from the person"
+    ],
+    "refuses a choice offered before %s as no longer valid and reads nothing": [
+      "choosing a candidate > refuses a choice offered before a re-pointed source as no longer valid and reads nothing",
+      "choosing a candidate > refuses a choice offered before a removed source as no longer valid and reads nothing",
+      "choosing a candidate > refuses a choice offered before another grant of sensitive values as no longer valid and reads nothing",
+      "choosing a candidate > refuses a choice offered before another masking by the policy as no longer valid and reads nothing",
+      "choosing a candidate > refuses a choice offered before another role as no longer valid and reads nothing"
     ],
     "refuses a choice offered before a rule that hides %s, with nothing read or asked of the model": [
       "choosing a candidate > refuses a choice offered before a rule that hides a type it does not name, with nothing read or asked of the model",
@@ -244,6 +282,9 @@
       "a screening made under other access than the person has now > answers as an expired one, with no source read: the version of no sign-in",
       "a screening made under other access than the person has now > answers as an expired one, with no source read: values, where this read is masked"
     ],
+    "is read again element by element, screened or not; what does not come back is left out and no figure is sent": [
+      "a screening read by a person from whom a type is hidden > is read again element by element, screened or not; what does not come back is left out and no figure is sent"
+    ],
     "reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones": [
       "the route that reads a screening > reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones"
     ],
@@ -295,6 +336,18 @@
   "ee/ask/src/assistant/thread-route.test.ts": {
     "asks about the turns of the same access only, with every element each one holds": [
       "a stored answer that cannot be checked > asks about the turns of the same access only, with every element each one holds"
+    ],
+    "draws a turn for %s, or says that access changed and sends none of it": [
+      "the route that reads the thread of an investigation > draws a turn for a decision after a grant on another source, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for a decision that cannot be asked, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for a property newly marked since, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for a recorded version, with no sign-in, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for a turn of a person no sign-in resolved, once there is one, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for another decision on the source, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for no recorded version, under a sign-in, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for no recorded version, with no sign-in, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for the decision it was made under, or says that access changed and sends none of it",
+      "the route that reads the thread of an investigation > draws a turn for the same personal marks, or says that access changed and sends none of it"
     ]
   },
   "ee/ask/src/assistant/told.test.ts": {
@@ -405,6 +458,10 @@
     ],
     "passes the mask of the request to the run": [
       "a question of a template intent > passes the mask of the request to the run"
+    ],
+    "refuses a continue token issued before a rule that hides %s, with nothing run and no model call": [
+      "a person with a hidden type > refuses a continue token issued before a rule that hides a type it does not name, with nothing run and no model call",
+      "a person with a hidden type > refuses a continue token issued before a rule that hides a type the intent names, with nothing run and no model call"
     ],
     "refuses a source the person may not read before the classifier is asked": [
       "what comes before a question is classified > refuses a source the person may not read before the classifier is asked"
@@ -550,6 +607,9 @@
     ],
     "lists no pack of an own investigation whose source can no longer be read": [
       "the lists of evidence packs > lists no pack of an own investigation whose source can no longer be read"
+    ],
+    "names the investigation of a pack by the plain title once a rule hides a type, and by the made one before": [
+      "the lists of evidence packs > names the investigation of a pack by the plain title once a rule hides a type, and by the made one before"
     ]
   },
   "services/api/src/evidence/pack-read-route.test.ts": {
@@ -585,6 +645,9 @@
     ]
   },
   "services/api/src/exports/export-download.test.ts": {
+    "answers NOT_FOUND to a replay once the source is no longer readable, and returns nothing stored": [
+      "the same key > answers NOT_FOUND to a replay once the source is no longer readable, and returns nothing stored"
+    ],
     "refuses a Viewer a new export under the role policy, with no row and no file": [
       "GET /v1/exports/{id}/download > refuses a Viewer a new export under the role policy, with no row and no file"
     ],
@@ -661,6 +724,20 @@
     ],
     "refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route": [
       "a replay of an export after the person's access changed > refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route"
+    ]
+  },
+  "services/api/src/exports/export-summary.test.ts": {
+    "refuses a token sealed before a rule hid a type": [
+      "the summary in a CSV export, the absence everywhere else, the audit and the replay > refuses a token sealed before a rule hid a type"
+    ],
+    "refuses a token sealed under the policy version of before a change": [
+      "the summary in a CSV export, the absence everywhere else, the audit and the replay > refuses a token sealed under the policy version of before a change"
+    ]
+  },
+  "services/api/src/exports/idempotency.test.ts": {
+    "does not send a stored success that %s: CONFLICT, recorded, and no event of a delivery": [
+      "a repeated request of a person the source’s decision hides a type from > does not send a stored success that has no check of what it holds: CONFLICT, recorded, and no event of a delivery",
+      "a repeated request of a person the source’s decision hides a type from > does not send a stored success that holds something that cannot be shown: CONFLICT, recorded, and no event of a delivery"
     ]
   },
   "services/api/src/exports/table-export.test.ts": {
@@ -840,6 +917,9 @@
     "answers nothing from a row that holds %s": [
       "the entity read of a person a type is hidden from > answers nothing from a row that holds a hidden label",
       "the entity read of a person a type is hidden from > answers nothing from a row that holds a relationship of a hidden type"
+    ],
+    "asks the schema for the indexes of what the person may see, and apart from the listing of another restriction": [
+      "the entity read of a person a type is hidden from > asks the schema for the indexes of what the person may see, and apart from the listing of another restriction"
     ]
   },
   "services/api/src/gate/hostile-source.test.ts": {
@@ -904,6 +984,11 @@
     ],
     "is answered as a source the person may not read, and runs no statement, once the grant is removed": [
       "the cursor of an expansion under a role policy > is answered as a source the person may not read, and runs no statement, once the grant is removed"
+    ]
+  },
+  "services/api/src/gate/schema-read-reuse.test.ts": {
+    "does not reuse the schema read of another trace, another source, or the same trace and source under another policy version": [
+      "a trace reuses its schema read of a source > does not reuse the schema read of another trace, another source, or the same trace and source under another policy version"
     ]
   },
   "services/api/src/gate/search-exact.test.ts": {
@@ -1033,6 +1118,23 @@
     ],
     "refuses an entity of another source with SOURCE_MISMATCH before looking anything up": [
       "POST /v1/graph/coverage > refuses an entity of another source with SOURCE_MISMATCH before looking anything up"
+    ]
+  },
+  "services/api/src/graph/degree-cache.test.ts": {
+    "does not serve an answer stored for %s": [
+      "the degree preview cache > does not serve an answer stored for a source version that names a rule",
+      "the degree preview cache > does not serve an answer stored for another degree verdict",
+      "the degree preview cache > does not serve an answer stored for another entity type",
+      "the degree preview cache > does not serve an answer stored for another mapping",
+      "the degree preview cache > does not serve an answer stored for another mask setting",
+      "the degree preview cache > does not serve an answer stored for another node",
+      "the degree preview cache > does not serve an answer stored for another person",
+      "the degree preview cache > does not serve an answer stored for another role",
+      "the degree preview cache > does not serve an answer stored for another source",
+      "the degree preview cache > does not serve an answer stored for another source version"
+    ],
+    "does not serve an answer stored under one rule to a request under another, or under none": [
+      "the degree preview cache > does not serve an answer stored under one rule to a request under another, or under none"
     ]
   },
   "services/api/src/graph/degree-hidden-types.test.ts": {
@@ -1279,6 +1381,9 @@
       "a source with no grant > answers POST /v1/search/entities/more as a source that is not configured, and reads nothing",
       "a source with no grant > answers POST /v1/sources/:id/test as a source that is not configured, and reads nothing",
       "a source with no grant > answers POST /v1/templates/:id/run as a source that is not configured, and reads nothing"
+    ],
+    "is left out of the list, cannot be read or exported, and reads nothing": [
+      "a saved investigation of a source with no grant > is left out of the list, cannot be read or exported, and reads nothing"
     ]
   },
   "services/api/src/identity/me-capabilities.test.ts": {
@@ -1410,6 +1515,14 @@
       "the counts of a restricted person > leave the hidden relationships out of the degree preview of an entity"
     ]
   },
+  "services/api/src/identity/type-rules-running-work.test.ts": {
+    "gives neither the file nor the figure on any way back to them, under the rule recorded for the source": [
+      "a file holding a degree figure, made before a rule hid what the figure counts > gives neither the file nor the figure on any way back to them, under the rule recorded for the source"
+    ],
+    "is refused at its next download by the process started with the rule, an evidence pack too": [
+      "a file handed over before a rule was added > is refused at its next download by the process started with the rule, an evidence pack too"
+    ]
+  },
   "services/api/src/investigations/access-narrowed.test.ts": {
     "says so when %s, until the next accepted save, changed content or not": [
       "what a reopened view says of access that narrowed since it was saved, with hangar > says so when a type is restricted now, until the next accepted save, changed content or not",
@@ -1504,6 +1617,13 @@
       "a page of a list of the person's saved work and their access > ends the pages of views once a source was lost",
       "a page of a list of the person's saved work and their access > ends the pages of views once the role changed",
       "a page of a list of the person's saved work and their access > ends the pages of views once the sensitive-properties grant of one source changed"
+    ],
+    "ends the pages of %s once a rule hides something on a source": [
+      "a page of a list of the person's saved work and their access > ends the pages of deleted once a rule hides something on a source",
+      "a page of a list of the person's saved work and their access > ends the pages of investigations once a rule hides something on a source",
+      "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a rule hides something on a source",
+      "a page of a list of the person's saved work and their access > ends the pages of views once a rule hides something on a source",
+      "a page of a list of the person's saved work and their access > ends the pages of viewsOfOne once a rule hides something on a source"
     ]
   },
   "services/api/src/investigations/list-withheld.test.ts": {
@@ -1599,6 +1719,11 @@
       "the named views across the caller's investigations > never lists another person’s views, or those of a source the caller may not read"
     ]
   },
+  "services/api/src/investigations/resume-and-read.test.ts": {
+    "answers it while the grant is held, and once it is removed answers as for an identifier that does not exist, with one denied event naming the source": [
+      "GET /v1/investigations/{id} for a signed-in person and the grant on its source > answers it while the grant is held, and once it is removed answers as for an identifier that does not exist, with one denied event naming the source"
+    ]
+  },
   "services/api/src/investigations/saved-work-grant.test.ts": {
     "answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal": [
       "DELETE /v1/investigations/:id and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
@@ -1672,6 +1797,12 @@
       "a title that holds a value which is now personal data > is shown as the type’s name when it was recorded as undefined"
     ]
   },
+  "services/api/src/investigations/view-names-withheld.test.ts": {
+    "answers the made title as the plain one on every answer that carries a name, and keeps what a person wrote": [
+      "the names of saved views with a hidden start > answers the made title as the plain one on every answer that carries a name, and keeps what a person wrote",
+      "the names of saved views with a hidden type that is not the start > answers the made title as the plain one on every answer that carries a name, and keeps what a person wrote"
+    ]
+  },
   "services/api/src/investigations/view-only-changes.test.ts": {
     "answers %s": [
       "what a Viewer may still read > answers /v1/investigations",
@@ -1718,6 +1849,10 @@
     ]
   },
   "services/api/src/lookup/send.test.ts": {
+    "has lapsed under a rule that hides %s, with nothing read or sent": [
+      "an approval made before a rule that hides types was added > has lapsed under a rule that hides another type, with nothing read or sent",
+      "an approval made before a rule that hides types was added > has lapsed under a rule that hides the type of its subject, with nothing read or sent"
+    ],
     "is expired once the access changed, with nothing read or sent, and is used up": [
       "an approval made under other access, or for a source since changed > is expired once the access changed, with nothing read or sent, and is used up"
     ],
@@ -2050,6 +2185,9 @@
       "a Viewer saving a pattern > is refused for a preset run with a held start, with or without the grant, and nothing is written",
       "a Viewer saving a pattern > is refused for a preset run, with or without the grant, and nothing is written"
     ],
+    "is refused without the grant: the list, a fresh run and a next page read as not there, and a repeat of an earlier run releases nothing": [
+      "a Viewer running a pattern > is refused without the grant: the list, a fresh run and a next page read as not there, and a repeat of an earlier run releases nothing"
+    ],
     "refuses an Investigator without the grant as before, on their own pattern too": [
       "the creator rule where a person may save > refuses an Investigator without the grant as before, on their own pattern too"
     ],
@@ -2098,6 +2236,16 @@
   "services/api/src/profile/agent-cycles.test.ts": {
     "counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other": [
       "a run of the fixed plan over cycles of aggregate relationships, with no analysis role and no pack pattern (failure cases first) > counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other"
+    ]
+  },
+  "services/api/src/profile/agent-hidden-types.test.ts": {
+    "answers the same whether the pack had that pattern or not, and lists of the saved checks what a run of theirs would": [
+      "every route of a run on the banking-fraud pack, once what its second pattern reads is hidden > answers the same whether the pack had that pattern or not, and lists of the saved checks what a run of theirs would",
+      "every route of a run on the insurance-claims pack, once what its second pattern reads is hidden > answers the same whether the pack had that pattern or not, and lists of the saved checks what a run of theirs would"
+    ],
+    "gives no checked list of the run once a type its checks found is hidden, and on the saved one no work figure and no count over what may no longer be read": [
+      "an agent run for a person a type is hidden from, on the banking-fraud pack > gives no checked list of the run once a type its checks found is hidden, and on the saved one no work figure and no count over what may no longer be read",
+      "an agent run for a person a type is hidden from, on the insurance-claims pack > gives no checked list of the run once a type its checks found is hidden, and on the saved one no work figure and no count over what may no longer be read"
     ]
   },
   "services/api/src/profile/agent-start.test.ts": {
@@ -2318,6 +2466,12 @@
   "services/api/src/profile/ee-thread-check.test.ts": {
     "is CONFLICT where the access changes while the thread is checked": [
       "a stored answer of a person something is hidden from, through the real mount and gate > is CONFLICT where the access changes while the thread is checked"
+    ],
+    "is drawn when its elements read again, and not when one no longer does or is of a hidden type": [
+      "a stored answer of a person something is hidden from, through the real mount and gate > is drawn when its elements read again, and not when one no longer does or is of a hidden type"
+    ],
+    "lists a chat by the plain title once a type is hidden from the person, and by the made one before": [
+      "a stored answer of a person something is hidden from, through the real mount and gate > lists a chat by the plain title once a type is hidden from the person, and by the made one before"
     ]
   },
   "services/api/src/reference/lookup.test.ts": {

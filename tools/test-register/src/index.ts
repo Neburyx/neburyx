@@ -41,7 +41,7 @@ const OPENS_TESTS = /^\s*(it|test)(\.fails)?\.each\(/;
 export function declares(source: string, title: string): boolean {
   const lines = source.split('\n');
   return lines.some((line, at) => {
-    if (!line.includes(title)) return false;
+    if (!line.replaceAll("\\'", "'").includes(title)) return false;
     if (DECLARES_A_TEST.test(line)) return true;
     return CLOSES_A_TABLE.test(line) && OPENS_TESTS.test(lines.slice(0, at).findLast((earlier) => OPENS_A_TABLE.test(earlier)) ?? '');
   });

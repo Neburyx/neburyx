@@ -23,6 +23,23 @@ export function readRegister(): Register {
   return parseRegister(readFileSync(new URL('../README.md', import.meta.url), 'utf8'));
 }
 
+interface Kept {
+  readonly access: { readonly file: string; readonly title: string };
+  readonly restrictedTypes: { readonly file: string; readonly title: string };
+}
+
+/**
+ * The stored results no cell covers: each has a test of refusal once a person's access changed and one for a hidden type, and both are to be proved rows, the second under hidden types. So a kind
+ * of result kept anew fails here until this register names its tests.
+ */
+export function uncoveredResults(stores: Readonly<Record<string, Kept>>, register: Register): string[] {
+  const holds = (test: Kept['access'], concern?: string) => register.proved.some((row) => row.file === test.file && row.title === test.title && (concern === undefined || row.name.endsWith(` · ${concern}`)));
+  return Object.entries(stores).flatMap(([name, kept]) => [
+    ...(holds(kept.access) ? [] : [`${name}: no cell names "${kept.access.title}"`]),
+    ...(holds(kept.restrictedTypes, 'hidden types') ? [] : [`${name}: no hidden-types cell names "${kept.restrictedTypes.title}"`]),
+  ]);
+}
+
 /** What the register names, to be run or not. */
 const namedTests = (register: Register): readonly Named[] => [...register.proved, ...register.oncePerEpic];
 
