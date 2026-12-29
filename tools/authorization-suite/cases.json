@@ -1595,16 +1595,19 @@
   "services/api/src/investigations/list-cursor-version.test.ts": {
     "ends the pages of %s once %s": [
       "a page of a list of the person's saved work and their access > ends the pages of deleted once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of deleted once a rule hides something on a source",
       "a page of a list of the person's saved work and their access > ends the pages of deleted once a source was gained",
       "a page of a list of the person's saved work and their access > ends the pages of deleted once a source was lost",
       "a page of a list of the person's saved work and their access > ends the pages of deleted once the role changed",
       "a page of a list of the person's saved work and their access > ends the pages of deleted once the sensitive-properties grant of one source changed",
       "a page of a list of the person's saved work and their access > ends the pages of investigations once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of investigations once a rule hides something on a source",
       "a page of a list of the person's saved work and their access > ends the pages of investigations once a source was gained",
       "a page of a list of the person's saved work and their access > ends the pages of investigations once a source was lost",
       "a page of a list of the person's saved work and their access > ends the pages of investigations once the role changed",
       "a page of a list of the person's saved work and their access > ends the pages of investigations once the sensitive-properties grant of one source changed",
       "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a rule hides something on a source",
       "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a source was gained",
       "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a source was lost",
       "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once the role changed",
@@ -1613,10 +1616,12 @@
       "a page of a list of the person's saved work and their access > ends the pages of one investigation's views once the role changed",
       "a page of a list of the person's saved work and their access > ends the pages of one investigation's views once the sensitive-properties grant of one source changed",
       "a page of a list of the person's saved work and their access > ends the pages of views once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of views once a rule hides something on a source",
       "a page of a list of the person's saved work and their access > ends the pages of views once a source was gained",
       "a page of a list of the person's saved work and their access > ends the pages of views once a source was lost",
       "a page of a list of the person's saved work and their access > ends the pages of views once the role changed",
-      "a page of a list of the person's saved work and their access > ends the pages of views once the sensitive-properties grant of one source changed"
+      "a page of a list of the person's saved work and their access > ends the pages of views once the sensitive-properties grant of one source changed",
+      "a page of a list of the person's saved work and their access > ends the pages of viewsOfOne once a rule hides something on a source"
     ],
     "ends the pages of %s once a rule hides something on a source": [
       "a page of a list of the person's saved work and their access > ends the pages of deleted once a rule hides something on a source",
