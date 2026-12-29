@@ -198,7 +198,7 @@ describe('a turn that fails for the type rules after it changed what waits', () 
     const { r, first, pending } = await waiting({ step: sequence(byId('A-2'), byId('A-9'), byId('A-8'), DONE), run: twoHeavy });
     await expect(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, failingAtTheEnd()))).rejects.toMatchObject({ rulesFailure: 'unread' });
     expect(rowsOf(pending)).toEqual([[first.pendingId, 'waiting']]);
-    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'confirm', 'shown', 'restored']);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'confirm', 'restored']);
     expect(await decide(r, first, 'cancel')).toEqual({ status: 'cancelled' });
   });
 
@@ -213,7 +213,7 @@ describe('a turn that fails for the type rules after it changed what waits', () 
     const { r, first, pending } = await waiting({ step: sequence(byId('A-2'), byId('A-9'), byId('A-8'), DONE), run: twoHeavy });
     await expect(r.route.handler(r.request({ ...BODY, message: 'something else' }, failingAtTheEnd()))).rejects.toMatchObject({ rulesFailure: 'unread' });
     expect(rowsOf(pending)).toEqual([[first.pendingId, 'waiting']]);
-    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'replaced', 'shown', 'restored']);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'replaced', 'restored']);
   });
 });
 

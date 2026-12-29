@@ -114,9 +114,11 @@ describe('the checked list of a run and a type hidden since', () => {
     expect(told(hadNone)).toEqual(told(hadHidden));
   });
 
-  it('keeps the pattern step and what did not run where the reader\'s patterns are the run\'s', async () => {
+  it('keeps the pattern step where the reader\'s patterns are the run\'s, and places none of the calls that did not run', async () => {
     const status = await statusOfRun(partialByPatterns(), BOTH);
-    expect(status.steps.find((entry) => entry.key === 'run-patterns')?.notRun).toEqual([expect.objectContaining({ position: 1, reason: 'over-allowance' })]);
+    const patternStep = status.steps.find((entry) => entry.key === 'run-patterns');
+    expect(patternStep).toMatchObject({ state: 'partial' });
+    expect(patternStep).not.toHaveProperty('notRun');
     expect(status.partial).toBe(true);
   });
 });
