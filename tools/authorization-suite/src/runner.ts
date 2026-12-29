@@ -190,7 +190,8 @@ async function registered(cases: readonly Case[], options: Options): Promise<Reg
     const folder = mkdtempSync(join(tmpdir(), 'nbx-mutant-'));
     try {
       const list = join(folder, 'list.json');
-      const args = ['list', '--config', options.config ?? CONFIG, '--root', '.', ...filesOf(here), '--staticParse=false', `--json=${list}`];
+      // under CI Vitest refuses a file with `.only`; the listing collects it, so that a case it leaves out is named
+      const args = ['list', '--config', options.config ?? CONFIG, '--root', '.', ...filesOf(here), '--staticParse=false', '--allowOnly', `--json=${list}`];
       const ran = await start(join(repository, root, 'node_modules/.bin/vitest'), args, join(repository, root), environmentOf(repository), { ...options, timeoutMs: options.timeoutMs ?? LIST_LIMIT_MS });
       options.signal?.throwIfAborted();
       if (ran.failed || !existsSync(list)) unlisted.set(root, `${root}: its tests could not be listed\n${ran.output.slice(-2000)}`);
