@@ -106,7 +106,7 @@ describe('the maintenance tasks at start', () => {
 
   it('hands the runner the two purges, the removal of purged files, the export expiry and the audit partitions with their schedules when no task list is injected', async () => {
     const { seen, startJobRunner } = runnerSeen();
-    const run = io({ startJobRunner });
+    const run = io({ startJobRunner, portOverride: 0 });
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start(DATABASE_ENV, run.io);
     // a refusal to start is told on stderr alone, so it is compared first: a failure then says why
@@ -127,7 +127,7 @@ describe('the maintenance tasks at start', () => {
         return { close: () => new Promise<void>((resolve) => (release = resolve)) };
       },
     };
-    const run = io({ extensionLoader: loader, logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(line) }) });
+    const run = io({ extensionLoader: loader, portOverride: 0, logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(line) }) });
     const result = await start(DATABASE_ENV, run.io);
     if (!('app' in result)) throw new Error('the start was refused');
     let ended = false;
@@ -146,7 +146,7 @@ describe('the maintenance tasks at start', () => {
     const { seen, startJobRunner } = runnerSeen();
     const handed: unknown[] = [];
     const extension: ProfileExtension = { name: 'tasks', routeGroups: [], maintenanceTasks: (context) => (handed.push(Object.keys(context).sort()), [{ name: 'purge-expired-evidence-packs', schedule: '53 3 * * *', run: () => Promise.resolve() }]) };
-    const run = io({ startJobRunner, extensionLoader: { load: async () => extension } });
+    const run = io({ startJobRunner, portOverride: 0, extensionLoader: { load: async () => extension } });
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
     // a refusal to start is told on stderr alone, so it is compared first: a failure then says why
