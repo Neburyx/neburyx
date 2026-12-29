@@ -172,21 +172,23 @@ A build that already writes into the partitioned table through `audit_append` ru
 
 Version 0.2.2 and earlier cannot write events once the application role has lost its right to insert, and do not know the partitioned table. They also fail on a run of the AI extension that ended because the access check could not be made. The migration is forward-only, so going back to one of them is done with the script below, run with the migration role on the stopped API, before the previous image starts. It is the one exception to the rule that a migration is only added to ([migrations README](../services/api/migrations/README.md)).
 
-**Read this before you go back: an earlier release lets people see and do more.** Going back removes rules, not only features. Where people sign in (`auth.mode` is set), release 0.2.2 and every release before it do not enforce these:
+**Read this before you go back: an earlier release lets people see and do more.** Going back removes rules, not only features. Where people sign in (`auth.mode` is set), release 0.2.2 and the other 0.2 releases do not enforce these, and release 0.1 has no sign-in at all: whoever reaches it reads everything.
 
 - **Grants.** Every signed-in person with a role reads every source in the mapping file. [Grants](grants.md) are ignored, so a person you took a grant back from reads that source again.
 - **Hidden types.** `hidden_types` does not exist there: everyone who reads a source sees all of its types.
-- **Masking.** Properties marked `pii` are shown to signed-in people. They are masked only where a person turns masking on, and that holds for what the AI features send to the model provider too.
-- **Viewers.** A Viewer is refused only a table export, evidence packs, a case summary and the assistant's answers about what is on the screen. They can save investigations, views and patterns, export a view as a file, send an external lookup, ask the source questions with Ask and start an agent run.
-- **Saved work and files.** Investigations, saved views, notes, AI answers, checked lists, export files and evidence packs go to their owner whatever the owner may see now, including what was made while a grant they have since lost, or a type since hidden, still let them see it.
+- **Masking.** Properties marked `pii` are shown to signed-in people. They are masked only where a person turns masking on, and that holds for what the AI features send to the model provider and for what an [external lookup](external-lookup.md) sends to an outside destination.
+- **Viewers.** A Viewer is refused only a table export, evidence packs, a case summary and the assistant's answers about what is on the screen, and their message to the assistant has by then gone to the model provider. They can save, change and delete investigations and patterns, save views and export a view as a file, send an external lookup, ask the source questions with Ask and start an agent run.
+- **Saved work and files.** Investigations, saved views and notes go to their owner whatever the owner may see now, including what was saved while a grant they have since lost, or a type since hidden, still let them see it. So do the export files and evidence packs made while 0.2.2 or an earlier release ran. Those a signed-in person made under a later release are refused there, and trying to download such an export deletes its file.
+- **The audit trail.** While an earlier release runs, events are not sealed and none is removed when its retention ends.
 
-An earlier release also refuses to start on a mapping file that holds a key it does not know, `hidden_types` and `links` among them. Taking `hidden_types` out so that it starts shows those types to everyone who signs in, and without `links` a [deep link](signed-links.md) with no signature opens.
+An earlier release also refuses to start on a mapping file that holds a key it does not know, `hidden_types` and `links` among them. Taking `hidden_types` out so that it starts shows those types to everyone who signs in. Without `links`, a [deep link](signed-links.md) with no signature opens, and a signed link is refused there, so the links that your other systems make stop working.
 
-Do this before you start the earlier image:
+Do these first, before you run the script: `admin disable` of this release cannot write its audit event once the script has run.
 
-1. Keep out everyone who may not see all of every source in the mapping file, with every type and every `pii` value, and everyone whose saved work or files hold something they may no longer see. Stop them reaching the application at your proxy or network, or [disable their accounts](identity.md#disable-or-let-a-person-back-in). With single sign-on, a person who has never signed in has no account to disable yet: keep them out at the proxy or at the provider.
-2. Where `pii` values must not reach the model provider, switch the AI features off by taking the provider key out of `source.env`.
-3. Do not count on taking a source out of the mapping file: that stops new reads of it, but what people saved from it stays theirs to open.
+1. Download the exports you still need. An earlier release refuses them and deletes their files.
+2. Keep out everyone who may not see all of every source in the mapping file, with every type and every `pii` value, and everyone whose saved work or files hold something they may no longer see. Stop them reaching the application at your proxy or network, or [disable their accounts](identity.md#disable-or-let-a-person-back-in); `disable` also takes back an open invite. Some people cannot be disabled, so keep them out at the proxy or network: the last active Administrator, a [break-glass account](identity.md#break-glass-account), and with single sign-on a person who has never signed in, who has no account yet (the provider can keep that person out too).
+3. Where `pii` values must not reach the model provider or an outside destination, take the AI provider key out of `source.env` and leave `NEBURYX_LOOKUP_CONFIG` unset.
+4. Do not count on taking a source out of the mapping file: that stops new reads of it, but what people saved from it stays theirs to open. A download of an export of it is refused and deletes the file.
 
 A build made between 0.2.2 and this one has some of these rules and not others: check which before you go back to it.
 
@@ -304,6 +306,7 @@ Version 0.2.2 does not read all of what was written after it. Except for an expo
 - the stored text of an assistant answer that holds a sentence written by the server is not shown, while its turn stays in the thread;
 - an evidence pack that a signed-in person made is refused as made under other access, and the `verify-pack` command of that release does not accept it;
 - an export that a signed-in person made is refused at download as made under other access, and that release then deletes its file: download it before you go back;
+- the result of an agent run that a signed-in person made is refused, and its checked list shows only the figures that its plan fixed;
 - the checked list of a run that ended because the access check could not be made can fail to load, since its closing event keeps that cause. Audit events are never rewritten. Such a run whose final state was not yet stored stays running there, and its person cannot start another until its investigation is closed or this release runs again.
 
 It also knows no source grants: a person with a role reads every configured source there, whatever was granted in this release. Decide who may sign in before you go back.

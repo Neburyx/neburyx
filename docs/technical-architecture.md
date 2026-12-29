@@ -1186,7 +1186,7 @@ Masking replaces the value of a `pii` property with its class mask. It is on whe
 - what was made without the mask is not shown or used: an agent run with its result and checked list, a saved checked list, an evidence pack, an export file, an assistant turn and a case summary drafted without it;
 - `GET /v1/me` reports `maskedByPolicy: true` for each source, and the client holds its mask switch on.
 
-Masking hides values, not access: which sources a person reads is decided by their grants ([grants](grants.md)), and a role hides an entity type or relationship type only where a `hidden_types` rule of the mapping names it ([restricted types](#restricted-types)); no rule hides a single property that is not marked `pii`.
+Masking hides values, not access: which sources a person reads is decided by their grants ([grants](grants.md)), and which types a role sees by the `hidden_types` rules of the mapping ([restricted types](#restricted-types)).
 
 ### Marking critical fields
 
@@ -1584,7 +1584,7 @@ Three features call a language model: **Ask** (one question becomes one of the o
 
 Every source read these features make goes through the same gate as a manual read (resolve context, validate, authorize, execute, normalize, redact, audit) with the person's mask. The model never writes Cypher. What it is sent is listed below, per feature.
 
-A role hides an entity type or relationship type only where a `hidden_types` rule names it ([restricted types](#restricted-types)), and for a person the policy masks the case summary and the assistant send the model the masked values the gate returned ([masking](#masking)). Roles do decide who may use these features: every route of Ask, the case summary, the assistant and the agent needs the capability `ai`, which a Viewer does not have. Such a person is refused before the request is judged against its schema and before anything of the feature runs, whether or not the feature is on (`ACCESS_DENIED`, reason `role-not-allowed`), nothing is sent to the provider or read from the source, and the refusal is recorded (`ai.route_refused`, result `denied`). The web client draws the AI controls dimmed with the reason, and the Assistant's page says why.
+The `hidden_types` rules of the mapping decide which types a role sees ([restricted types](#restricted-types)), and for a person the policy masks the case summary and the assistant send the model the masked values the gate returned ([masking](#masking)). Roles do decide who may use these features: every route of Ask, the case summary, the assistant and the agent needs the capability `ai`, which a Viewer does not have. Such a person is refused before the request is judged against its schema and before anything of the feature runs, whether or not the feature is on (`ACCESS_DENIED`, reason `role-not-allowed`), nothing is sent to the provider or read from the source, and the refusal is recorded (`ai.route_refused`, result `denied`). The web client draws the AI controls dimmed with the reason, and the Assistant's page says why.
 
 ### Loading and switches
 
@@ -1963,7 +1963,7 @@ The three roles are `administrator`, `investigator` and `viewer` (`packages/cont
 **Which data a person can read** is decided by the policy seam, which the gate (`gate.ts`), the source access check and the exports call:
 
 - With no `auth.mode`, `communityPolicy` (`services/api/src/seams/community-seams.ts`) allows the one local person every configured source and masks nothing.
-- With one, the role policy (`ee/policy`) allows a source only with a grant for it ([grants](grants.md)) and masks the `pii` values of it for every role ([masking](#masking)). Roles limit no other data.
+- With one, the role policy (`ee/policy`) allows a source only with a grant for it ([grants](grants.md)) and masks the `pii` values of it for every role ([masking](#masking)). Roles limit no other data, apart from the types that the `hidden_types` rules of the mapping hide from a role ([restricted types](#restricted-types)).
 - `GET /v1/me` reports `viewSensitive: true` for every source; the value is written in `services/api/src/app.ts` and nothing reads it. `maskedByPolicy` is what says whether the person's values are masked.
 - For a signed-in person, each source of `GET /v1/me` and each answer the page keeps carry `allowanceTag` (what the source allows them; a grant on another source leaves it as it was), `sourceTag` (which source it is) and `reusable` (false where a type is hidden from them or no decision was made). Both texts are keyed hashes and hold no name, id or role. A source whose decision cannot be made is still listed for a person who holds a grant for it, with no text and nothing offered on it. A source whose recorded type rules are others than this process holds, or cannot be read, is listed on `GET /v1/me` with no `access`, `allowanceTag` or `sourceTag` and with `reusable: false`.
 - Grants are given by the host command: there is no admin console and no per-team grant.
@@ -2730,7 +2730,7 @@ A source read is refused, and its result not returned, when its audit event cann
 | A person with no role on a route that does not declare `withoutRole` | `403 ACCESS_DENIED` | same file; only `GET /v1/me` and `POST /v1/auth/logout` declare `withoutRole` |
 | A request refused by the origin, proof or transport checks | `403 ACCESS_DENIED` | `identity/request-checks.ts`; see "Request checks" |
 
-Each refusal queues an `access.denied` audit event. With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Where a mode is set, a person reads a source only with a grant for it ([docs/grants.md](grants.md)); roles do not limit what a source holds ([docs/identity.md](identity.md)). With single sign-on, a person with no mapped role has no role and reads nothing.
+Each refusal queues an `access.denied` audit event. With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Where a mode is set, a person reads a source only with a grant for it ([docs/grants.md](grants.md)); a role limits what a source holds only through the `hidden_types` rules of the mapping ([docs/identity.md](identity.md), [restricted types](#restricted-types)). With single sign-on, a person with no mapped role has no role and reads nothing.
 
 #### Permission declarations
 
