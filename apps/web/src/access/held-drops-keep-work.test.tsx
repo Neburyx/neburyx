@@ -30,7 +30,6 @@ import { TableCsvAnnouncer, TableCsvSection } from '../table/table-csv-section.j
 import { packNode, packOf, PACKS } from '../table/table-kit.js';
 import { me } from '../test-utils.js';
 import { typedNode } from '../workspace/filters-kit.js';
-import { CLEARED_LINE } from './copy.js';
 import { hold } from './gate.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 
@@ -143,6 +142,33 @@ describe('the person’s own work, when the export dialog drops a made pack', ()
   });
 });
 
+/** An open pack's detail that names one value it does not show, so that two readings can be told apart. */
+const summaryNaming = (item: EvidencePackListItem, value: string): EvidencePackSummary => ({
+  status: 'stored',
+  packId: item.packId,
+  investigationId: item.investigationId,
+  sourceId: item.sourceId,
+  createdAtUtc: item.createdAtUtc,
+  sizeBytes: item.sizeBytes,
+  sha256: 'c'.repeat(64),
+  detail: {
+    captured: { entities: 10, relationships: 13, aggregateRelationships: 0, evidenceRecords: 11, queries: { value: 4, quality: 'exact', scope: 'pack-queries' }, maskedFields: 0, viewImage: 'included' },
+    evidenceValuesNotShown: [value],
+    serverVersion: '5.26.0',
+    absent: [],
+  },
+  manifest: {
+    formatVersion: 1,
+    signingKeyId: 'f'.repeat(64),
+    capturedAtUtc: item.createdAtUtc,
+    captureWindow: { from: 'a', to: 'b' },
+    counts: { nodes: 10, edges: 13, evidenceRefs: 11 },
+    completeness: { partial: false, unavailableEvidenceRefs: [] },
+    policy: { redactionProfile: 'investigator' },
+    retention: { class: 'customer-default', legalHold: false },
+  },
+});
+
 const CREATED = { id: '11111111-1111-4111-8111-111111111111', status: 'ready', format: 'json', filename: 'view.json', sizeBytes: 2, createdAt: '2026-11-27T10:15:00.000Z', expiresAt: '2030-11-27T10:15:00.000Z' } as const;
 const FILE: DownloadedFile = { blob: new Blob(['{}']), filename: 'view.json' };
 
@@ -233,7 +259,8 @@ describe('the person’s own work, when a file, a lookup result or a list of pac
     const item: EvidencePackListItem = { packId: 'pack-1', investigationId, title: 'Case about a source value', ref: null, sourceId: 'demo', createdAtUtc: '2026-12-09T14:02:00.000Z', createdBy: 'Local user', sizeBytes: 1000, signature: 'signed' };
     let held = TAGS;
     const lists = vi.fn(async (): Promise<ApiResult<EvidencePackList>> => ({ ok: true, value: { items: [under(item, held)], nextCursor: null, count: { value: 1, quality: 'exact', scope: 'evidence-packs' } } }));
-    const summaries = vi.fn(async (): Promise<ApiResult<EvidencePackSummary>> => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }));
+    let value = 'read-first';
+    const summaries = vi.fn(async (): Promise<ApiResult<EvidencePackSummary>> => ({ ok: true, value: under(summaryNaming(item, value), held) }));
     const client: ApiClient = { ...pagedClient(rowsOf(1), viewsOf(1)).client, evidencePackStatus: async () => ({ ok: true, value: { available: true } }), listEvidencePacks: lists, evidencePackSummary: summaries };
     render(
       <ClientStateProvider state={state}>
@@ -247,14 +274,16 @@ describe('the person’s own work, when a file, a lookup result or a list of pac
       </ClientStateProvider>,
     );
     await userEvent.click(await screen.findByRole('button', { name: `Open the evidence pack of ${item.title}` }));
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    const read = { lists: lists.mock.calls.length, summaries: summaries.mock.calls.length };
+    expect(await within(screen.getByRole('dialog')).findByText(/read-first/)).toBeTruthy();
+    const listed = lists.mock.calls.length;
 
     held = tags;
+    value = 'read-again';
     await record.change(tags);
     await settle();
-    expect(lists.mock.calls.length).toBeGreaterThan(read.lists);
-    expect(summaries.mock.calls.length).toBeGreaterThan(read.summaries);
+    expect(screen.queryByText(/read-first/)).toBeNull();
+    expect(lists.mock.calls.length).toBeGreaterThan(listed);
+    expect(await screen.findByText(/read-again/)).toBeTruthy();
     expectUntouched();
   });
 });
