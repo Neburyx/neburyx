@@ -6,7 +6,7 @@ import { edgeRefSegmentOf, sourceLinkSegmentOf, type PolicyProvider } from '@neb
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import { declaredTypesIn, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { parseMapping } from '../mapping/load.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
@@ -16,7 +16,7 @@ import { askFolderOf, askReads, intentsOf, type AskIntents } from '../testing/as
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { removeDemoFolders } from '../testing/demo-packs.js';
 import { startFuzzRig, type FuzzRig } from '../testing/fuzz-rig.js';
-import { LOCAL_PRINCIPAL } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { removeLookupFolders } from '../testing/lookup.js';
 import { mappingGraph, type MappingGraph, unanswered, valueLinksOf } from '../testing/mapping-graph.js';
 import { pagedReads, pagedTypes, relatedReads } from '../testing/paged-reads.js';
@@ -134,12 +134,7 @@ function requestsOf(source: SourceModel, graph: MappingGraph, templates: readonl
   ];
 }
 
-const declaredBy =
-  (mapping: MappingModel): DeclaredTypesOf =>
-  (sourceId) => {
-    const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-    return { entityTypes: new Set(source?.entities.map((entity) => entity.type)), relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)) };
-  };
+const declaredBy = (mapping: MappingModel): DeclaredTypesOf => declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion);
 
 /** The policy of the roles, with the entity types that `hidden` gives when it is asked hidden from the person. */
 function hiding(hidden: () => readonly string[]): PolicyProvider {
