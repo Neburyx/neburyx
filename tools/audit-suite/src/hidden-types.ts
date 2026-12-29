@@ -9,7 +9,10 @@ const RULE = { entities: [UNREAD.type] };
 /** Declarations under which each person is someone something is hidden from. */
 export const WHERE_A_TYPE_IS_HIDDEN = { entities: [...DEFAULT_ENTITIES, UNREAD], hidden_types: { administrator: RULE, investigator: RULE, viewer: RULE } };
 
-const addedTo = (row: string): readonly string[] => (HIDDEN_ONLY[row] ?? []).map((event) => event.replace(/ durable$/u, ''));
+/** What that read by references writes of its own: each of these rows reads entities, and the first read a request makes of a source also writes the read of its indexes. */
+const OF_THAT_READ = ['entity.load', 'source.schema_indexes'];
+
+const addedTo = (row: string): readonly string[] => [...(HIDDEN_ONLY[row] ?? []).map((event) => event.replace(/ durable$/u, '')), ...OF_THAT_READ];
 
 /** The successful calls of the rows of a group that write more for a person something is hidden from, each expecting that too. */
 export function whereHidden(group: readonly string[], calls: Calls): Calls {

@@ -123,6 +123,7 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | A sealed window is checked against its events | `services/api/src/audit/verify-months.integration.test.ts` | is checked against its events, also when the partition was replaced by an empty one made for the month |
 | A sink that refuses a pattern event fails no change of the pattern | `tools/audit-suite/src/privileged-routes.integration.test.ts` | fails no save, share, change or delete of a saved pattern, and counts each event it loses |
 | The write probe of a source test is recorded | `tools/audit-suite/src/command-runs.integration.test.ts` | $row ($what) adds the rows expected and no other |
+| The trail of a person a type is hidden from is the same whether or not the source holds hidden records | `tools/audit-suite/src/hidden-trail.integration.test.ts` | is the same over a source that holds a hidden record as over one that does not |
 
 ## Pending
 
