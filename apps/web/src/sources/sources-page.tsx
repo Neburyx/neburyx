@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLocation } from 'react-router';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { FailureNotice, offersRetry } from '../failure-notice.js';
@@ -11,7 +12,9 @@ import { SourceList } from './source-list.js';
 
 function Body({ opening }: { readonly opening: string }) {
   const { sources, reloadSources } = useShellData();
-  const [selectedId, select] = useState<string | undefined>(undefined);
+  const requested: unknown = useLocation().state;
+  const initial = typeof requested === 'object' && requested !== null && 'sourceId' in requested && typeof requested.sourceId === 'string' ? requested.sourceId : undefined;
+  const [selectedId, select] = useState(initial);
   const answer = answeredData(sources);
   const failure = retainedFailure(sources);
 

@@ -376,6 +376,30 @@
   overflow-wrap: anywhere;
 }
 
+.auth-panel:has(.auth-state-actions a) {
+  width: calc(var(--auth-panel-width) + 2 * var(--space-24));
+  padding: var(--space-24);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.auth-state-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--button-height);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+}
+
+.auth-state-actions a:hover {
+  background: var(--color-accent-hover);
+}
+
 .auth-state-actions {
   display: flex;
   align-items: center;

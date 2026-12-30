@@ -11,7 +11,7 @@ import { createBannerController } from '../banner/banner-controller.js';
 import { answeredData, createShellData, ShellDataProvider } from '../shell/shell-data.js';
 import { appRoutes } from '../routes.js';
 import { createClientState } from '../state/client-state.js';
-import { me, renderApp } from '../test-utils.js';
+import { me, renderApp, source } from '../test-utils.js';
 import { keepReturn, keptReturn, markSessionEnded, ownPath, sessionEndedMark, takeReturn } from './return-address.js';
 import { SignInGate } from './sign-in-gate.js';
 import { SignInPage } from './sign-in-page.js';
@@ -97,6 +97,47 @@ describe('a person with a role and no source', () => {
     expect(await screen.findByText('Example Bank (synthetic)')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sign out' }));
     expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  const administrator = none({ principal: { ...providerPerson.principal, role: 'administrator' } });
+
+  it.each(['sso', 'user_based'] as const)('opens only Overview from the card by keyboard in %s mode', async (identityMode) => {
+    const user = userEvent.setup();
+    const { router } = renderApp('/', with_(none({ identityMode, principal: administrator.principal })));
+    await title();
+    expect(screen.getByText('You can open the admin console without a source grant.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open Overview' }));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sign out' }));
+    await user.tab({ shift: true });
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/admin');
+    expect(screen.getByText('No sources granted')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /View source/ })).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Investigations' }));
+    expect(await title()).toBeTruthy();
+  });
+
+  it('shows an Administrator no old source on a direct visit without a grant', async () => {
+    renderApp('/admin', with_(administrator, { getSources: async () => ({ ok: true, value: { items: [source('removed')], nextCursor: null } }) }));
+    expect(await screen.findByText('No sources granted')).toBeTruthy();
+    expect(screen.queryByText(/removed/)).toBeNull();
+    expect(screen.getByText('No source granted')).toBeTruthy();
+  });
+
+  it.each(['/admin/other', '/sources', '/investigations'])('keeps an Administrator without grants out of %s', async (address) => {
+    renderApp(address, with_(administrator));
+    await title();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Overview' })).toBeNull();
+  });
+
+  it('keeps Overview out of reach without a grant for a signed-in Investigator', async () => {
+    renderApp('/admin', with_(none()));
+    await title();
+    expect(screen.queryByRole('link', { name: 'Open Overview' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Overview' })).toBeNull();
   });
 
   it('sees the same where people have a password of their own', async () => {

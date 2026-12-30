@@ -185,6 +185,18 @@ nav a[aria-current='page'] .icon {
   background: var(--color-accent);
 }
 
+.administration-label {
+  padding: 0 var(--space-12) var(--space-2);
+  margin-bottom: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
+}
+
+.icon-overview {
+  --icon: url('../assets/lucide/layout-grid.svg');
+}
+
 .icon-home {
   --icon: url('../assets/house.svg');
 }

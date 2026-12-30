@@ -5,7 +5,8 @@ import { BrandMark } from './brand-mark.js';
 import { IdentityBlock } from './identity-block.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector, type ReadableStore } from '../state/store.js';
-import { ASSISTANT_PATH, NAVIGATION } from './navigation.js';
+import { ADMIN_PATH, ASSISTANT_PATH, NAVIGATION, SOURCES_PATH, type NavigationItem } from './navigation.js';
+import { useAdministrationWhenProvided } from './shell-data.js';
 import { SourceLine } from './source-line.js';
 
 const NO_INVESTIGATION: ReadableStore<null> = { getState: () => null, subscribe: () => () => undefined };
@@ -17,9 +18,36 @@ function useAssistantTarget(): string {
   return held === null ? ASSISTANT_PATH : `${ASSISTANT_PATH}/${encodeURIComponent(held)}`;
 }
 
+function Links({ items, section, assistantTarget }: { readonly items: readonly NavigationItem[]; readonly section?: string | undefined; readonly assistantTarget: string }) {
+  return (
+    <ul>
+      {items.map((item) => (
+        <li key={item.to}>
+          {item.to === section ? (
+            <Link to={item.to} aria-current="location">
+              <span className={`icon ${item.icon}`} aria-hidden="true" />
+              {item.label}
+            </Link>
+          ) : (
+            <NavLink to={item.to === ASSISTANT_PATH ? assistantTarget : item.to} end={item.end}>
+              <span className={`icon ${item.icon}`} aria-hidden="true" />
+              {item.label}
+            </NavLink>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const WORK = NAVIGATION.filter((item) => item.to !== SOURCES_PATH);
+const ADMINISTRATION: readonly NavigationItem[] = [{ to: ADMIN_PATH, label: 'Overview', icon: 'icon-overview', end: true }, ...NAVIGATION.filter((item) => item.to === SOURCES_PATH)];
+
 /** `section` names the entry a page belongs to when its own address does not say so. */
 export function Sidebar({ section }: { readonly section?: string | undefined }) {
   const assistantTarget = useAssistantTarget();
+  const administrator = useAdministrationWhenProvided();
+  const onOverview = useMatch(ADMIN_PATH) !== null;
   const onStartPage = useMatch({ path: '/', end: true }) !== null;
   return (
     <aside className="sidebar">
@@ -29,28 +57,18 @@ export function Sidebar({ section }: { readonly section?: string | undefined }) 
           Neburyx
         </p>
         <nav aria-label="Main">
-          <ul>
-            {NAVIGATION.map((item) => (
-              <li key={item.to}>
-                {item.to === section ? (
-                  <Link to={item.to} aria-current="location">
-                    <span className={`icon ${item.icon}`} aria-hidden="true" />
-                    {item.label}
-                  </Link>
-                ) : (
-                  <NavLink to={item.to === ASSISTANT_PATH ? assistantTarget : item.to} end={item.end}>
-                    <span className={`icon ${item.icon}`} aria-hidden="true" />
-                    {item.label}
-                  </NavLink>
-                )}
-              </li>
-            ))}
-          </ul>
+          <Links items={administrator ? WORK : NAVIGATION} section={section} assistantTarget={assistantTarget} />
         </nav>
+        {administrator ? (
+          <nav aria-label="Administration">
+            <p className="administration-label">Administration</p>
+            <Links items={ADMINISTRATION} section={section} assistantTarget={assistantTarget} />
+          </nav>
+        ) : null}
       </div>
       <div className="sidebar-bottom">
         {onStartPage ? <HelpMenu items={HELP_ITEMS} /> : null}
-        <SourceLine />
+        <SourceLine overview={onOverview} />
         <IdentityBlock />
       </div>
     </aside>

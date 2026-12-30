@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { buildTwoSteps, openPatternList, patternBuilder, patternsPanel, previewTwoSteps, setNumber } from './pattern-editor.ts';
+import { signedInForOverview } from './console-overview.ts';
 import { modifier } from './workspace.ts';
 
 export interface ProductPage {
@@ -262,6 +263,17 @@ export const REACH: Readonly<Record<string, (page: Page) => Promise<void>>> = {
     await abort(page, isProfile);
     await searchFor(page, 'AC-1');
     await expect(page.getByRole('button', { name: 'Try again' }).first()).toBeVisible();
+  },
+  'Admin Overview with a retry': async (page) => {
+    await signedInForOverview(page.context());
+    await abort(page, isSources);
+    await page.goto('/admin');
+    await expect(page.getByRole('region', { name: 'Sources' }).getByRole('button')).toBeVisible();
+  },
+  'Administrator with no source grant': async (page) => {
+    await signedInForOverview(page.context(), 'administrator', false);
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Open Overview' })).toBeVisible();
   },
   'Sources with a source open': async (page) => {
     await page.goto('/sources');

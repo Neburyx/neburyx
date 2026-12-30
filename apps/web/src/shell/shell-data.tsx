@@ -6,7 +6,7 @@ import { boundedRead } from '../api/read-wait.js';
 import { createRequestStore } from '../api/request-store.js';
 import type { RequestState } from '../api/use-request.js';
 import { createStore, useStoreSelector, type ReadableStore } from '../state/store.js';
-import { isViewOnly } from './person.js';
+import { isViewOnly, signedInPerson } from './person.js';
 import { useOversightShown } from '../workspace/oversight-lock.js';
 
 export interface ShellData {
@@ -50,7 +50,12 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
   const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe: me.reload });
   const store = createStore(combine());
   let unidentified = false;
+  let owner: string | undefined;
   me.subscribe(() => {
+    const id = answeredData(me.getState())?.principal.id;
+    // SessionWatch leaves the page on a change of person. An earlier answer, even one still on its way, cannot be shown in the meantime.
+    if (id !== undefined && owner !== undefined && id !== owner) sources.reset();
+    owner ??= id;
     store.setState(combine());
     if (retainedFailure(me.getState()) !== undefined) unidentified = true;
     else if (unidentified && answeredData(me.getState()) !== undefined) {
@@ -69,7 +74,15 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
     });
   });
   aiStatus.subscribe(() => store.setState(combine()));
-  sources.subscribe(() => store.setState(combine()));
+  sources.subscribe(() => {
+    const answer = sources.getState();
+    // A retry normally keeps the last list. After a refusal it must start without one.
+    if (answer.phase === 'ready' && (answer.failure?.code === 'ACCESS_DENIED' || answer.failure?.code === 'UNAUTHENTICATED')) {
+      sources.setState({ phase: 'failed', failure: answer.failure });
+      return;
+    }
+    store.setState(combine());
+  });
   return { ...store, start };
 }
 
@@ -103,6 +116,20 @@ export function usePrincipalIdWhenProvided(): string | undefined {
 export function usePeopleSignInWhenProvided(): boolean {
   const store = useContext(ShellDataContext);
   return useStoreSelector<ShellData | undefined, boolean>(store ?? NO_ONE, (data) => data !== undefined && peopleSignIn(answeredData(data.me)?.identityMode));
+}
+
+export function overviewSources({ me, sources }: ShellData): SourcesResponse['items'] | undefined {
+  if (me.phase !== 'ready' || me.failure !== undefined) return undefined;
+  const granted = new Set(me.data.sources.map((entry) => entry.sourceId));
+  return answeredData(sources)?.items.filter((item) => granted.has(item.id));
+}
+
+export function useAdministrationWhenProvided(): boolean {
+  const store = useContext(ShellDataContext);
+  return useStoreSelector<ShellData | undefined, boolean>(store ?? NO_ONE, (data) => {
+    const me = data?.me;
+    return me?.phase === 'ready' && me.failure === undefined && signedInPerson(me.data)?.role === 'administrator';
+  });
 }
 
 /** Whether the person can save nothing and export nothing, so the controls that would are locked; nothing is locked on a page without shell data. */

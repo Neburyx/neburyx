@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import type { MeResponse } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
@@ -6,6 +7,7 @@ import { leavePage } from '../session/leave-page.js';
 import { sessionChannel } from '../session/session-channel.js';
 import { isEmergencyAccount, signInPathOf } from '../session/sign-in-path.js';
 import { signOutHere } from '../session/sign-out.js';
+import { ADMIN_PATH } from '../shell/navigation.js';
 import { ROLE_NAMES } from '../shell/person.js';
 import { useClientState } from '../state/context.js';
 import { AuthFailure, AuthPage } from './auth-page.js';
@@ -14,6 +16,7 @@ import { SignInState } from './state-card.js';
 
 interface DeniedProps {
   readonly copy: typeof NO_ROLE_COPY | typeof NO_SOURCE_COPY;
+  readonly administrator?: boolean;
   readonly personId: string;
   /** Who is signed in, one line each. */
   readonly lines: readonly string[];
@@ -23,15 +26,15 @@ interface DeniedProps {
   readonly signInPath?: string;
 }
 
-/** A person who has signed in and may not use anything here: they can see who they are and sign out. */
-function DeniedPage({ copy, personId, lines, atProvider, signInPath }: DeniedProps) {
+function DeniedPage({ copy, personId, lines, atProvider, signInPath, administrator = false }: DeniedProps) {
   const client = useApiClient();
   const state = useClientState();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => button.current?.focus(), []);
+  const overview = useRef<HTMLAnchorElement>(null);
+  useEffect(() => (overview.current ?? button.current)?.focus(), []);
 
   const signOut = async (): Promise<void> => {
     if (sending.current) return;
@@ -48,7 +51,7 @@ function DeniedPage({ copy, personId, lines, atProvider, signInPath }: DeniedPro
 
   return (
     <AuthPage organization={undefined}>
-      <SignInState icon="shield-off" chip={copy.chip} title={copy.title} text={copy.text}>
+      <SignInState icon="shield-off" chip={copy.chip} title={copy.title} text={administrator ? 'You can open the admin console without a source grant.' : copy.text}>
         <p className="auth-person">
           {lines.map((line) => (
             <span key={line}>{line}</span>
@@ -56,6 +59,19 @@ function DeniedPage({ copy, personId, lines, atProvider, signInPath }: DeniedPro
         </p>
         <AuthFailure text={failed ? copy.signOutFailed : undefined} />
         <p className="auth-state-actions">
+          {administrator ? (
+            <Link
+              ref={overview}
+              to={ADMIN_PATH}
+              aria-disabled={busy || undefined}
+              tabIndex={busy ? -1 : undefined}
+              onClick={(event) => {
+                if (busy) event.preventDefault();
+              }}
+            >
+              Open Overview
+            </Link>
+          ) : null}
           <button ref={button} type="button" className="secondary" aria-busy={busy} onClick={() => void signOut()}>
             {copy.signOut}
           </button>
@@ -73,8 +89,8 @@ export function NoRolePage({ person, organization }: { readonly person: MeRespon
 }
 
 /** A person with a role and no grant on any source. */
-export function NoSourcePage({ me, organization }: { readonly me: MeResponse; readonly organization: string | undefined }) {
+export function NoSourcePage({ me, organization, administrator }: { readonly me: MeResponse; readonly organization: string | undefined; readonly administrator: boolean }) {
   const { principal } = me;
   const name = principal.role === null ? principal.displayName : `${principal.displayName} · ${ROLE_NAMES[principal.role]}`;
-  return <DeniedPage copy={NO_SOURCE_COPY} personId={principal.id} lines={linesOf(name, organization)} atProvider={me.identityMode === 'sso' && !isEmergencyAccount(me)} signInPath={signInPathOf(me)} />;
+  return <DeniedPage administrator={administrator} copy={NO_SOURCE_COPY} personId={principal.id} lines={linesOf(name, organization)} atProvider={me.identityMode === 'sso' && !isEmergencyAccount(me)} signInPath={signInPathOf(me)} />;
 }

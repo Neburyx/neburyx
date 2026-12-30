@@ -2,6 +2,7 @@ export const EXPLORE_PATH = '/explore';
 /** Where another person's investigation is opened read-only, apart from the address of one's own. */
 export const OVERSIGHT_PATH = `${EXPLORE_PATH}/oversight`;
 export const oversightPathOf = (investigationId: string): string => `${OVERSIGHT_PATH}/${investigationId}`;
+export const ADMIN_PATH = '/admin';
 export const SOURCES_PATH = '/sources';
 export const INVESTIGATIONS_PATH = '/investigations';
 export const PATTERNS_PATH = '/patterns';

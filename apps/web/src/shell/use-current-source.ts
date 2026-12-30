@@ -1,7 +1,7 @@
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { currentSource, showsSyntheticBadge, sourceNameOf, type CurrentSource } from './current-source.js';
-import { answeredData, useShellData } from './shell-data.js';
+import { answeredData, overviewSources, useShellData } from './shell-data.js';
 
 export interface CurrentSourceView {
   /** Undefined until the sources have been read once. */
@@ -9,12 +9,13 @@ export interface CurrentSourceView {
   readonly showsSyntheticBadge: boolean;
 }
 
-export function useCurrentSource(): CurrentSourceView {
-  const answer = answeredData(useShellData().sources);
+export function useCurrentSource(overview = false): CurrentSourceView {
+  const data = useShellData();
+  const items = overview ? overviewSources(data) : answeredData(data.sources)?.items;
   const boundId = useStoreSelector(useClientState().investigation, (state) => state.sourceId);
-  if (answer === undefined) return { current: undefined, showsSyntheticBadge: false };
-  const current = currentSource(answer.items, boundId);
-  return { current, showsSyntheticBadge: showsSyntheticBadge(current, answer.items) };
+  if (items === undefined) return { current: undefined, showsSyntheticBadge: false };
+  const current = currentSource(items, overview ? null : boundId);
+  return { current, showsSyntheticBadge: showsSyntheticBadge(current, items) };
 }
 
 export function useSourceName(sourceId: string): string {

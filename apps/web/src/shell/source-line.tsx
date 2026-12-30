@@ -8,13 +8,14 @@ import { useCurrentSource } from './use-current-source.js';
 
 const UNAVAILABLE = 'Unavailable · ';
 
-export function SourceLine() {
+export function SourceLine({ overview = false }: { readonly overview?: boolean }) {
   const { me, sources, reloadSources } = useShellData();
-  const { current } = useCurrentSource();
+  const { current } = useCurrentSource(overview);
   const failure = retainedFailure(sources);
   const person = answeredData(me);
   // the sources read earlier can still name one whose grant has since been removed
   const notGranted = person !== undefined && peopleSignIn(person.identityMode) && person.sources.length === 0;
+  if (overview && !notGranted && current === undefined && failure !== undefined) return null;
 
   return (
     <section aria-label="Source">
@@ -28,7 +29,7 @@ export function SourceLine() {
       ) : (
         <SourceStatusText current={current} reason={false} />
       )}
-      {failure === undefined ? null : <FailureBox failure={failure} {...(failure.code === 'NETWORK_UNAVAILABLE' ? { prefix: UNAVAILABLE } : {})} retry={{ name: RETRY_NAMES.sources, run: reloadSources }} />}
+      {overview || failure === undefined ? null : <FailureBox failure={failure} {...(failure.code === 'NETWORK_UNAVAILABLE' ? { prefix: UNAVAILABLE } : {})} retry={{ name: RETRY_NAMES.sources, run: reloadSources }} />}
     </section>
   );
 }

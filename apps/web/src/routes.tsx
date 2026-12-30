@@ -6,7 +6,8 @@ import type { ApiClient } from './api/client.js';
 import { ProfileProvider } from './canvas/profile-context.js';
 import { createProfileStore } from './canvas/profile-store.js';
 import { PageHeading } from './shell/page-heading.js';
-import { ASSISTANT_PATH, EXPLORE_PATH, OVERSIGHT_PATH } from './shell/navigation.js';
+import { ADMIN_PATH, ASSISTANT_PATH, EXPLORE_PATH, OVERSIGHT_PATH } from './shell/navigation.js';
+import { Overview } from './admin/overview.js';
 import { NotFound } from './shell/not-found.js';
 import { OversightInvestigation } from './investigations/oversight-investigation.js';
 import { PageShell } from './shell/page-shell.js';
@@ -210,6 +211,7 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
             { path: 'search', element: <SearchPage client={client} /> },
             { path: 'patterns', element: <LibraryPage /> },
             { path: 'sources', element: <SourcesPage /> },
+            { path: ADMIN_PATH, element: <Overview /> },
             ...developmentRoutes(client),
             { path: '*', element: <NotFound /> },
           ],
