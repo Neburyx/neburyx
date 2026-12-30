@@ -68,7 +68,10 @@ import { asksForJsonOnly, REFUSAL_PAGE_CSP, refusalPage } from './source-links/r
 import { createSourceLinkService } from './source-links/source-link-service.js';
 import { createSearchService } from './search/search-service.js';
 import { createInvestigationService } from './investigations/investigation-service.js';
-import { createOversightList } from './investigations/oversight-list.js';
+import { adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
+import { adminRow } from './registry/admin-projection.js';
+import { adminPage } from './registry/admin-page.js';
+import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
 import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
 import { SOURCE_READ_AUDIT_ACTION, createElementsReader, createInvestigationCheck, createInvestigationIdentity, createSourceElementsReader } from './graph/elements-reader.js';
@@ -415,7 +418,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true) reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -461,6 +464,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     }
   };
   const fallbackKeyMaterial = randomBytes(32);
+  const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
   const signApproval = createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial));
   const openHeldApproval = (token: string) => {
     const opened = openApproval(signApproval, token, Date.now());
@@ -698,11 +702,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
   }
 
-  app.get('/v1/sources', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
-    if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
+  const sourcePage = async (request: FastifyRequest, admin?: { readonly cursor?: string | undefined }) => {
     const principal = principalOf(request);
     const { views, unserved } = await listableViews((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf);
-    const rows = await options.store.listSources([...views.keys(), ...unserved]);
+    const ids = [...views.keys(), ...unserved];
+    const page = admin === undefined ? { ids, nextCursor: null } : adminPage(principal, ids, listCursors, admin.cursor);
+    const rows = await options.store.listSources(page.ids);
     const listed = new Set(rows.map((row) => row.id));
     const checked = mapping.sources.filter((source) => listed.has(source.id) && views.has(source.id)).map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
     const unreadable = (sourceId: string): void => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read');
@@ -711,10 +716,38 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const narrowed = checked.filter((source) => views.get(source.id)?.restriction !== undefined);
     const reached = narrowed.length === 0 ? [] : await options.store.latestQualifyingChecks(narrowed, new Date(0).toISOString(), unreadable);
     // the figures of a stored check were read, and audited, when the check ran; the list says whether handing them out again needs an event of its own
-    if (latest.length > 0 && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'sources.stored-check') === 'delivery-event') {
+    if ((admin === undefined ? latest.length > 0 : rows.length > 0) && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, admin === undefined ? 'sources.stored-check' : 'admin-sources.stored-check') === 'delivery-event') {
       await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
     }
-    return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(reached.map((check) => [check.sourceId, check.report])), { sourceIds: unserved, reason: principal.role === 'administrator' ? RULES_DIFFER_REASON : FAILURE_SENTENCES.unreachable }), nextCursor: null });
+    const items = summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(reached.map((check) => [check.sourceId, check.report])), { sourceIds: unserved, reason: principal.role === 'administrator' ? RULES_DIFFER_REASON : FAILURE_SENTENCES.unreachable });
+    return { items, nextCursor: page.nextCursor };
+  };
+
+  app.get('/v1/sources', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
+    return sourcesResponseSchema.parse(await sourcePage(request));
+  });
+
+  app.get('/v1/admin/sources', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const principal = principalOf(request);
+    const seams = options.seams ?? communitySeams();
+    const action = 'access.denied';
+    // The local workspace principal has the Administrator role too, but it has no signed-in person.
+    if (identity === undefined || identityModeOf(mapping) === 'none' || principal.grantsVersion === undefined) {
+      await seams.audit.record({ actorId: principal.id, actorRole: principal.role, action, result: 'denied', traceId: request.id }).catch(() => undefined);
+      throw new AppError('ACCESS_DENIED');
+    }
+    await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
+    const query = adminSourcesQuerySchema.safeParse(request.query);
+    if (!query.success) throw new AppError('INVALID_REQUEST');
+    const { items, nextCursor } = await sourcePage(request, query.data);
+    const served = items.filter((item) => item.mappingSummary !== null).map((item) => item.id);
+    const counts = served.length === 0 ? undefined : await options.identity?.sourceAccessTotals?.(served).catch(() => {
+      options.logger.warn({ event: 'admin.access_totals_unavailable', traceId: request.id }, 'source access totals are unavailable');
+      return undefined;
+    });
+    const page = items.map((item) => adminRow(item, mapping.sources.find(({ id }) => id === item.id), counts?.get(item.id)));
+    return adminSourcesResponseSchema.parse({ items: page, nextCursor });
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();
@@ -1138,7 +1171,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     askRunners.current = (context) => createAskRunnerFactory({ templateRuns, entities, degrees, expansions, derivedNeighbors, edges, searching, paths, savedRuns, patternRuns, fileQueries, mapping, access, views: access })(context);
 
     const storedReferences = createStoredReferences(mapping, referenceKeys);
-    const listCursors = options.cursors ?? createCursorCodec({ key: fallbackKeyMaterial, clock: Date.now });
     const visible = createVisibleItems({ access, readRefs });
     const basis = createDraftBasis(referenceKeys.draftBasis);
     const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, visible, basis, audit: privilegedAuditOf(options.seams ?? communitySeams()) });

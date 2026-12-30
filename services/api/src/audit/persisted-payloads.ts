@@ -6,7 +6,7 @@
 export type PersistedPayloadDisposition = 'exempt' | 'delivery-event';
 
 export interface PersistedPayload {
-  readonly id: 'sources.stored-check' | 'investigations.snapshot' | 'investigations.list' | 'investigations.restore' | 'exports.metadata';
+  readonly id: 'admin-sources.stored-check' | 'sources.stored-check' | 'investigations.snapshot' | 'investigations.list' | 'investigations.restore' | 'exports.metadata';
   readonly route: string;
   /** What of the source the answer holds, as a person would name it. */
   readonly fields: readonly string[];
@@ -16,6 +16,7 @@ export interface PersistedPayload {
 }
 
 export const PERSISTED_PAYLOADS: readonly PersistedPayload[] = [
+  { id: 'admin-sources.stored-check', route: 'GET /v1/admin/sources', fields: ['check state', 'privilege verdict'], disposition: 'delivery-event', reason: 'the Administrator sees saved source health and privilege facts in the console' },
   { id: 'sources.stored-check', route: 'GET /v1/sources', fields: ['server version', 'privilege verdict', 'degree warnings'], disposition: 'exempt', reason: 'the figures were read, and recorded, when the check ran' },
   { id: 'investigations.snapshot', route: 'GET /v1/investigations/{id}', fields: ['references of the stored elements', 'counts of the entities and relationships loaded'], disposition: 'delivery-event', reason: 'who saw a saved investigation has no read of a source to say it, so the open is recorded itself' },
   { id: 'investigations.list', route: 'GET /v1/investigations', fields: ['counts of the entities and relationships loaded'], disposition: 'exempt', reason: 'counts of reads that were recorded when they ran' },

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_TABLE } from '@neburyx/contracts';
 import type { RouteObject } from 'react-router';
 import { fakeClient } from '../api/fake-client.js';
-import type { ApiClient } from '../api/client.js';
+import { createApiClient, type ApiClient } from '../api/client.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { answeredData, createShellData, ShellDataProvider } from '../shell/shell-data.js';
@@ -124,6 +124,27 @@ describe('a person with a role and no source', () => {
     expect(await screen.findByText('No sources granted')).toBeTruthy();
     expect(screen.queryByText(/removed/)).toBeNull();
     expect(screen.getByText('No source granted')).toBeTruthy();
+  });
+
+  it.each(['user_based', 'sso'] as const)('keeps the exact Sources route after a reload and sidebar entry with no grants in %s', async (identityMode) => {
+    const seen: string[] = [];
+    const account = none({ ...administrator, identityMode, sources: [] });
+    const client = createApiClient(async (path) => {
+      if (path === '/v1/me') return new Response(JSON.stringify(account));
+      if (path === '/v1/auth/sign-in') return new Response(JSON.stringify({ identityMode, organization: null, syntheticData: true }));
+      seen.push(path);
+      return new Response(null, { status: 403 });
+    }, { signInRequired: true });
+    const { router } = renderApp('/admin/sources', client);
+    await screen.findByText('No sources granted');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: 'Overview' }));
+    const entry = screen.getByRole('link', { name: 'Sources' });
+    entry.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByText('No sources granted');
+    expect(router.state.location.pathname).toBe('/admin/sources');
+    expect(seen).toEqual([]);
   });
 
   it.each(['/admin/other', '/sources', '/investigations'])('keeps an Administrator without grants out of %s', async (address) => {

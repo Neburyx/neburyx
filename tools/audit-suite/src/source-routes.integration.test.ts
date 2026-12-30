@@ -333,6 +333,15 @@ const INDEXES = durable('source.schema_indexes');
 const times = (count: number, event: Expected): readonly Expected[] => Array.from({ length: count }, () => event);
 
 const CALLS: Calls = {
+  'GET /v1/admin/sources': {
+    success: [
+      signed('with the Administrator role', 200, [durable('source.list')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return get('/v1/admin/sources');
+      }),
+    ],
+    refusal: [unsigned('GET', '/v1/admin/sources'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/sources'))],
+  },
   'GET /v1/sources': {
     success: [
       signed('of a signed-in person', 200, [], async () => get('/v1/sources')),

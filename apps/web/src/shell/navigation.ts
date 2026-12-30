@@ -3,6 +3,7 @@ export const EXPLORE_PATH = '/explore';
 export const OVERSIGHT_PATH = `${EXPLORE_PATH}/oversight`;
 export const oversightPathOf = (investigationId: string): string => `${OVERSIGHT_PATH}/${investigationId}`;
 export const ADMIN_PATH = '/admin';
+export const ADMIN_SOURCES_PATH = '/admin/sources';
 export const SOURCES_PATH = '/sources';
 export const INVESTIGATIONS_PATH = '/investigations';
 export const PATTERNS_PATH = '/patterns';

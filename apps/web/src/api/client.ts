@@ -48,6 +48,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchMoreAnswerSchema,
   searchResultSchema,
   sourceProfileSchema,
+  adminSourcesResponseSchema,
   sourcesResponseSchema,
   sourceTestReportSchema,
   templateListResponseSchema,
@@ -157,6 +158,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
+  type AdminSourcesResponse,
   type SourcesResponse,
   type SourceTestReport,
   type EdgeReadRef,
@@ -264,6 +266,7 @@ export interface ApiClient {
   putPreferences(body: PreferencesWriteRequest, signal?: AbortSignal): Promise<ApiResult<PreferencesResponse>>;
   /** Which AI features can be used now; reads no source. */
   getAiStatus(signal?: AbortSignal): Promise<ApiResult<AiStatusResponse>>;
+  getAdminSources(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminSourcesResponse>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -601,7 +604,8 @@ function waitingRoom() {
 }
 
 /**
- * Where the page says that people sign in, nothing is sent but `/v1/me` and the sign-in routes until a read of `/v1/me` has found a person with a role and a source:
+ * When sign-in is required, a current role and source normally release requests held during sign-in. A confirmed Administrator with no grants can also read the empty Administrator source list.
+ * The ordinary routes wait for a role and a source:
  * a signed-out browser, and a person who has not both, ask for no saved work and no data. Where that read is refused, what was kept back is answered with the same refusal. A read that says neither,
  * one that did not arrive among them, releases nothing. Once a person has been found, nothing is kept back again: what ends a session is the server's to say.
  */
@@ -610,6 +614,7 @@ function admission(send: Fetcher) {
   /** Why nothing is sent: what the server answered the read of `/v1/me` with. */
   let refusal: 'UNAUTHENTICATED' | 'ACCESS_DENIED' | undefined;
   let someone = false;
+  let emptyAdministrator = false;
   /** A person with a role and a source has been found: a grant that goes afterwards is the server's to say. */
   let atWork = false;
   let asked = 0;
@@ -625,6 +630,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
+    if (emptyAdministrator && path === '/v1/admin/sources') return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -639,6 +645,7 @@ function admission(send: Fetcher) {
             someone = true;
             const { principal, identityMode, sources } = result.value;
             const noSource = !atWork && peopleSignIn(identityMode) && sources.length === 0;
+            emptyAdministrator = noSource && principal.role === 'administrator';
             refusal = principal.role === null || noSource ? 'ACCESS_DENIED' : undefined;
             atWork ||= refusal === undefined;
             decided(turn);
@@ -805,6 +812,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     getPreferences: (signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal),
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),
+    getAdminSources: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/sources' : `/v1/admin/sources?cursor=${encodeURIComponent(cursor)}`, adminSourcesResponseSchema, signal),
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),
     getProfile: (sourceId, signal) => request(fetcher, `/v1/sources/${encodeURIComponent(sourceId)}/profile`, sourceProfileSchema, signal),
     listTemplates: async (sourceId, signal) => {

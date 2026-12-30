@@ -1,6 +1,6 @@
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo } from 'react';
 import type { AiStatusResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
-import type { ApiClient, ApiResult } from '../api/client.js';
+import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { peopleSignIn } from '../session/identity-mode.js';
 import { boundedRead } from '../api/read-wait.js';
 import { createRequestStore } from '../api/request-store.js';
@@ -16,6 +16,9 @@ export interface ShellData {
   readonly reload: () => void;
   readonly reloadSources: () => void;
   readonly reloadMe: () => void;
+  readonly adminRefusal?: ApiFailure | undefined;
+  readonly refuseAdminRead?: (reason: ApiFailure) => void;
+  readonly reconcileAdminPage?: (visible: readonly string[], first: boolean, last: boolean) => void;
   /** The organization's name, read once where people sign in; none is set, or the read failed, is `undefined`. */
   readonly organization?: string | undefined;
 }
@@ -47,7 +50,41 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
   };
   let organization: string | undefined;
   let organizationAsked = false;
-  const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe: me.reload });
+  let adminRefusal: ApiFailure | undefined;
+  const refuseAdminRead = (reason: ApiFailure) => {
+    if (adminRefusal !== undefined) return;
+    adminRefusal = reason;
+    sources.cancel();
+    sources.setState({ phase: 'failed', failure: reason });
+    // Recheck once. A still-current role is not permission to repeat the refused request.
+    me.reload();
+  };
+  const reloadMe = () => {
+    const refused = adminRefusal !== undefined;
+    adminRefusal = undefined;
+    me.reload();
+    if (refused) sources.reload();
+  };
+  const reconcileAdminPage = (visible: readonly string[], first: boolean, last: boolean) => {
+    if (adminRefusal !== undefined) return;
+    // Discard an older list, even when it has not arrived yet.
+    const inFlight = sources.getState().phase === 'loading';
+    if (inFlight) sources.cancel();
+    const current = answeredData(sources.getState());
+    if (current === undefined) {
+      if (inFlight) sources.reload();
+      return;
+    }
+    const allowed = new Set(visible);
+    const low = visible[0];
+    const high = visible.at(-1);
+    // Only the returned ID interval has been checked. Missing adjacent pages are not revocations.
+    const items = current.items.filter(({ id }) => allowed.has(id) ||
+      (!first && (low === undefined || id < low)) || (!last && (high === undefined || id > high)));
+    if (items.length === current.items.length) return;
+    sources.setState({ phase: 'ready', data: { ...current, items } });
+  };
+  const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe, adminRefusal, refuseAdminRead, reconcileAdminPage });
   const store = createStore(combine());
   let unidentified = false;
   let owner: string | undefined;
@@ -128,7 +165,7 @@ export function useAdministrationWhenProvided(): boolean {
   const store = useContext(ShellDataContext);
   return useStoreSelector<ShellData | undefined, boolean>(store ?? NO_ONE, (data) => {
     const me = data?.me;
-    return me?.phase === 'ready' && me.failure === undefined && signedInPerson(me.data)?.role === 'administrator';
+    return data?.adminRefusal === undefined && me?.phase === 'ready' && me.failure === undefined && signedInPerson(me.data)?.role === 'administrator';
   });
 }
 

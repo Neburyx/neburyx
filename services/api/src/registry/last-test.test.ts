@@ -56,8 +56,9 @@ describe('GET /v1/sources, the stored check as a persisted payload', () => {
     return response;
   };
 
-  it('is exempt as listed: the stored figures are answered whatever the store of events does, and the list holds it with the other stored answers, of which only the open of an investigation is recorded', async () => {
+  it('is exempt as listed: the stored figures are answered whatever the store of events does, and the list holds it with the other stored answers, including the recorded opening of an investigation and administrative source access', async () => {
     expect(PERSISTED_PAYLOADS.map((entry) => [entry.id, entry.disposition])).toEqual([
+      ['admin-sources.stored-check', 'delivery-event'],
       ['sources.stored-check', 'exempt'],
       ['investigations.snapshot', 'delivery-event'],
       ['investigations.list', 'exempt'],

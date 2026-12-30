@@ -49,6 +49,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/ai/status': { releases: 'application', none: AVAILABILITY },
   'GET /v1/evidence-packs/status': { releases: 'application', none: AVAILABILITY },
 
+  'GET /v1/admin/sources': { releases: 'source', events: durable('source.list'), note: 'for every non-empty page, before release' },
   'GET /v1/sources': { releases: 'source', storedAnswer: 'sources.stored-check' },
   'GET /v1/sources/:id/profile': { releases: 'application', none: 'the mapping of the source: no source is read', refusesHidden: 'source' },
   'POST /v1/sources/:id/test': { releases: 'source', events: SOURCE_TEST_READS },

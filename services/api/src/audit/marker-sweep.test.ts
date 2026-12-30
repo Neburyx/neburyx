@@ -50,7 +50,7 @@ import { packRig } from '../testing/agent-pack-rig.js';
 import { removeAgentBootFolders } from '../testing/agent-boot.js';
 import { DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
 import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
-import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
+import { LOCAL_IDENTITY, memoryAppStore, memoryStoreWith } from '../testing/app-store.js';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { eventLog, MARKER, marked, markedSource, markerPaths } from '../testing/audit-markers.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
@@ -804,6 +804,16 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   const localApp = await appOf({ identity: local.identity, seams, mapping: { ...mapping, auth: local.auth } });
   // the same routes for a person who is already known, since there is no session table to find one in
   const signedIn = await appOf({ extension: local.identity, previewOn: true, seams: { ...seams, principals } });
+  const admin = { ...person, id: OVERSEER, role: 'administrator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] };
+  const sources = [{ id: 'demo', alias: marked('alias'), state: 'unknown' as const, stateReason: null, lastTestAt: null, synthetic: true }];
+  const consoleApp = await appOf({
+    identity: { ...local.identity, requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
+    server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
+    mapping: { ...mapping, auth: local.auth },
+    store: memoryStoreWith({ sources }),
+    seams: { ...seams, policy: createRolePolicy(), principals: { resolve: async () => admin, current: async () => admin, again: async () => admin } },
+  });
+  await scenario('GET /v1/admin/sources', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/sources', undefined, { host: 'localhost:8080' })).body).toContain(marked('alias')));
   const credentials = { name: `${MARKER}@example.test`, password: marked('password phrase') };
   // the shape of a token or a challenge, so the request is read and not only refused for its form
   const token = marked('token').padEnd(43, 'a');

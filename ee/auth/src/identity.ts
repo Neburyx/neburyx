@@ -1,3 +1,4 @@
+import { accessTotals } from './accounts/access-totals.js';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
@@ -70,6 +71,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
   let signOutPasses: SignOutPasses | undefined;
   const challenges = createMemoryLoginChallenges();
   let mode: 'sso' | 'user_based' | undefined;
+  let issuer: string | undefined;
   let startKey: Buffer | undefined;
   let linkSecret: Buffer | undefined;
   let requireSignature = false;
@@ -188,6 +190,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       linkSecret = secret;
       requireSignature = signIn.links?.requireSignature === true;
       mode = signIn.mode;
+      issuer = signIn.mode === 'sso' ? signIn.sso?.issuer : undefined;
       startKey = totpKey;
       // with no key there is no account to open, and a sign-in is still refused at the same cost as any
       const accounts: Configured['accounts'] = { totpKey: totpKey ?? randomBytes(32), common: loadCommonPasswords(), accounts: signIn.mode === 'sso' ? 'break-glass' : 'every' };
@@ -225,6 +228,10 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
         );
       }
       return provider;
+    },
+    sourceAccessTotals: async (sourceIds) => {
+      if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) throw new Error('account storage is unavailable');
+      return accessTotals(database.pool, sourceIds, mode, issuer);
     },
     principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),
     requestGuard: (): RequestGuard => {

@@ -178,6 +178,7 @@ const REFUSED_UNDER: Readonly<Record<string, readonly string[]>> = {
 
 /** The rows that write an event when they do what they are for and whose refusals write none of their own, with the reason. */
 const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
+  'GET /v1/admin/sources': 'the permission check refuses the person before any stored list or test result is read',
   'POST /v1/auth/local/links/redeem': 'a link that does not work names no account',
   'POST /v1/auth/logout': 'the only refusal is of a request with no session',
   'POST /v1/me/password': 'a wrong current password is counted towards the lockout, whose own event is written when the account is locked',

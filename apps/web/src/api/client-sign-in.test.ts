@@ -60,6 +60,19 @@ describe('what waits for /v1/me where people sign in', () => {
   });
 
   const sso = (sources: readonly unknown[]) => () => new Response(JSON.stringify({ ...ME, identityMode: 'sso', sources }));
+  it.each(['user_based', 'sso'] as const)('allows only the empty administrative list in %s mode when an Administrator has no grant', async (identityMode) => {
+    const { client, sent } = signIn((path) => {
+      if (path === '/v1/me') return new Response(JSON.stringify({ ...ME, identityMode, principal: { ...ME.principal, role: 'administrator' }, sources: [] }));
+      return new Response(JSON.stringify({ items: [], nextCursor: null }));
+    });
+    const list = client.getAdminSources(undefined);
+    await client.getMe();
+    expect(await list).toEqual({ ok: true, value: { items: [], nextCursor: null } });
+    expect((await client.getSources()).ok).toBe(false);
+    expect((await client.getAiStatus()).ok).toBe(false);
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/admin/sources']);
+  });
+
   const ONE = { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true };
 
   it('sends no read of saved work or data for a person with no source, and still lets them sign out', async () => {

@@ -1,0 +1,161 @@
+.admin-source-list {
+  overflow-wrap: anywhere;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-flyout);
+  background: var(--color-surface);
+}
+
+.admin-source-list table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.admin-source-list th,
+.admin-source-list td {
+  padding: var(--space-12) var(--space-16);
+  overflow-wrap: anywhere;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.admin-source-list th {
+  font-weight: var(--font-weight-medium);
+}
+
+.admin-source-list thead th,
+.admin-source-list > p {
+  color: var(--color-text-muted);
+}
+
+.admin-source-list .badge {
+  margin-left: var(--space-8);
+}
+
+.admin-source-list .selected-source {
+  background: var(--color-accent-surface);
+}
+
+.admin-source-list > p,
+.admin-source-list > button {
+  margin: var(--space-16) var(--space-20);
+}
+
+.admin-source-select {
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  color: var(--color-accent);
+  border: 0;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.admin-source-select:hover {
+  text-decoration: underline;
+}
+
+.source-inspector {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-flyout);
+  background: var(--color-surface);
+  padding: var(--space-20);
+  overflow-wrap: anywhere;
+}
+
+.source-inspector header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
+.source-inspector h2 {
+  margin: 0;
+  font-size: var(--font-size-heading-2);
+}
+
+.source-inspector header a {
+  margin-inline-start: auto;
+}
+
+.source-inspector dl {
+  display: grid;
+  grid-template-columns: minmax(0, var(--sidebar-width)) minmax(0, 1fr);
+  gap: var(--space-12) var(--space-16);
+  margin: var(--space-20) 0 0;
+}
+
+.source-inspector dt {
+  color: var(--color-text-muted);
+}
+
+.source-inspector dd {
+  margin: 0;
+}
+
+.source-inspector .admin-verified {
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+  margin-inline-end: var(--space-8);
+}
+
+.admin-source-list th:first-child {
+  width: 23%;
+}
+
+.admin-source-list th:nth-child(2) {
+  width: 14%;
+}
+
+.admin-source-list th:nth-child(3) {
+  width: 18%;
+}
+
+.admin-source-list th:nth-child(4) {
+  width: 19%;
+}
+
+.admin-source-list th:last-child {
+  width: 8%;
+  text-align: end;
+}
+
+.admin-source-list td:last-child {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-limit-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--sidebar-width)), 1fr));
+  gap: var(--space-8) var(--space-16);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.admin-source-refresh {
+  align-self: start;
+}
+
+.admin-source-list table :is(th,td) {
+  text-align: start;
+  vertical-align: middle;
+}
+
+.admin-source-list .badge {
+  white-space: normal;
+  max-width: 100%;
+}
+
+.admin-source-list .pager {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.source-inspector header h2 {
+  max-width: 100%;
+}

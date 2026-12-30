@@ -3,7 +3,7 @@ import type { SourceSummary } from '@neburyx/contracts';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { reasonBesideState } from '../shell/current-source.js';
-import { SOURCES_PATH } from '../shell/navigation.js';
+import { ADMIN_SOURCES_PATH } from '../shell/navigation.js';
 import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { overviewSources, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
@@ -17,7 +17,7 @@ function Health({ total, connected }: { readonly total: number; readonly connect
     <>
       <strong>{connected} of {total}</strong>
       <p>Connected</p>
-      {connected === total ? <Link to={SOURCES_PATH}>View sources</Link> : null}
+      {connected === total ? <Link to={ADMIN_SOURCES_PATH}>View sources</Link> : null}
     </>
   );
 }
@@ -37,7 +37,7 @@ function Attention({ attention }: { readonly attention: readonly SourceSummary[]
                 <StatePill state={item.state} />
                 <h3>{item.alias}</h3>
                 {reason === null ? null : <span className="state-reason">{reason}</span>}
-                <Link to={SOURCES_PATH} state={{ sourceId: item.id }} aria-label={`View source · ${item.alias}`}>
+                <Link to={ADMIN_SOURCES_PATH} state={{ sourceId: item.id }} aria-label={`View source · ${item.alias}`}>
                   View source
                 </Link>
               </li>

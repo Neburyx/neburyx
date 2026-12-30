@@ -26,6 +26,7 @@
     { "name": "Search results with the sources read failed", "route": "search" },
     { "name": "Search results with the profile read failed", "route": "search" },
     { "name": "Admin Overview with a retry", "route": "admin" },
+    { "name": "Administration Sources", "route": "admin/sources" },
     { "name": "Administrator with no source grant", "route": "" },
     { "name": "Sources with a source open", "route": "sources" },
     { "name": "Sources with the sources read failed", "route": "sources" },

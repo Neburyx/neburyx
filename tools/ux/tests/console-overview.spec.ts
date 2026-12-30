@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signedInForOverview } from './support/console-overview.ts';
+import { signedInForOverview, signedInForAdminSources } from './support/console-overview.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
@@ -61,4 +61,46 @@ test('denies direct entry to a Viewer and preserves Sources', async ({ page, con
   await expect(page.getByRole('navigation', { name: 'Administration' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Sources' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sources' })).toBeVisible();
+});
+
+test('enters the Administrator list by keyboard, changes pages and can still open an ordinary source', async ({ context, page }) => {
+  await signedInForAdminSources(context);
+  await page.goto('/admin');
+  const entry = page.getByRole('link', { name: 'Sources', exact: true });
+  await entry.focus();
+  await page.keyboard.press('Enter');
+  const title = page.getByRole('heading', { name: 'Sources', level: 1 });
+  await expect(title).toBeFocused();
+  const table = page.getByRole('table', { name: 'Granted sources' });
+  await expect(table).toBeVisible();
+  await expectInsideViewport(page, { table, title });
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await table.getByRole('button').first().focus();
+  await page.keyboard.press('Enter');
+  const detail = page.locator('.source-inspector');
+  await expect(detail).toHaveText(/demo.example.test:7687/);
+  await expect(detail).toContainText('Read-only status unknown');
+  await detail.getByRole('link', { name: 'Open in Sources' }).click();
+  await expect(page).toHaveURL(/\/sources$/);
+  await expect(title).toBeVisible();
+});
+
+test('recovers by keyboard from a failed management read without keeping the old host', async ({ context, page }) => {
+  await signedInForAdminSources(context);
+  let offline = false;
+  await context.route((url) => url.pathname === '/v1/admin/sources', (route) => offline ? route.abort() : route.fallback());
+  await page.goto('/admin/sources');
+  await expect(page.locator('.source-inspector')).toContainText('demo.example.test');
+  offline = true;
+  await page.getByRole('button', { name: 'Refresh sources' }).focus();
+  await page.keyboard.press('Enter');
+  const retry = page.getByRole('button', { name: /try again to read the sources/i });
+  await expect(retry).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('demo.example.test');
+  await expectInsideViewport(page, { retry });
+  offline = false;
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.source-inspector')).toContainText('demo.example.test');
 });

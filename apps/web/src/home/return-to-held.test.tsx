@@ -19,6 +19,7 @@ const NEWER = { investigation: investigationOf(C_ID, 'source-a', 'kind-a', 'N-1'
 function recording(client: ApiClient) {
   const calls: string[] = [];
   const wrapped: ApiClient = {
+    getAdminSources: (cursor, signal) => client.getAdminSources(cursor, signal),
     evidencePackStatus: (signal) => client.evidencePackStatus(signal),
     listEvidencePacks: (page, signal) => client.listEvidencePacks(page, signal),
     evidencePackSummary: (id, signal) => client.evidencePackSummary(id, signal),

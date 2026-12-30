@@ -358,6 +358,7 @@ const STORES: Readonly<Record<string, StoreRow>> = {
       [`${API}/gate/validate.ts`]: { checks: ['verify'] },
       [`${API}/investigations/investigation-service.ts`]: { checks: ['verify'] },
       [`${API}/investigations/oversight-list.ts`]: { checks: ['verify'] },
+      [`${API}/registry/admin-page.ts`]: { checks: ['verify'] },
       [`${API}/investigations/owned-view-service.ts`]: { checks: ['verify'] },
       [`${API}/investigations/view-service.ts`]: { checks: ['verify'] },
       [`${API}/patterns/saved-pattern-service.ts`]: { checks: ['verify'] },
