@@ -137,25 +137,9 @@
 }
 
 .ai-privacy .ai-privacy-conflict {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-16);
   margin-bottom: var(--space-12);
   padding: var(--space-12) var(--space-20);
-  border-radius: var(--radius-flyout);
-  background: var(--color-warning-surface);
-  color: var(--color-warning-text);
-  font-family: var(--font-family);
-  font-size: var(--font-size-small);
-}
-
-.ai-privacy-conflict strong {
-  font-weight: var(--font-weight-medium);
-}
-
-.ai-privacy-conflict p {
-  flex: 1 1 16rem;
 }
 
 .ai-privacy-actions {

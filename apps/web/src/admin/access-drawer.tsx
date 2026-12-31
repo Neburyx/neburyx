@@ -8,6 +8,7 @@ import { FailureBox } from '../failure-box.js';
 import { FailureNotice } from '../failure-notice.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
+import { ChangedElsewhere } from './changed-elsewhere.js';
 import { GRANTS_COPY, SAVE_REFUSALS } from './grants-copy.js';
 import { SidePanel } from './side-panel.js';
 import { IDENTITY_LINES, USERS_COPY, roleName } from './users-copy.js';
@@ -225,21 +226,15 @@ function GrantEditor({ userId, onClose, onSaved, onOwnAccess }: EditorProps) {
   return (
     <>
       {changedElsewhere ? (
-        <div className="access-conflict" role="alert">
-          <strong>{GRANTS_COPY.changedTitle}</strong>
-          <p>{GRANTS_COPY.changedText}</p>
-          <button
-            type="button"
-            className="primary"
-            disabled={off}
-            onClick={() => {
-              reload();
-              onSaved();
-            }}
-          >
-            {GRANTS_COPY.reloadChanged}
-          </button>
-        </div>
+        <ChangedElsewhere
+          className="access-conflict"
+          text={GRANTS_COPY.changedText}
+          disabled={off}
+          onReload={() => {
+            reload();
+            onSaved();
+          }}
+        />
       ) : null}
       {reloadFailed ? <FailureBox failure={readFailure} retry={{ name: RETRY_NAMES.grants, run: reload }} /> : null}
       <h3>{USERS_COPY.assigned}</h3>

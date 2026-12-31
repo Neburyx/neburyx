@@ -11,6 +11,7 @@ import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { ChangeRow } from './change-list.js';
 import './ai-privacy.css';
+import { ChangedElsewhere } from './changed-elsewhere.js';
 import { SETTING_NAMES } from './setting-names.js';
 
 const FEATURES: Readonly<Record<SettingKey, { readonly name: string; readonly about: string }>> = {
@@ -166,13 +167,7 @@ function Features({ settings, reload }: { readonly settings: AdminSettingsRespon
   return (
     <section className="ai-privacy-card" aria-labelledby="ai-features-title">
       {stale ? (
-        <div className="ai-privacy-conflict" role="alert">
-          <strong>Changed elsewhere</strong>
-          <p>Someone else changed these settings since you opened them. Reload to see their version; your choice is kept below.</p>
-          <button type="button" className="primary" onClick={() => (focusFirst(), reload())}>
-            Reload
-          </button>
-        </div>
+        <ChangedElsewhere className="ai-privacy-conflict" text="Someone else changed these settings since you opened them. Reload to see their version; your choice is kept below." onReload={() => (focusFirst(), reload())} />
       ) : null}
       <h2 id="ai-features-title">Features</h2>
       {failed === undefined || retried === undefined ? null : (

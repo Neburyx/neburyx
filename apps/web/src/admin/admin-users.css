@@ -289,21 +289,9 @@
 }
 
 .access-drawer-body > .access-conflict {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-12);
   margin-top: var(--space-16);
   padding: var(--space-12) var(--space-20);
-  border-radius: var(--radius-flyout);
-  background: var(--color-warning-surface);
-  color: var(--color-warning-text);
-  font-family: var(--font-family);
-  font-size: var(--font-size-small);
-}
-
-.access-conflict strong {
-  font-weight: var(--font-weight-medium);
 }
 
 .access-drawer-body > .access-conflict p {

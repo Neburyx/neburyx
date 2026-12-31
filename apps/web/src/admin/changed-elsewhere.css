@@ -1,0 +1,20 @@
+/* The look the pages share; each page gives its own spacing under its own class. The role in the
+   selector outranks the style every alert has, which would set the notice in red and monospace. */
+.changed-elsewhere[role='alert'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-radius: var(--radius-flyout);
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size-small);
+}
+
+.changed-elsewhere strong {
+  font-weight: var(--font-weight-medium);
+}
+
+.changed-elsewhere p {
+  flex: 1 1 16rem;
+}

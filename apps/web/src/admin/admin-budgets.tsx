@@ -14,6 +14,7 @@ import { COPY } from '../sources/copy.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
 import { IN_SECONDS, movedOnto, readDraft, textOf, type LimitDraft } from './budget-draft.js';
 import { ChangeRow } from './change-list.js';
+import { ChangedElsewhere } from './changed-elsewhere.js';
 import { LIMIT_NAMES } from './limit-names.js';
 import './admin-budgets.css';
 
@@ -405,23 +406,17 @@ function Limits({ sourceId, picker, gone, draft, keep, stored, store }: LimitsPr
     <div className="budget-columns">
       <section ref={form} className="budget-card" aria-labelledby="budget-title">
         {stale ? (
-          <div className="budget-conflict" role="alert">
-            <strong>Changed elsewhere</strong>
-            <p>Someone else changed these limits since you opened them. Reload to see their version; your changes are kept below.</p>
-            <button
-              type="button"
-              className="primary"
-              aria-disabled={loading}
-              onClick={() => {
-                if (loading) return;
-                focusFirst();
-                keep({ ...held, moveAfter: shown });
-                newest();
-              }}
-            >
-              Reload
-            </button>
-          </div>
+          <ChangedElsewhere
+            className="budget-conflict"
+            text="Someone else changed these limits since you opened them. Reload to see their version; your changes are kept below."
+            ariaDisabled={loading}
+            onReload={() => {
+              if (loading) return;
+              focusFirst();
+              keep({ ...held, moveAfter: shown });
+              newest();
+            }}
+          />
         ) : null}
         {picker}
         {failure === undefined ? null : <FailureBox failure={failure} {...(shown === undefined ? {} : { prefix: 'Showing the last answer.' })} retry={{ name: RETRY_NAMES.limits, run: refused ? reloadMe : reload }} />}
