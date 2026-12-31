@@ -1,6 +1,6 @@
 import type { AdminSource, SourceSummary } from '@neburyx/contracts';
 import { VALUE_BYTES_DEFAULT, RANKED_READ_MAX_NEIGHBORS } from '../mapping/budgets.js';
-import { effectiveBudgets } from '../mapping/limits.js';
+import { effectiveBudgets, type SavedRead } from '../mapping/limits.js';
 import type { SourceModel } from '../mapping/model.js';
 
 /** The driver accepts routing context in a URI. Only its destination and transport belong in the table. */
@@ -34,8 +34,9 @@ function storedCheck(check: SourceSummary['lastTest']): LastCheck | null {
   return { at: check.checkedAt, version, outcome: check.outcome, verification: verificationOf(check, version) };
 }
 
-function limitsOf(source: SourceModel): AdminSource['limits'] {
-  const current = effectiveBudgets(source);
+function limitsOf(source: SourceModel, saved: SavedRead): AdminSource['limits'] {
+  if (saved === 'unavailable') return null;
+  const current = effectiveBudgets(source, saved.get(source.id));
   return {
     maxPage: current.maxPage,
     defaultPage: current.defaultPage,
@@ -56,7 +57,7 @@ function limitsOf(source: SourceModel): AdminSource['limits'] {
 }
 
 /** A summary has already had the reader's view applied and its stored report matched to the current connection and mapping. */
-export function adminRow(item: SourceSummary, source: SourceModel | undefined, total?: number): AdminSource {
+export function adminRow(item: SourceSummary, source: SourceModel | undefined, total?: number, saved: SavedRead = new Map()): AdminSource {
   const { id, alias, state, synthetic, mappingSummary } = item;
   const visible = mappingSummary !== null && source?.id === id;
   return {
@@ -69,7 +70,7 @@ export function adminRow(item: SourceSummary, source: SourceModel | undefined, t
     connection: visible ? safeConnection(source.uri) : null,
     secretReference: visible ? source.auth.passwordEnv : null,
     lastCheck: visible ? storedCheck(item.lastTest) : null,
-    limits: visible ? limitsOf(source) : null,
+    limits: visible ? limitsOf(source, saved) : null,
     users: visible ? total ?? null : null,
   };
 }

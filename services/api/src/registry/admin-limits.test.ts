@@ -1,8 +1,9 @@
 import { rmSync } from 'node:fs';
-import { adminLimitsResponseSchema } from '@neburyx/contracts';
+import { adminLimitsResponseSchema, type SourceLimitsStore } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
+import { createCursorCodec, type CursorCodec } from '../gate/cursor/codec.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Principal } from '../seams/seams.js';
@@ -23,12 +24,15 @@ interface Run {
   readonly after?: Principal;
   readonly url?: string;
   readonly offline?: boolean;
-  readonly mode?: 'sso' | 'user_based';
+  readonly mode?: 'sso' | 'user_based' | 'none';
+  readonly auditDown?: boolean;
+  readonly store?: SourceLimitsStore;
+  readonly cursors?: CursorCodec;
 }
 
-async function read({ person = admin, after = person, url = `${URL_PATH}?sourceId=demo`, offline = false, mode = 'user_based' }: Run = {}) {
+async function read({ person = admin, after = person, url = `${URL_PATH}?sourceId=demo`, offline = false, mode = 'user_based', auditDown = false, store, cursors }: Run = {}) {
   const webRoot = makeWebRoot();
-  const mapping = hiddenMapping({ uri: 'neo4j+s://graph.example.test:7012', auth: { kind: 'basic', username_env: 'DEMO_USER', password_env: 'SECRET_SENTINEL' }, budgets: { timeout_ms: 8000 } }, authBlockOf(mode));
+  const mapping = hiddenMapping({ uri: 'neo4j+s://graph.example.test:7012', auth: { kind: 'basic', username_env: 'DEMO_USER', password_env: 'SECRET_SENTINEL' }, budgets: { timeout_ms: 8000 } }, mode === 'none' ? undefined : authBlockOf(mode));
   const events: object[] = [];
   const seams = communitySeams();
   const app = await buildApp({
@@ -37,11 +41,18 @@ async function read({ person = admin, after = person, url = `${URL_PATH}?sourceI
     mapping,
     webRoot,
     logger: createLogger({ write: () => undefined }),
+    ...(cursors === undefined ? {} : { cursors }),
+    ...(store === undefined ? {} : { identity: { ...sessionGuard().identity, sourceLimits: () => store } }),
     seams: {
       ...seams,
       principals: { resolve: async () => person, current: async () => after, again: async () => after },
       policy: createRolePolicy(),
-      audit: { record: async (event) => { events.push(event); } },
+      audit: {
+        record: async (event) => {
+          if (auditDown) throw new Error('down');
+          events.push(event);
+        },
+      },
       readAudit: {
         record: async (event) => {
           if (offline) throw new Error('down');
@@ -113,5 +124,36 @@ describe('the limits of one source for an Administrator', () => {
     expect(result.statusCode, result.body).toBe(503);
     expect(result.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(result.body).not.toMatch(/limits|timeoutMs|demo/);
+  });
+
+  it('is refused where no one signs in', async () => {
+    const { result } = await read({ mode: 'none', person: LOCAL_IDENTITY.principal });
+    expect(result.statusCode, result.body).toBe(403);
+    expect(result.body).not.toMatch(/demo|limits/);
+  });
+
+  it('is still refused when the refusal cannot be stored', async () => {
+    const { result } = await read({ person: { ...admin, role: 'viewer' }, auditDown: true });
+    expect(result.statusCode, result.body).toBe(403);
+    expect(result.body).not.toMatch(/demo|limits/);
+  });
+
+  it('reads no further with a cursor that has expired or that was made for another person', async () => {
+    let now = 1_000_000;
+    const cursors = createCursorCodec({ key: Buffer.alloc(32, 7), clock: () => now });
+    const version = (number: number) => ({ version: number, updatedBy: 'Synthetic Person', updatedAt: '2026-01-01T00:00:00.000Z', values: { maxPage: 20, maxHops: 4, timeoutMs: 6000, pathResultsCap: 5, userConcurrency: 2, sourceConcurrency: 32, queueWaitMs: 2000, heavyOpThreshold: 500 } });
+    const store: SourceLimitsStore = { current: async () => new Map([['demo', version(12)]]), versions: async (_sourceId, { before }) => Array.from({ length: (before ?? 13) - 1 }, (_, index) => version((before ?? 13) - 1 - index)).slice(0, 11) };
+    const first = await read({ store, cursors });
+    const cursor = encodeURIComponent(adminLimitsResponseSchema.parse(first.result.json()).history.nextCursor ?? '');
+    const url = `${URL_PATH}?sourceId=demo&cursor=${cursor}`;
+    expect((await read({ store, cursors, url })).result.statusCode).toBe(200);
+    const foreign = await read({ store, cursors, url, person: { ...admin, id: '0192f000-0000-7000-8000-00000000000a' } });
+    now += 31 * 60_000;
+    const expired = await read({ store, cursors, url });
+    for (const { result } of [foreign, expired]) {
+      expect(result.statusCode, result.body).toBe(409);
+      expect(result.json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
+      expect(result.body).not.toMatch(/timeoutMs|history/);
+    }
   });
 });

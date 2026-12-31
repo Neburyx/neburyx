@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { createPolicyExtension } from './extension.js';
 
 describe('the policy extension', () => {
-  it('gives a role policy and the three grant commands, and no route, store or migration', async () => {
+  it('gives a role policy, the three grant commands and the saved limits once its store is open, and no route or migration', async () => {
     const extension = createPolicyExtension();
     expect(extension.routeGroups).toEqual([]);
     expect(extension.migrationsDirectory).toBeUndefined();
     expect(extension.commands?.map((command) => command.name)).toEqual(['grant', 'revoke', 'grants']);
     expect(extension.commands?.every((command) => command.needsDeployment === true)).toBe(true);
-    expect(extension.openStores).toBeUndefined();
+    expect(extension.sourceLimits?.()).toBeUndefined();
+    const stores = await extension.openStores?.({ databaseUrl: 'postgres://synthetic@127.0.0.1:1/none', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'synthetic-id', onConnectionError: () => undefined });
+    expect(extension.sourceLimits?.()).toBeDefined();
+    await stores?.close();
+    expect(extension.sourceLimits?.()).toBeUndefined();
     const policy = extension.policyProvider?.({ typeRestrictionsOf: () => undefined });
     expect(policy?.enforcesTypeRules).toBe(true);
     const principal = { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role: 'viewer' as const, grantsVersion: 0, grants: [{ sourceId: 's', viewSensitive: false }] };

@@ -1,5 +1,6 @@
 import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
+import type { AdminLimitKey } from './admin-limits.js';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
 import type { ReadRefsRequest } from './read-refs.js';
@@ -798,6 +799,26 @@ export interface DirectoryRead {
   readonly anchorName?: string | undefined;
 }
 
+/** One saved version of a source's limits. */
+export interface SavedLimits {
+  readonly version: number;
+  readonly values: Readonly<Record<AdminLimitKey, number>>;
+}
+
+export interface SavedLimitsVersion extends SavedLimits {
+  /** The name of the person who saved it, null when no account of theirs is left. */
+  readonly updatedBy: string | null;
+  readonly updatedAt: string;
+}
+
+/** The saved limits of the sources. A read that fails rejects: the caller then says the limits are unavailable and never passes the mapping file's values off as current. */
+export interface SourceLimitsStore {
+  /** The newest version of each of these sources; a source with none is absent. */
+  readonly current: (sourceIds: readonly string[]) => Promise<ReadonlyMap<string, SavedLimits>>;
+  /** At most `limit` versions of a source, newest first, those below `before` where it is given. */
+  readonly versions: (sourceId: string, page: { readonly limit: number; readonly before?: number | undefined }) => Promise<readonly SavedLimitsVersion[]>;
+}
+
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
@@ -808,6 +829,8 @@ export interface ProfileExtension {
   /** Current active role holders with their own grant, grouped over one authorized page. No person records cross this boundary. */
   readonly sourceAccessTotals?: (sourceIds: readonly string[]) => Promise<ReadonlyMap<string, number>>;
   readonly userDirectory?: (request: DirectoryRequest) => Promise<DirectoryRead>;
+  /** The store of saved limits. With the member absent there are none and limits come from the mapping file; with it present and no store yet, the limits are unavailable. */
+  readonly sourceLimits?: () => SourceLimitsStore | undefined;
   /** Read once, after `configure`, from the sign-in code alone: the policy that decides every request when an identity mode is set. A start with a mode and without it is refused; with no mode it is never read, and the Community policy answers. */
   readonly policyProvider?: (context: PolicyContext) => PolicyProvider | undefined;
   /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */

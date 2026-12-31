@@ -281,8 +281,8 @@ export interface ApiClient {
   getAdminSources(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminSourcesResponse>>;
   getAdminAudit(filters: AdminAuditFilters, signal?: AbortSignal): Promise<ApiResult<AdminAuditResponse>>;
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
-  /** The limits in force for one source; the answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
-  getAdminLimits(sourceId: string, signal?: AbortSignal): Promise<ApiResult<AdminLimitsResponse>>;
+  /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
+  getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -834,8 +834,9 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const asked = Object.entries(filters).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
       return request(fetcher, asked.length === 0 ? '/v1/admin/audit' : `/v1/admin/audit?${asked.join('&')}`, adminAuditResponseSchema, signal);
     },
-    getAdminLimits: async (sourceId, signal) => {
-      const result = await request(fetcher, `/v1/admin/policies/limits?sourceId=${encodeURIComponent(sourceId)}`, adminLimitsResponseSchema, signal);
+    getAdminLimits: async (sourceId, signal, cursor) => {
+      const older = cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`;
+      const result = await request(fetcher, `/v1/admin/policies/limits?sourceId=${encodeURIComponent(sourceId)}${older}`, adminLimitsResponseSchema, signal);
       return result.ok && result.value.sourceId !== sourceId ? failed('SCHEMA_MISMATCH') : result;
     },
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),

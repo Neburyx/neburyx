@@ -20,6 +20,15 @@ test('opens Query budgets by keyboard and reads the limits with no way to change
   await expect(card.locator('input, button')).toHaveCount(0);
   await page.keyboard.press('Tab');
   await expect(picker).toBeFocused();
+  const history = page.getByRole('region', { name: 'Change history' });
+  await expect(history.getByRole('listitem').filter({ hasText: 'v3' })).toContainText('Timeout 5 s → 8 s');
+  const older = history.getByRole('button', { name: 'Show older' });
+  await page.keyboard.press('Tab');
+  await expect(older).toBeFocused();
+  await expectFocusVisible(page);
+  await page.keyboard.press('Enter');
+  await expect(history).toContainText('First saved version');
+  await expect(older).toHaveCount(0);
   await expectInsideViewport(page, { title, card });
 });
 

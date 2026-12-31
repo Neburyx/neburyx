@@ -11024,7 +11024,7 @@
       "get": {
         "operationId": "getAdminLimits",
         "summary": "The limits in force for one source a signed-in Administrator may read",
-        "description": "For each limit: the value in force, where it comes from, the product ceiling (null where there is none) and the ceiling the mapping file sets (null where it sets none). A default the file does not set is a starting value and never a ceiling. Nothing of the source is read.",
+        "description": "For each limit: the value in force, where it comes from, the product ceiling (null where there is none) and the ceiling the mapping file sets (null where it sets none). A default the file does not set is a starting value and never a ceiling. Nothing of the source is read. With saved limits the value is the lowest of the product ceiling, the file's value and the newest saved version, and the answer holds the saved versions of the source, newest first, 10 at a time.",
         "parameters": [
           {
             "name": "sourceId",
@@ -11035,6 +11035,17 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "history.nextCursor of the answer before, for the older versions; good for 30 minutes and only for the same person, source and access.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
             }
           }
         ],
@@ -11090,7 +11101,7 @@
             }
           },
           "409": {
-            "description": "The person or their access changed",
+            "description": "The person or their access changed, or CURSOR_INVALIDATED: the history cursor is altered, expired or for another request",
             "content": {
               "application/json": {
                 "schema": {
@@ -11100,7 +11111,7 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR",
+            "description": "INTERNAL_ERROR, also where the saved limits cannot be read",
             "content": {
               "application/json": {
                 "schema": {
@@ -55040,12 +55051,106 @@
               ],
               "additionalProperties": false
             }
+          },
+          "history": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "updatedBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "changes": {
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "maxPage",
+                              "maxHops",
+                              "timeoutMs",
+                              "pathResultsCap",
+                              "userConcurrency",
+                              "sourceConcurrency",
+                              "queueWaitMs",
+                              "heavyOpThreshold"
+                            ]
+                          },
+                          "from": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "to": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "updatedBy",
+                    "updatedAt",
+                    "changes"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "items",
+              "nextCursor"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "sourceId",
           "version",
-          "limits"
+          "limits",
+          "history"
         ],
         "additionalProperties": false
       },

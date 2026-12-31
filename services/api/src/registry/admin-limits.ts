@@ -1,7 +1,9 @@
-import { adminLimitsQuerySchema, adminLimitsResponseSchema, type AuditSink } from '@neburyx/contracts';
+import { createHash } from 'node:crypto';
+import { ADMIN_LIMITS_HISTORY_PAGE, adminLimitKeys, adminLimitsQuerySchema, adminLimitsResponseSchema, type AdminLimitVersion, type AuditSink, type ProfileExtension, type SavedLimitsVersion } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
+import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import { requireAdministrator } from '../investigations/oversight-list.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import { resolvedLimits } from '../mapping/limits.js';
@@ -20,6 +22,17 @@ export interface AdminLimitsDeps {
   readonly durableAudit: AuditSink;
   readonly principalOf: (request: FastifyRequest) => Principal;
   readonly logger: Pick<FastifyBaseLogger, 'warn'>;
+  readonly cursors: CursorCodec;
+  readonly savedLimits: ProfileExtension['sourceLimits'];
+}
+
+/** Each shown version against the one before it. `found` holds one version more than is shown, where there is one. */
+function changesOf(found: readonly SavedLimitsVersion[]): AdminLimitVersion[] {
+  return found.slice(0, ADMIN_LIMITS_HISTORY_PAGE).map(({ version, updatedBy, updatedAt, values }, index) => {
+    const before = found[index + 1]?.values;
+    const changed = adminLimitKeys.filter((key) => before === undefined || before[key] !== values[key]);
+    return { version, updatedBy, updatedAt, changes: changed.map((key) => ({ key, from: before?.[key] ?? null, to: values[key] })) };
+  });
 }
 
 export function registerAdminLimits(app: FastifyInstance, deps: AdminLimitsDeps): void {
@@ -33,11 +46,42 @@ export function registerAdminLimits(app: FastifyInstance, deps: AdminLimitsDeps)
     await requireAdministrator({ policy: deps.seams.policy, refusalAudit: deps.seams.audit, logger: deps.logger }, { principal, traceId: request.id, action });
     const query = adminLimitsQuerySchema.safeParse(request.query);
     if (!query.success) throw new AppError('INVALID_REQUEST');
-    const { sourceId } = query.data;
+    const { sourceId, cursor } = query.data;
     await deps.access.requireView({ traceId: request.id, principal, sourceId, auditAction: ADMIN_LIMITS_AUDIT_ACTION });
     const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
     if (source === undefined) throw new AppError('NOT_FOUND');
-    const answer = adminLimitsResponseSchema.parse({ sourceId, version: 0, limits: resolvedLimits(source) });
+    const binding: CursorBinding = {
+      source: sourceId,
+      principal: principal.id,
+      policyVersion: `${principal.role}.g${principal.grantsVersion}`,
+      filterHash: createHash('sha256').update(sourceId).digest('hex'),
+      sort: 'version',
+      target: ADMIN_LIMITS_PATH,
+      targetVersion: '1',
+    };
+    const before = cursor === undefined ? undefined : deps.cursors.verify(cursor, binding)['before'];
+    if (before !== undefined && (typeof before !== 'number' || !Number.isSafeInteger(before))) throw new AppError('CURSOR_INVALIDATED');
+    const unreadable = (): void => deps.logger.warn({ event: 'admin.saved_limits_unavailable', traceId: request.id }, 'saved source limits are unavailable');
+    const store = deps.savedLimits?.();
+    const fromStore = async <T>(read: () => Promise<T>): Promise<T> => {
+      try {
+        return await read();
+      } catch {
+        unreadable();
+        throw new AppError('INTERNAL_ERROR');
+      }
+    };
+    if (deps.savedLimits !== undefined && store === undefined) {
+      unreadable();
+      throw new AppError('INTERNAL_ERROR');
+    }
+    const found = store === undefined ? [] : await fromStore(() => store.versions(sourceId, { limit: ADMIN_LIMITS_HISTORY_PAGE + 1, before }));
+    // on the first page the newest row is the one in force, so a save between two reads cannot make the values and the history disagree
+    const current = cursor === undefined || store === undefined ? found[0] : (await fromStore(() => store.current([sourceId]))).get(sourceId);
+    const items = changesOf(found);
+    const last = items.at(-1);
+    const history = { items, nextCursor: found.length > ADMIN_LIMITS_HISTORY_PAGE && last !== undefined ? deps.cursors.mint(binding, { before: last.version }) : null };
+    const answer = adminLimitsResponseSchema.parse({ sourceId, version: current?.version ?? 0, limits: resolvedLimits(source, current), history });
     await recordDelivery(deps.durableAudit, { actorId: principal.id, actorRole: principal.role, action: ADMIN_LIMITS_AUDIT_ACTION, result: 'success', sourceId, traceId: request.id }, deps.logger);
     return answer;
   });

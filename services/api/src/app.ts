@@ -71,6 +71,7 @@ import { createInvestigationService } from './investigations/investigation-servi
 import { adminAuditQuerySchema, adminAuditResponseSchema, adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
 import { adminRow } from './registry/admin-projection.js';
 import { createAuditView } from './audit/admin-view.js';
+import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
@@ -749,7 +750,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       options.logger.warn({ event: 'admin.access_totals_unavailable', traceId: request.id }, 'source access totals are unavailable');
       return undefined;
     });
-    const page = items.map((item) => adminRow(item, mapping.sources.find(({ id }) => id === item.id), counts?.get(item.id)));
+    const saved = await readSavedLimits(options.identity?.sourceLimits, served, () => options.logger.warn({ event: 'admin.saved_limits_unavailable', traceId: request.id }, 'saved source limits are unavailable'));
+    const page = items.map((item) => adminRow(item, mapping.sources.find(({ id }) => id === item.id), counts?.get(item.id), saved));
     return adminSourcesResponseSchema.parse({ items: page, nextCursor });
   });
 
@@ -797,6 +799,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     durableAudit: readAuditOf(options.seams ?? communitySeams()),
     principalOf,
     logger: options.logger,
+    cursors: listCursors,
+    savedLimits: options.identity?.sourceLimits,
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

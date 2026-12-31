@@ -82,6 +82,9 @@ export async function signedInForQueryBudgets(context: BrowserContext) {
   await context.route((url) => url.pathname === '/v1/admin/policies/limits', (route) => {
     const limit = (key: string, value: number, productCeiling: number | null, mappingCeiling: number | null = null) => ({ key, value, origin: mappingCeiling === null ? 'default' : 'mapping', productCeiling, mappingCeiling });
     const limits = [limit('maxPage', 50, 50), limit('maxHops', 3, 4, 3), limit('timeoutMs', 8000, 10_000, 8000), limit('pathResultsCap', 5, 25), limit('userConcurrency', 2, 8), limit('sourceConcurrency', 32, 256), limit('queueWaitMs', 2000, 5000), limit('heavyOpThreshold', 500, null)];
-    return route.fulfill({ json: { sourceId: new URL(route.request().url()).searchParams.get('sourceId'), version: 0, limits } });
+    const url = new URL(route.request().url());
+    const saved = (version: number, from: number | null, to: number) => ({ version, updatedBy: 'Synthetic Person', updatedAt: `2026-01-0${version}T10:24:00.000Z`, changes: [{ key: 'timeoutMs', from, to }] });
+    const history = url.searchParams.has('cursor') ? { items: [saved(1, null, 6000)], nextCursor: null } : { items: [saved(3, 5000, 8000), saved(2, 6000, 5000)], nextCursor: 'older' };
+    return route.fulfill({ json: { sourceId: url.searchParams.get('sourceId'), version: 3, limits, history } });
   });
 }

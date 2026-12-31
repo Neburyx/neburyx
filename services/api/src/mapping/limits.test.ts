@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import type { AdminLimitKey, SavedLimits, SourceLimitsStore } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
 import { baseSource, fileOf, type Json } from '../testing/mapping.js';
-import { effectiveBudgets, resolvedLimits } from './limits.js';
+import { effectiveBudgets, readSavedLimits, resolvedLimits } from './limits.js';
 import { parseMapping } from './load.js';
 import { reloadStep } from './reload.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,5 +54,54 @@ describe('the limits of a source', () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+const savedLimits = (over: Partial<SavedLimits['values']> = {}): SavedLimits => ({
+  version: 3,
+  values: { maxPage: 50, maxHops: 4, timeoutMs: 8000, pathResultsCap: 25, userConcurrency: 4, sourceConcurrency: 32, queueWaitMs: 2000, heavyOpThreshold: 500, ...over },
+});
+const savedLimit = (overrides: Json, key: AdminLimitKey, saved = savedLimits()) => resolvedLimits(sourceOf(overrides), saved).find((each) => each.key === key);
+
+describe('the limits of a source with a saved version', () => {
+  it('takes a saved value above a default the file does not set', () => {
+    expect(savedLimit({}, 'userConcurrency')).toMatchObject({ value: 4, origin: 'saved', mappingCeiling: null });
+    expect(savedLimit({}, 'timeoutMs')).toMatchObject({ value: 8000, origin: 'saved' });
+  });
+
+  it('holds a saved value to the value the file sets, and says which is in force', () => {
+    expect(savedLimit({ budgets: { timeout_ms: 6000 } }, 'timeoutMs')).toMatchObject({ value: 6000, origin: 'mapping', mappingCeiling: 6000 });
+    expect(savedLimit({ budgets: { timeout_ms: 9000 } }, 'timeoutMs')).toMatchObject({ value: 8000, origin: 'saved' });
+    expect(savedLimit({ budgets: { timeout_ms: 8000 } }, 'timeoutMs')).toMatchObject({ value: 8000, origin: 'saved' });
+  });
+
+  it('holds a saved value to the product ceiling, and the threshold to the file alone', () => {
+    expect(savedLimit({}, 'timeoutMs', savedLimits({ timeoutMs: 60_000 }))).toMatchObject({ value: 10_000, origin: 'ceiling' });
+    expect(savedLimit({}, 'heavyOpThreshold', savedLimits({ heavyOpThreshold: 90_000 }))).toMatchObject({ value: 90_000, origin: 'saved', productCeiling: null });
+    expect(savedLimit({ budgets: { heavy_op_threshold: 100 } }, 'heavyOpThreshold')).toMatchObject({ value: 100, origin: 'mapping' });
+  });
+
+  it('keeps the default page within the page size in force', () => {
+    expect(effectiveBudgets(sourceOf(), savedLimits({ maxPage: 10 }))).toMatchObject({ maxPage: 10, defaultPage: 10 });
+  });
+});
+
+describe('reading the saved limits', () => {
+  const failing = () => Promise.reject(new Error('down'));
+  const store = (current: SourceLimitsStore['current']): SourceLimitsStore => ({ current, versions: failing });
+
+  it('answers none where nothing provides a store, and reports nothing', async () => {
+    const report = vi.fn();
+    await expect(readSavedLimits(undefined, ['demo'], report)).resolves.toEqual(new Map());
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => SourceLimitsStore | undefined]>([
+    ['there is no store yet', () => undefined],
+    ['the read fails', () => store(failing)],
+  ])('says they are unavailable when %s', async (_name, member) => {
+    const report = vi.fn();
+    await expect(readSavedLimits(member, ['demo'], report)).resolves.toBe('unavailable');
+    expect(report).toHaveBeenCalledTimes(1);
   });
 });

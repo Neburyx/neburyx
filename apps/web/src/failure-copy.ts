@@ -3,6 +3,7 @@ export const RETRY_NAMES = {
   sources: 'Try again to read the sources',
   users: 'Try again to read the users',
   limits: 'Try again to read the limits',
+  budgetHistory: 'Try again to read older changes',
   account: 'Try again to read your account',
   sourceProfile: 'Try again to read the source profile',
   sourceProfileForColumns: 'Try again to read the source profile for columns',

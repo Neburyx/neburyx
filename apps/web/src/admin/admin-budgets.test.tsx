@@ -18,7 +18,10 @@ const limits: AdminLimit[] = [
 const granted = me({ identityMode: 'user_based' }).sources.map((grant) => ({ ...grant, sourceId: 'demo' }));
 const admin = me({ identityMode: 'user_based', sources: granted });
 const two = me({ ...admin, sources: [...granted, ...granted.map((grant) => ({ ...grant, sourceId: 'other' }))] });
-const answer = (sourceId: string, own: AdminLimit[] = limits): ApiResult<AdminLimitsResponse> => ({ ok: true, value: { sourceId, version: 0, limits: own } });
+const none: AdminLimitsResponse['history'] = { items: [], nextCursor: null };
+const answer = (sourceId: string, history = none): ApiResult<AdminLimitsResponse> => ({ ok: true, value: { sourceId, version: history.items[0]?.version ?? 0, limits, history } });
+const saved = (version: number, from: number | null, to: number) => ({ version, updatedBy: `Person ${version}`, updatedAt: '2026-01-05T10:24:00.000Z', changes: [{ key: 'timeoutMs' as const, from, to }] });
+const lines = () => [...document.querySelectorAll('.budget-version')].map((line) => line.textContent);
 
 function open(person: MeResponse = admin, getAdminLimits: ApiClient['getAdminLimits'] = async (id) => answer(id), state?: unknown) {
   const client = { ...clientWith({ me: person, sources: [source('demo'), source('other'), source('hidden')] }), getAdminLimits };
@@ -41,9 +44,35 @@ describe('the Query budgets page', () => {
     expect(row('Heavy-operation warning threshold').textContent).toBe('Heavy-operation warning thresholdSource ceiling 100,000 · matches before a read asks to be confirmed100,000Configuration file');
     expect(screen.queryAllByRole('textbox')).toHaveLength(0);
     expect(screen.queryAllByRole('spinbutton')).toHaveLength(0);
-    expect(document.querySelector('main')?.textContent).not.toMatch(/save|discard|edit|change|lowered|raised/i);
+    expect(document.querySelector('.budget-card')?.textContent).not.toMatch(/save|discard|edit|change|lowered|raised/i);
+    expect(screen.getByText('No change has been saved.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Query budgets' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('Synthetic data')).toBeTruthy();
+  });
+
+  it('lists the saved versions newest first, old to new, and reads the older ones on request', async () => {
+    const read = vi.fn(async (id: string, _signal?: AbortSignal, cursor?: string) =>
+      answer(id, cursor === undefined ? { items: [saved(3, 8000, 5000), { ...saved(2, 6000, 8000), updatedBy: null }], nextCursor: 'older' } : { items: [saved(1, null, 6000)], nextCursor: null }),
+    );
+    open(admin, read);
+    await screen.findByRole('heading', { name: 'Change history' });
+    expect(lines()).toEqual(['v3Timeout 8 s → 5 sPerson 3 · 5 Jan 20265 Jan 2026, 10:24 UTC', 'v2Timeout 6 s → 8 sA removed account · 5 Jan 20265 Jan 2026, 10:24 UTC']);
+    await userEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    await waitFor(() => expect(lines()).toHaveLength(3));
+    expect(lines()[2]).toBe('v1First saved versionTimeout 6 sPerson 1 · 5 Jan 20265 Jan 2026, 10:24 UTC');
+    expect(read).toHaveBeenLastCalledWith('demo', expect.anything(), 'older');
+    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+  });
+
+  it('shows a save of today by its time and an older one by its date, with the whole UTC time on each', async () => {
+    const today = `${new Date().toISOString().slice(0, 10)}T00:05:00.000Z`;
+    open(admin, async (id) => answer(id, { items: [{ ...saved(2, 6000, 8000), updatedAt: today }, saved(1, null, 6000)], nextCursor: null }));
+    await screen.findByRole('heading', { name: 'Change history' });
+    const [newest, older] = [...document.querySelectorAll('.budget-version time')];
+    expect(newest?.querySelector('[aria-hidden]')?.textContent).toBe('today 00:05 UTC');
+    expect(older?.querySelector('[aria-hidden]')?.textContent).toBe('5 Jan 2026');
+    expect(older?.getAttribute('title')).toBe('5 Jan 2026, 10:24 UTC');
+    expect(older?.querySelector('.visually-hidden')?.textContent).toBe('5 Jan 2026, 10:24 UTC');
   });
 
   it('lists only the granted sources and reads the one asked for', async () => {
@@ -52,8 +81,10 @@ describe('the Query budgets page', () => {
     await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
     expect(screen.getAllByRole('option').map((each) => each.textContent)).toEqual(['Source demo', 'Source other']);
     expect(read).toHaveBeenLastCalledWith('demo', expect.anything());
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Limits for' }), 'other');
+    const picker = screen.getByRole('combobox', { name: 'Limits for' });
+    await userEvent.selectOptions(picker, 'other');
     await waitFor(() => expect(read).toHaveBeenLastCalledWith('other', expect.anything()));
+    expect(document.activeElement).toBe(picker);
   });
 
   it('opens on the source a link names, and on the first one for a source that is not granted', async () => {
