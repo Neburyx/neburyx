@@ -11,3 +11,18 @@ export const LIMIT_NAMES: Readonly<Record<AdminLimitKey, string>> = {
   queueWaitMs: 'Wait for a read slot',
   heavyOpThreshold: 'Heavy-operation warning threshold',
 };
+
+const count = (value: number) => value.toLocaleString('en-US');
+const seconds = (value: number) => `${value / 1000} s`;
+
+/** The short words for a limit and how its value is written, in the Change history and wherever a change is said in a line. */
+export const LIMIT_FORMS: Readonly<Record<AdminLimitKey, { readonly short: string; readonly format: (value: number) => string }>> = {
+  maxPage: { short: 'Neighbors per page', format: count },
+  maxHops: { short: 'Max hops', format: count },
+  timeoutMs: { short: 'Timeout', format: seconds },
+  pathResultsCap: { short: 'Path results cap', format: count },
+  userConcurrency: { short: 'Concurrent reads per user', format: count },
+  sourceConcurrency: { short: 'Concurrent reads per source', format: count },
+  queueWaitMs: { short: 'Slot wait', format: seconds },
+  heavyOpThreshold: { short: 'Warning threshold', format: count },
+};

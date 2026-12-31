@@ -12,7 +12,7 @@ import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
-import { OVERVIEW_PART_TIMEOUT_MS, adminOverview } from './admin-overview.js';
+import { OVERVIEW_PART_TIMEOUT_MS, OVERVIEW_TIMEOUT_MS, adminOverview } from './admin-overview.js';
 
 const ADMIN: Principal = { ...LOCAL_IDENTITY.principal, id: '0192f000-0000-7000-8000-000000000900', role: 'administrator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
 
@@ -127,7 +127,7 @@ describe('the overview of the console', () => {
     expect(answer.json()).toMatchObject({ readsToday: 0, recentChanges: null, emergencySignIns: null });
   });
 
-  it('answers within one part\u2019s time when every part hangs, so a browser still gets what it can', async () => {
+  it('answers within the whole time when every part hangs, so a browser still gets what it can', async () => {
     vi.useFakeTimers();
     try {
       const never = () => new Promise<never>(() => undefined);
@@ -135,11 +135,31 @@ describe('the overview of the console', () => {
         { directory: never, store: { ...memoryStoreWith({ sources: [] }), countTrail: never, listTrailEvents: never, listTrailMonths: never }, mapping: hiddenMapping(undefined, { mode: 'user_based' }), policy: createRolePolicy(), audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => 0 },
         { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
       );
-      await vi.advanceTimersByTimeAsync(OVERVIEW_PART_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(OVERVIEW_TIMEOUT_MS);
       await expect(pending).resolves.toEqual({ users: null, readsToday: null, denied: null, recentChanges: null, emergencySignIns: null });
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('reads one part at a time, so that one view holds one connection of the store', async () => {
+    let open = 0;
+    let most = 0;
+    const slow = async <T,>(value: T) => {
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      open -= 1;
+      return value;
+    };
+    await adminOverview(
+      {
+        directory: () => slow({ mode: 'user_based' as const, total: 0, active: 0, accounts: [] }),
+        store: { ...memoryStoreWith({ sources: [] }), countTrail: () => slow({ events: 0, requests: 0 }), listTrailEvents: () => slow([]), listTrailMonths: () => slow([]) },
+        mapping: hiddenMapping(undefined, { mode: 'user_based' }), policy: createRolePolicy(), audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => 0,
+      },
+      { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
+    );
+    expect(most).toBe(1);
   });
 
   it('counts reads from UTC midnight and refusals from exactly 24 hours before now', async () => {
@@ -149,8 +169,8 @@ describe('the overview of the console', () => {
       { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
     );
     expect(asked.map(({ since, before, results }) => [since, before, results])).toEqual([
-      ['2026-03-02T00:00:00.000Z', '2026-03-03T00:00:00.000Z', ['success', 'partial']],
       ['2026-03-01T10:15:30.500Z', '2026-03-02T10:15:30.501Z', ['denied']],
+      ['2026-03-02T00:00:00.000Z', '2026-03-03T00:00:00.000Z', ['success', 'partial']],
     ]);
   });
 

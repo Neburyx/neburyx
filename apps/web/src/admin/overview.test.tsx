@@ -847,7 +847,8 @@ describe('the recent changes', () => {
 
   it.each<[string, Partial<AdminAuditEvent>, string]>([
     ['admin.settings.update', { resource: setting, details: [detail('settingBefore', 'on'), detail('settingAfter', 'off')] }, `Feature switch · ${SETTING_NAMES['features.ask']} · off`],
-    ['admin.limits.update', { source: demo, details: [detail('limitsVersion', 3), detail('maxHops', '4 to 3')] }, 'Query budget · demo · Max hops for paths 4 → 3'],
+    ['admin.limits.update', { source: demo, details: [detail('limitsVersion', 3), detail('maxHops', '4 to 3')] }, 'Query budget · demo · max hops 4 → 3'],
+    ['admin.limits.update', { source: demo, details: [detail('limitsVersion', 2), detail('timeoutMs', '8000 to 5000'), detail('queueWaitMs', 'none to 2000')] }, 'Query budget · demo · timeout 8 s → 5 s, slot wait 2 s'],
     ['admin.grants.update', { source: demo, resource: jordan, details: [detail('change', 'granted'), { field: 'viewSensitive', value: false }] }, 'Role grant · Jordan Pike · added demo'],
     ['admin.grants.update', { source: demo, resource: jordan, details: [detail('change', 'granted'), { field: 'viewSensitive', value: true }] }, 'Role grant · Jordan Pike · added demo with sensitive values'],
     // a sign-in and an acceptance are the person's own event, on themselves or on the link
@@ -916,6 +917,13 @@ describe('the emergency sign-in notice', () => {
     expect((await panel()).textContent).toContain('2 Mar 2026 09:12 UTC · from 192.0.2.7');
     expect(notice.getByRole('link', { name: 'Open audit log · Break-glass sign-in' }).getAttribute('href')).toBe(address('2026-03-02', '2026-03-02'));
     expect(notice.queryByText(/Months with one/)).toBeNull();
+  });
+
+  it('offers no list for a single month, and opens that whole month so that every sign-in of it is listed', async () => {
+    show(answering(numbers({ emergencySignIns: { newest, months: ['2026-03'] } })));
+    await overview();
+    expect((await within(await panel()).findByRole('link', { name: 'Open audit log · Break-glass sign-in' })).getAttribute('href')).toBe(address('2026-03-01', '2026-03-31'));
+    expect(within(await panel()).queryByText(/Months with one/)).toBeNull();
   });
 
   it('offers every month that holds one, each as a whole month of the Audit log', async () => {

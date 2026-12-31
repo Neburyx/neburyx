@@ -15,21 +15,18 @@ import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
 import { IN_SECONDS, movedOnto, readDraft, textOf, type LimitDraft } from './budget-draft.js';
 import { ChangeRow } from './change-list.js';
 import { ChangedElsewhere } from './changed-elsewhere.js';
-import { LIMIT_NAMES } from './limit-names.js';
+import { LIMIT_FORMS, LIMIT_NAMES } from './limit-names.js';
 import './admin-budgets.css';
 
-const count = (value: number) => value.toLocaleString('en-US');
-const seconds = (value: number) => `${value / 1000} s`;
-
-const LIMITS: Record<AdminLimitKey, { readonly label: string; readonly short: string; readonly format: (value: number) => string; readonly note?: string }> = {
-  maxPage: { label: LIMIT_NAMES.maxPage, short: 'Neighbors per page', format: count },
-  maxHops: { label: LIMIT_NAMES.maxHops, short: 'Max hops', format: count },
-  timeoutMs: { label: LIMIT_NAMES.timeoutMs, short: 'Timeout', format: seconds },
-  pathResultsCap: { label: LIMIT_NAMES.pathResultsCap, short: 'Path results cap', format: count },
-  userConcurrency: { label: LIMIT_NAMES.userConcurrency, short: 'Concurrent reads per user', format: count, note: 'per source, per user' },
-  sourceConcurrency: { label: LIMIT_NAMES.sourceConcurrency, short: 'Concurrent reads per source', format: count, note: 'all users together' },
-  queueWaitMs: { label: LIMIT_NAMES.queueWaitMs, short: 'Slot wait', format: seconds, note: 'then "source busy, retry"' },
-  heavyOpThreshold: { label: LIMIT_NAMES.heavyOpThreshold, short: 'Warning threshold', format: count, note: 'matches before a read asks to be confirmed' },
+const LIMITS: Record<AdminLimitKey, { readonly label: string; readonly note?: string }> = {
+  maxPage: { label: LIMIT_NAMES.maxPage,  },
+  maxHops: { label: LIMIT_NAMES.maxHops,  },
+  timeoutMs: { label: LIMIT_NAMES.timeoutMs,  },
+  pathResultsCap: { label: LIMIT_NAMES.pathResultsCap,  },
+  userConcurrency: { label: LIMIT_NAMES.userConcurrency, note: 'per source, per user' },
+  sourceConcurrency: { label: LIMIT_NAMES.sourceConcurrency, note: 'all users together' },
+  queueWaitMs: { label: LIMIT_NAMES.queueWaitMs, note: 'then "source busy, retry"' },
+  heavyOpThreshold: { label: LIMIT_NAMES.heavyOpThreshold, note: 'matches before a read asks to be confirmed' },
 };
 
 const ORIGINS: Record<AdminLimit['origin'], string> = {
@@ -41,7 +38,7 @@ const ORIGINS: Record<AdminLimit['origin'], string> = {
 
 /** The threshold has a ceiling of the configuration file and none of the product's. */
 function boundsOf({ key, productCeiling, mappingCeiling }: AdminLimit): (string | undefined)[] {
-  const { format } = LIMITS[key];
+  const { format } = LIMIT_FORMS[key];
   if (key === 'heavyOpThreshold') {
     if (mappingCeiling !== null) return [`Ceiling ${format(mappingCeiling)}, set in the configuration file`];
     return [productCeiling === null ? undefined : `Ceiling ${format(productCeiling)}, the default; the configuration file can raise it`];
@@ -60,7 +57,8 @@ interface LimitRowProps {
 
 function LimitRow({ limit, text, error, edited, busy, type }: LimitRowProps) {
   const { key } = limit;
-  const { label, format, note } = LIMITS[key];
+  const { label, note } = LIMITS[key];
+  const { format } = LIMIT_FORMS[key];
   const id = `budget-${key}`;
   const bounds = [...boundsOf(limit), note].filter((part) => part !== undefined);
   const unit = IN_SECONDS.has(key) ? 's' : undefined;
@@ -217,8 +215,8 @@ function Version({ saved }: { readonly saved: AdminLimitVersion }) {
       {saved.changes.length === 0 ? <li>No limit changed</li> : null}
       {saved.changes.map(({ key, from, to }) => (
         <li key={key}>
-          {LIMITS[key].short} {from === null ? '' : `${LIMITS[key].format(from)} → `}
-          {LIMITS[key].format(to)}
+          {LIMIT_FORMS[key].short} {from === null ? '' : `${LIMIT_FORMS[key].format(from)} → `}
+          {LIMIT_FORMS[key].format(to)}
         </li>
       ))}
     </ChangeRow>

@@ -46,6 +46,10 @@
   font-size: var(--font-size-small);
 }
 
+.overview-card p.overview-denied {
+  font-size: var(--font-size-caption);
+}
+
 .overview-card p.overview-failing {
   color: var(--color-danger);
 }
@@ -131,7 +135,7 @@
 }
 
 .overview-change {
-  grid-template-columns: 6rem minmax(0, 1fr);
+  grid-template-columns: 4.5rem minmax(0, 1fr);
 }
 
 .overview-change p {

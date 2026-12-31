@@ -65,6 +65,8 @@ function EmergencySignIn({ signIns }: { readonly signIns: OverviewEmergencySignI
   const { newest, months } = signIns;
   if (newest === null) return null;
   const day = newest.at.slice(0, 10);
+  // more than one sign-in in a single month: that month is opened, so that none is left out
+  const [only] = months.length === 1 ? months : [];
   return (
     <li className="overview-row">
       <span className="pill overview-notice-pill">Notice</span>
@@ -74,7 +76,7 @@ function EmergencySignIn({ signIns }: { readonly signIns: OverviewEmergencySignI
           Emergency administrator signed in · <time dateTime={newest.at}>{utcDay(newest.at)} {newest.at.slice(11, 16)} UTC</time>
           {newest.clientAddress === null ? null : <> · from {newest.clientAddress}</>}
         </p>
-        {months.length === 0 ? null : (
+        {months.length < 2 ? null : (
           <p className="overview-months">
             Months with one:{' '}
             {months.map((month) => (
@@ -83,7 +85,7 @@ function EmergencySignIn({ signIns }: { readonly signIns: OverviewEmergencySignI
           </p>
         )}
       </div>
-      <Link to={signInsOf(day, day)} aria-label="Open audit log · Break-glass sign-in">
+      <Link to={only === undefined ? signInsOf(day, day) : signInsOf(`${only}-01`, lastDayOf(only))} aria-label="Open audit log · Break-glass sign-in">
         Open audit log <span aria-hidden="true">→</span>
       </Link>
     </li>
@@ -184,7 +186,7 @@ function Denied({ denied, waiting }: { readonly denied: AdminOverviewResponse['d
         <>
           <strong>{count(denied.count)}</strong>
           {last === null ? null : (
-            <p>
+            <p className="overview-denied">
               Last: {last.role === null ? 'No role' : AUDIT_ROLE_NAMES[last.role]} · {actionName(last.action)} · <time dateTime={last.at}>{last.at.slice(11, 16)} UTC</time>
             </p>
           )}
@@ -250,7 +252,7 @@ function useOverviewAnswer() {
   return { shown, waiting, failed: failure === undefined ? null : <FailureBox failure={failure} retry={retry} /> };
 }
 
-const DESCRIPTION = 'State of this installation, read through the same paths as the API. They cover what you can access; some refused and denied requests are not counted.';
+const DESCRIPTION = 'State of this installation, read through the same paths as the API. The counts cover what you can access; some refused and denied requests are not counted.';
 
 function OverviewPage() {
   const shell = useShellData();

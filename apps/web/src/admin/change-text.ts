@@ -1,5 +1,15 @@
-import { SETTING_NAMES, actionName, type AdminAuditEvent, type SettingKey } from '@neburyx/contracts';
-import { detailName, detailValue } from './audit-labels.js';
+import { adminLimitKeys, SETTING_NAMES, actionName, type AdminAuditDetail, type AdminAuditEvent, type SettingKey } from '@neburyx/contracts';
+import { detailValue } from './audit-labels.js';
+import { LIMIT_FORMS } from './limit-names.js';
+
+/** One limit of a save, as the Change history writes it: the Audit log releases it as `8000 to 5000`, or `none to 5000` for a first one. */
+function limitChange({ field, value }: AdminAuditDetail): string[] {
+  const key = adminLimitKeys.find((each) => each === field);
+  if (key === undefined) return [];
+  const { short, format } = LIMIT_FORMS[key];
+  const [from, to] = String(value).split(' to ').map((part) => (part === 'none' ? undefined : format(Number(part))));
+  return to === undefined ? [] : [`${short.toLowerCase()} ${from === undefined ? '' : `${from} → `}${to}`];
+}
 
 type Say = (event: AdminAuditEvent, facts: { readonly source: string | undefined; readonly person: string | undefined; readonly of: (field: string) => string | undefined }) => string | undefined;
 
@@ -24,7 +34,7 @@ const SENTENCES: Readonly<Record<string, Say>> = {
     return key === undefined || key === null || !Object.hasOwn(SETTING_NAMES, key) || to === undefined ? undefined : `Feature switch · ${SETTING_NAMES[key as SettingKey]} · ${to}`;
   },
   'admin.limits.update': (event, { source }) => {
-    const changed = event.details.filter((detail) => detail.field !== 'limitsVersion').map((detail) => `${detailName(detail)} ${detailValue(detail).replace(' to ', ' → ')}`);
+    const changed = event.details.flatMap(limitChange);
     return source === undefined || changed.length === 0 ? undefined : `Query budget · ${source} · ${changed.join(', ')}`;
   },
   'admin.grants.update': (_event, { source, person, of }) => {

@@ -11,6 +11,8 @@ import { READ_ACTIONS } from './read-actions.js';
 
 /** The longest one part of the overview may take to read; past it the part is unknown. */
 export const OVERVIEW_PART_TIMEOUT_MS = 5_000;
+/** The longest the parts may take together, well within what a browser waits for an answer. */
+export const OVERVIEW_TIMEOUT_MS = 10_000;
 
 const DAY_MS = 86_400_000;
 const EMERGENCY_SIGN_IN = 'auth.break_glass.signin';
@@ -37,16 +39,19 @@ interface Call {
 
 /** The overview of the console. The caller is an Administrator already; this reads the application's database only. */
 export async function adminOverview(deps: Deps, { principal, traceId, confirm }: Call): Promise<AdminOverviewResponse> {
-  const timeoutMs = deps.timeoutMs ?? OVERVIEW_PART_TIMEOUT_MS;
+  const partMs = deps.timeoutMs ?? OVERVIEW_PART_TIMEOUT_MS;
+  const until = Date.now() + OVERVIEW_TIMEOUT_MS;
 
-  /** A part that fails or takes too long is null, never a zero. */
-  async function part<T>(name: string, read: () => Promise<T>): Promise<T | null> {
+  /** A part that fails or takes too long is null, never a zero; one there is no time left for is not started. */
+  async function part<T>(name: string, read: (timeoutMs: number) => Promise<T>): Promise<T | null> {
     let timer: NodeJS.Timeout | undefined;
     try {
+      const timeoutMs = Math.min(partMs, until - Date.now());
+      if (timeoutMs <= 0) throw new Error('no time left');
       const late = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('timed out')), timeoutMs);
       });
-      return await Promise.race([read(), late]);
+      return await Promise.race([read(timeoutMs), late]);
     } catch {
       deps.logger.warn({ event: 'overview.part_failed', part: name, traceId }, 'a part of the overview could not be read');
       return null;
@@ -55,7 +60,7 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     }
   }
 
-  const usersRead = part('users', async (): Promise<OverviewUsers> => {
+  const readUsers = () => part('users', async (timeoutMs): Promise<OverviewUsers> => {
     if (deps.directory === undefined) throw new Error('no user directory');
     const activeSince = new Date(deps.clock() - ADMIN_OVERVIEW_ACTIVE_DAYS * DAY_MS).toISOString();
     const read = await deps.directory({ after: undefined, limit: 0, readable: [], activeSince, timeoutMs });
@@ -69,9 +74,9 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
   const rangeOf = async (since: number, before: number) => ({ ...seenUnder(await scopeNow()), since: new Date(since).toISOString(), before: new Date(before).toISOString() });
 
-  const readsTodayRead = part('reads', async (): Promise<number> => (await deps.store.countTrail({ ...(await rangeOf(today, today + DAY_MS)), actions: READ_ACTIONS, results: ['success', 'partial'], peopleOnly: true, timeoutMs })).requests);
+  const readReadsToday = () => part('reads', async (timeoutMs): Promise<number> => (await deps.store.countTrail({ ...(await rangeOf(today, today + DAY_MS)), actions: READ_ACTIONS, results: ['success', 'partial'], peopleOnly: true, timeoutMs })).requests);
 
-  const deniedRead = part('denied', async (): Promise<OverviewDenied> => {
+  const readDenied = () => part('denied', async (timeoutMs): Promise<OverviewDenied> => {
     // an event stored this millisecond is inside the last day
     const range = await rangeOf(now - DAY_MS, now + 1);
     const { events } = await deps.store.countTrail({ ...range, results: ['denied'], timeoutMs });
@@ -81,7 +86,7 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     return { count: events, last: { role, action, at } };
   });
 
-  const recentChangesRead = part('changes', async (): Promise<AdminAuditEvent[]> => {
+  const readRecentChanges = () => part('changes', async (timeoutMs): Promise<AdminAuditEvent[]> => {
     // the days the Audit log can show at once, so that each change can be opened there
     const range = await rangeOf(today - (ADMIN_AUDIT_MAX_DAYS - 1) * DAY_MS, today + DAY_MS);
     const found = await deps.store.listTrailEvents({ ...range, actions: CHANGE_ACTIONS, result: 'success', after: undefined, limit: ADMIN_OVERVIEW_CHANGES, timeoutMs });
@@ -89,7 +94,7 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     return found.map((row) => auditEventOf(deps.mapping, row, seen));
   });
 
-  const emergencySignInsRead = part('emergency-sign-ins', async (): Promise<OverviewEmergencySignIns> => {
+  const readEmergencySignIns = () => part('emergency-sign-ins', async (timeoutMs): Promise<OverviewEmergencySignIns> => {
     // the whole retained history: an old sign-in with the emergency account is no less one to have noticed
     const range = await rangeOf(0, now + DAY_MS);
     const months = await deps.store.listTrailMonths({ ...range, actions: [EMERGENCY_SIGN_IN], results: ['success'], timeoutMs });
@@ -101,8 +106,12 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     return { newest: { at, clientAddress: typeof address === 'string' ? address : null }, months: more ? months.map(({ month }) => month) : [] };
   });
 
-  // the parts are read together: the whole answer takes no longer than the slowest, well within what a browser waits
-  const [users, readsToday, denied, recentChanges, emergencySignIns] = await Promise.all([usersRead, readsTodayRead, deniedRead, recentChangesRead, emergencySignInsRead]);
+  // one after another, so that a slow database has one connection of this view to give and not the pool; the dearest last
+  const users = await readUsers();
+  const denied = await readDenied();
+  const recentChanges = await readRecentChanges();
+  const readsToday = await readReadsToday();
+  const emergencySignIns = await readEmergencySignIns();
   const answer = adminOverviewResponseSchema.parse({ users, readsToday, denied, recentChanges, emergencySignIns });
   await confirm();
   if (scope !== undefined) {
