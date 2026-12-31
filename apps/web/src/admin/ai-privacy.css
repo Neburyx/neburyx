@@ -6,6 +6,12 @@
   overflow-wrap: anywhere;
 }
 
+.ai-privacy-side {
+  display: grid;
+  gap: var(--space-20);
+  min-width: 0;
+}
+
 @media (max-width: 900px) {
   .ai-privacy {
     grid-template-columns: minmax(0, 1fr);
@@ -13,6 +19,7 @@
 }
 
 .ai-privacy-main {
+  min-width: 0;
   display: grid;
   gap: var(--space-20);
 }
@@ -38,20 +45,6 @@
 .ai-privacy-facts dd {
   display: grid;
   margin: 0;
-}
-
-.ai-privacy-card h3 {
-  margin: var(--space-16) 0 var(--space-8);
-  font-size: var(--font-size-small);
-}
-
-.ai-privacy-card ul {
-  margin: 0;
-  padding-left: var(--space-20);
-}
-
-.ai-privacy-card li {
-  margin-bottom: var(--space-8);
 }
 
 .ai-privacy .ai-privacy-state {
@@ -194,6 +187,30 @@
   padding-top: var(--space-12);
 }
 
+.ai-privacy-model .ai-privacy-facts > div {
+  grid-template-columns: 5.875rem minmax(0, 1fr);
+  align-items: baseline;
+  padding: var(--space-4) 0;
+  border-top: 0;
+}
+
+.ai-privacy-model .ai-privacy-facts dd {
+  font-size: var(--font-size-body);
+}
+
+.ai-privacy-sent > p + p {
+  margin-top: var(--space-8);
+}
+
+.ai-privacy .ai-privacy-sent h3 {
+  margin: var(--space-16) 0 var(--space-8);
+}
+
+.ai-privacy-sent li,
+.ai-privacy-sent section > p {
+  margin-top: var(--space-8);
+}
+
 .ai-privacy-example {
   padding: var(--space-8) 0;
   border-top: var(--border-width) solid var(--color-border);
@@ -203,8 +220,19 @@
   cursor: pointer;
 }
 
+.ai-privacy .ai-privacy-example h3 {
+  margin: var(--space-12) 0 var(--space-4);
+  font-size: var(--font-size-small);
+}
+
 .ai-privacy-example pre {
+  max-height: 20rem;
+  overflow: auto;
   margin: 0;
+  padding: var(--space-12);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-family: var(--font-mono);
   font-size: var(--font-size-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

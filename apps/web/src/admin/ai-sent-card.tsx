@@ -46,8 +46,8 @@ export function SentCard({ policy }: { readonly policy: NonNullable<AdminAiDataR
   const features = policy.features.filter((item) => item.state === 'configured');
   const context = policy.assistantContext;
   return (
-    <section className="ai-privacy-card" aria-labelledby="ai-sent-title">
-      <h2 id="ai-sent-title">What is sent</h2>
+    <section className="ai-privacy-card ai-privacy-sent" aria-labelledby="ai-sent-title">
+      <h2 id="ai-sent-title">Data sent to the model</h2>
       {features.length === 0 ? (
         <p>Nothing is sent to a model while no AI feature is set up.</p>
       ) : (

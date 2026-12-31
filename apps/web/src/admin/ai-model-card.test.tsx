@@ -47,6 +47,7 @@ describe('the Model card of the AI and privacy page', () => {
       ['AI case summary', 'model-s', 'Not fully set up in the deployment settings'],
       ['Investigation assistant', 'Turned off in the deployment settings'],
       ['Set in', 'deployment settings · read-only here'],
+      ['Sends', 'See “Data sent to the model” below'],
       ['Tracing of the assistant’s tool steps', 'Off'],
     ]);
   });
@@ -99,9 +100,9 @@ describe('the Model card of the AI and privacy page', () => {
   });
 });
 
-const sent = async () => (await screen.findByRole('heading', { name: 'What is sent' })).closest('section') as HTMLElement;
+const sent = async () => (await screen.findByRole('heading', { name: 'Data sent to the model' })).closest('section') as HTMLElement;
 
-describe('the What is sent card', () => {
+describe('the Data sent to the model card', () => {
   const all = policy({
     features: [
       { feature: 'ask', state: 'configured', model: 'model-a' },
@@ -146,16 +147,16 @@ describe('the What is sent card', () => {
   it('is not there without an AI feature, before an answer or after lost access', async () => {
     show(ok(null));
     await screen.findByText('No AI feature is part of this deployment.');
-    expect(screen.queryByRole('heading', { name: 'What is sent' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Data sent to the model' })).toBeNull();
   });
 });
 
-describe('the Example requests card', () => {
+describe('the What the model receives card', () => {
   const examples: Policy['examples'] = [{ feature: 'ask', title: 'Ask: a question', sections: [{ title: 'Instructions', text: '[your classification instructions]' }, { title: 'Content', text: 'Which groups is item-1 a member of?' }] }];
 
   it('says the data is made up and opens an example from the keyboard', async () => {
     show(ok(policy({ examples })));
-    const region = (await screen.findByRole('heading', { name: 'Example requests' })).closest('section') as HTMLElement;
+    const region = (await screen.findByRole('heading', { name: 'What the model receives' })).closest('section') as HTMLElement;
     expect(within(region).getByText('Made-up data, put together the way a real request is. Where a real request holds text from a file of yours, the example shows its name in square brackets. Which reads a tool step offers depends on the deployment, the source and the person, so the example of tool steps shows a sample.')).toBeTruthy();
     const disclosure = within(region).getByText('Ask: a question').closest('details') as HTMLDetailsElement;
     expect(disclosure.open).toBe(false);
@@ -165,9 +166,20 @@ describe('the Example requests card', () => {
     expect(within(region).getByText('[your classification instructions]')).toBeTruthy();
   });
 
+  it('stands before the latest changes and gives each long block a name a keyboard can reach', async () => {
+    show(ok(policy({ examples })));
+    await screen.findByRole('heading', { name: 'What the model receives' });
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(titles).toEqual(['Features', 'Model', 'Data sent to the model', 'What the model receives', 'Latest changes']);
+    await userEvent.click(screen.getByText('Ask: a question'));
+    const block = screen.getByRole('region', { name: 'Ask: a question: Content' });
+    block.focus();
+    expect(document.activeElement).toBe(block);
+  });
+
   it('is absent where there is no example', async () => {
     show(ok(policy()));
-    await screen.findByRole('heading', { name: 'What is sent' });
-    expect(screen.queryByRole('heading', { name: 'Example requests' })).toBeNull();
+    await screen.findByRole('heading', { name: 'Data sent to the model' });
+    expect(screen.queryByRole('heading', { name: 'What the model receives' })).toBeNull();
   });
 });

@@ -208,26 +208,27 @@ function Features({ settings, reload }: { readonly settings: AdminSettingsRespon
 function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse; readonly reload: () => void }) {
   return (
     <div className="ai-privacy">
-      <div className="ai-privacy-main">
-        <Features settings={settings} reload={reload} />
-        <ModelCard />
-      </div>
-      <section className="ai-privacy-card" aria-labelledby="ai-changes-title">
-        <h2 id="ai-changes-title">Latest changes</h2>
-        {settings.changes.length === 0 ? (
-          <p>No changes yet</p>
-        ) : (
-          <ol className="change-list">
-            {settings.changes.map((change) => (
-              <ChangeRow key={`${change.key} ${change.version}`} by={change.by} at={change.at}>
-                <li>
-                  {FEATURES[change.key].name}: {onOrOff(change.from)} → {onOrOff(change.to)}
-                </li>
-              </ChangeRow>
-            ))}
-          </ol>
-        )}
-      </section>
+      <ModelCard
+        features={<Features settings={settings} reload={reload} />}
+        changes={
+        <section className="ai-privacy-card" aria-labelledby="ai-changes-title">
+          <h2 id="ai-changes-title">Latest changes</h2>
+          {settings.changes.length === 0 ? (
+            <p>No changes yet</p>
+          ) : (
+            <ol className="change-list">
+              {settings.changes.map((change) => (
+                <ChangeRow key={`${change.key} ${change.version}`} by={change.by} at={change.at}>
+                  <li>
+                    {FEATURES[change.key].name}: {onOrOff(change.from)} → {onOrOff(change.to)}
+                  </li>
+                </ChangeRow>
+              ))}
+            </ol>
+          )}
+        </section>
+        }
+      />
     </div>
   );
 }

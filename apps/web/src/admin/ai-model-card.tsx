@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect } from 'react';
+import { useCallback, useLayoutEffect, type ReactNode } from 'react';
 import type { AdminAiDataResponse, AiDataFeature, AiTracing } from '@neburyx/contracts';
 import { boundedRead } from '../api/read-wait.js';
 import { useApiClient } from '../api/client-context.js';
@@ -51,6 +51,12 @@ function Model({ policy }: { readonly policy: AdminAiDataResponse['policy'] }) {
         <dt>Set in</dt>
         <dd>deployment settings · read-only here</dd>
       </div>
+      {features.some((item) => item.state === 'configured') ? (
+        <div>
+          <dt>Sends</dt>
+          <dd>See “Data sent to the model” below</dd>
+        </div>
+      ) : null}
       {tracing === null ? null : (
         <div>
           <dt>Tracing of the assistant’s tool steps</dt>
@@ -64,7 +70,7 @@ function Model({ policy }: { readonly policy: AdminAiDataResponse['policy'] }) {
   );
 }
 
-export function ModelCard() {
+export function ModelCard({ features, changes }: { readonly features: ReactNode; readonly changes: ReactNode }) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminAiData(own), signal), [client]);
   const { state, reload } = useRequest(load);
@@ -75,27 +81,36 @@ export function ModelCard() {
   useLayoutEffect(() => {
     if (failure !== undefined && refused) refuseAdminRead?.(failure);
   }, [failure, refused, refuseAdminRead]);
-  if (refused) return null;
+  if (refused)
+    return (
+      <>
+        <div className="ai-privacy-main">{features}</div>
+        <div className="ai-privacy-side">{changes}</div>
+      </>
+    );
+  const policy = answer?.policy ?? null;
   return (
     <>
-      <section className="ai-privacy-card" aria-labelledby="ai-model-title">
-        <h2 id="ai-model-title">Model</h2>
-        {failure === undefined ? null : <FailureBox failure={failure} prefix={answer === undefined ? 'Could not read the model settings. ' : 'Could not refresh the model settings. '} retry={{ name: RETRY_NAMES.aiData, run: reload }} />}
-        {answer === undefined ? (
-          failure === undefined ? <p role="status">Loading the model settings</p> : null
-        ) : (
-          <>
-            {failure !== undefined ? <p>Last known model settings</p> : null}
-            <Model policy={answer.policy} />
-          </>
-        )}
-      </section>
-      {answer?.policy == null ? null : (
-        <>
-          <SentCard policy={answer.policy} />
-          <ExamplesCard examples={answer.policy.examples} />
-        </>
-      )}
+      <div className="ai-privacy-main">
+        {features}
+        <section className="ai-privacy-card ai-privacy-model" aria-labelledby="ai-model-title">
+          <h2 id="ai-model-title">Model</h2>
+          {failure === undefined ? null : <FailureBox failure={failure} prefix={answer === undefined ? 'Could not read the model settings. ' : 'Could not refresh the model settings. '} retry={{ name: RETRY_NAMES.aiData, run: reload }} />}
+          {answer === undefined ? (
+            failure === undefined ? <p role="status">Loading the model settings</p> : null
+          ) : (
+            <>
+              {failure !== undefined ? <p>Last known model settings</p> : null}
+              <Model policy={answer.policy} />
+            </>
+          )}
+        </section>
+        {policy === null ? null : <SentCard policy={policy} />}
+      </div>
+      <div className="ai-privacy-side">
+        {policy === null ? null : <ExamplesCard examples={policy.examples} />}
+        {changes}
+      </div>
     </>
   );
 }
