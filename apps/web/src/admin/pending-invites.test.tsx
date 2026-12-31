@@ -19,11 +19,12 @@ const page = (more: Partial<AdminInvitesResponse> = {}): ApiResult<AdminInvitesR
 });
 const refused = (code: 'ACCESS_DENIED' | 'AUDIT_UNAVAILABLE' | 'CURSOR_INVALIDATED'): ApiResult<AdminInvitesResponse> => ({ ok: false, failure: { code, message: code, retryable: code === 'AUDIT_UNAVAILABLE', traceId: 't' } });
 
-function open(answers: ApiResult<AdminInvitesResponse>[], mode: 'user_based' | 'sso' = 'user_based') {
+function open(answers: ApiResult<AdminInvitesResponse>[], mode: 'user_based' | 'sso' = 'user_based', revoke: ApiClient['revokeAdminInvite'] = async () => ({ ok: true, value: null })) {
   const asked: (string | undefined)[] = [];
   const client: ApiClient = {
     ...clientWith({ me: me({ identityMode: mode }), sources: [source('demo')] }),
     getAdminUsers: async () => users(mode),
+    revokeAdminInvite: revoke,
     getAdminInvites: async (cursor) => {
       asked.push(cursor);
       return answers.shift() ?? page();
@@ -43,7 +44,7 @@ describe('pending invites', () => {
     await tab();
     const table = await screen.findByRole('table', { name: 'Pending invites' });
     const [, first, second] = within(table).getAllByRole('row');
-    expect(first?.textContent).toBe('leah.novak@example.testInvestigatorAvery Quinn31 Oct 202610:30 UTCNot used');
+    expect(first?.textContent).toBe('leah.novak@example.testInvestigatorAvery Quinn31 Oct 202610:30 UTCNot usedRevoke');
     expect(second?.textContent).toBe('dana.choInvestigatorHost commandExpired29 Oct 202628 Oct 202611:12 UTCUsed');
     expect(screen.getByRole('button', { name: 'Pending invites · 1' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: 'Users · 4' })).toBeTruthy();
@@ -84,6 +85,48 @@ describe('pending invites', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refresh users' }));
     await screen.findByRole('alert');
     expect(document.body.textContent).not.toContain('leah.novak');
+  });
+
+  const revoking = async (answer: ApiResult<null>, after: ApiResult<AdminInvitesResponse> = page({ items: [] })) => {
+    const sent: string[] = [];
+    open([page(), after], 'user_based', async (id) => {
+      sent.push(id);
+      return answer;
+    });
+    await tab();
+    const opener = await screen.findByRole('button', { name: 'Revoke the invite for leah.novak@example.test' });
+    await userEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Revoke invite' });
+    expect(dialog.textContent).toContain('Revoke the invite for leah.novak@example.test? The link stops working.');
+    return { sent, opener, dialog };
+  };
+
+  it('offers Revoke on open invites only, asks first, and reads the list again once revoked', async () => {
+    const { sent, opener, dialog } = await revoking({ ok: true, value: null });
+    expect(screen.getAllByRole('button', { name: /^Revoke the invite/, hidden: true })).toHaveLength(1);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(sent).toEqual([]);
+    expect(document.activeElement).toBe(opener);
+    await userEvent.click(opener);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke invite' }));
+    expect((await screen.findByText('The invite for leah.novak@example.test was revoked.')).getAttribute('role')).toBe('status');
+    expect(sent).toEqual([row.id]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText('No invites in the last 30 days.')).toBeTruthy();
+  });
+
+  it('says an invite was already used and reads the list again', async () => {
+    const { dialog } = await revoking({ ok: false, failure: { code: 'CONFLICT', message: 'The invite was already used.', retryable: false, traceId: 't', details: { reason: 'invite-used' } } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke invite' }));
+    expect(await screen.findByText(/already used/)).toBeTruthy();
+    expect(await screen.findByText('No invites in the last 30 days.')).toBeTruthy();
+  });
+
+  it('keeps the dialog and the row when the revocation cannot be recorded', async () => {
+    const { dialog } = await revoking({ ok: false, failure: { code: 'AUDIT_UNAVAILABLE', message: 'The action could not be recorded.', retryable: true, traceId: 't' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke invite' }));
+    expect((await within(dialog).findByRole('alert')).textContent).not.toBe('');
+    expect(screen.getByText('leah.novak@example.test', { selector: 'th' })).toBeTruthy();
   });
 
   it('has no tab where people sign in through single sign-on', async () => {

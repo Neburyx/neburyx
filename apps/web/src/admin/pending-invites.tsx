@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AdminInviteRow } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
-import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
+import { ConfirmDialog } from '../lifecycle/confirm-dialog.js';
+import { messageOf } from '../lifecycle/status-flow.js';
+import { FailureBox } from '../failure-box.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { AdminTabs, type AdminViews } from './admin-tabs.js';
@@ -22,15 +24,58 @@ function When({ at, prefix }: { readonly at: string; readonly prefix?: string })
   );
 }
 
-function Row({ invite }: { readonly invite: AdminInviteRow }) {
+const nameOf = (invite: AdminInviteRow): string => invite.email ?? invite.signInName;
+
+/** Asks before an invite is taken back. A refusal that says the invite is no longer open closes the dialog and is said on the list. */
+function RevokeDialog({ invite, onClose, onSettled }: { readonly invite: AdminInviteRow; readonly onClose: () => void; readonly onSettled: (said: string) => void }) {
+  const client = useApiClient();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const revoke = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    const result = await client.revokeAdminInvite(invite.id);
+    setBusy(false);
+    if (result.ok) return onSettled(PENDING_COPY.revoked(nameOf(invite)));
+    const { failure } = result;
+    if (failure.code === 'CONFLICT' || failure.code === 'NOT_FOUND') return onSettled(messageOf(failure));
+    setProblem(messageOf(failure));
+  };
+  return (
+    <ConfirmDialog
+      title={PENDING_COPY.revokeTitle}
+      confirmLabel={PENDING_COPY.revokeTitle}
+      busyLabel={PENDING_COPY.revoking}
+      busy={busy}
+      canConfirm
+      initialFocus="cancel"
+      lockWhileBusy
+      onConfirm={() => void revoke()}
+      onClose={onClose}
+      {...(problem === undefined ? {} : { message: problem })}
+    >
+      <p>{PENDING_COPY.revokeQuestion(nameOf(invite))}</p>
+    </ConfirmDialog>
+  );
+}
+
+function Row({ invite, onRevoke }: { readonly invite: AdminInviteRow; readonly onRevoke: (opener: HTMLButtonElement) => void }) {
   return (
     <tr>
-      <th scope="row">{invite.email ?? invite.signInName}</th>
+      <th scope="row">{nameOf(invite)}</th>
       <td>{roleName(invite.role)}</td>
       <td>{invite.issuer.kind === 'host' ? PENDING_COPY.host : invite.issuer.name}</td>
       <td>{invite.expired ? <When at={invite.expiresAt} prefix={PENDING_COPY.expired} /> : <When at={invite.expiresAt} />}</td>
       <td>{invite.usedAt === null ? PENDING_COPY.unused : <When at={invite.usedAt} />}</td>
-      <td>{invite.usedAt === null ? null : <span className="admin-user-email">{PENDING_COPY.used}</span>}</td>
+      <td>
+        {invite.usedAt !== null ? (
+          <span className="admin-user-email">{PENDING_COPY.used}</span>
+        ) : invite.expired ? null : (
+          <button type="button" className="admin-user-view" aria-label={`${PENDING_COPY.revoke} the invite for ${nameOf(invite)}`} onClick={(event) => onRevoke(event.currentTarget)}>
+            {PENDING_COPY.revoke}
+          </button>
+        )}
+      </td>
     </tr>
   );
 }
@@ -50,6 +95,10 @@ function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) 
   const { state, reload } = useRequest(load);
   const { reloadMe, refuseAdminRead } = useShellData();
   const [inviting, setInviting] = useState(false);
+  const [revoking, setRevoking] = useState<AdminInviteRow>();
+  const [said, setSaid] = useState<string>();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const inviteButton = useRef<HTMLButtonElement>(null);
   const answer = answeredData(state);
   const failure = retainedFailure(state);
   const refused = failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED';
@@ -89,12 +138,13 @@ function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) 
         <button type="button" className="secondary" onClick={reload}>
           {USERS_COPY.refresh}
         </button>
-        <button type="button" className="primary" onClick={() => setInviting(true)}>
+        <button ref={inviteButton} type="button" className="primary" onClick={() => setInviting(true)}>
           {INVITE_COPY.open}
         </button>
       </div>
       {failure === undefined ? null : <FailureBox failure={failure} prefix={USERS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.users, run: reload }} />}
       {state.phase === 'loading' ? <p role="status">{answer === undefined ? PENDING_COPY.loading : USERS_COPY.refreshing}</p> : null}
+      {said === undefined ? null : <p role="status">{said}</p>}
       {answer === undefined ? null : answer.items.length === 0 ? (
         <p>{PENDING_COPY.none}</p>
       ) : (
@@ -107,7 +157,17 @@ function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) 
               </tr>
             </thead>
             <tbody>
-              {answer.items.map((invite) => <Row key={invite.id} invite={invite} />)}
+              {answer.items.map((invite) => (
+                <Row
+                  key={invite.id}
+                  invite={invite}
+                  onRevoke={(button) => {
+                    opener.current = button;
+                    setSaid(undefined);
+                    setRevoking(invite);
+                  }}
+                />
+              ))}
             </tbody>
           </table>
         </section>
@@ -128,6 +188,22 @@ function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) 
         </nav>
       )}
       <p className="admin-user-line">{PENDING_COPY.links}</p>
+      {revoking === undefined ? null : (
+        <RevokeDialog
+          invite={revoking}
+          onClose={() => {
+            setRevoking(undefined);
+            opener.current?.focus();
+          }}
+          onSettled={(text) => {
+            setRevoking(undefined);
+            setSaid(text);
+            // the row and its button leave with the next read
+            inviteButton.current?.focus();
+            reload();
+          }}
+        />
+      )}
       {inviting ? <InviteUserDialog onClose={() => { setInviting(false); reload(); }} /> : null}
     </div>
   );

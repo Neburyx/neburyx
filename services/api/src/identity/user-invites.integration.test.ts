@@ -233,3 +233,75 @@ describe('the list of invites', () => {
     expect(failure(await listed(sso, other))).toEqual([404, 'NOT_FOUND', undefined]);
   });
 });
+
+const revoke = (site: Installation, session: Session | undefined, id: string) => site.call(session, { method: 'DELETE', url: `/v1/admin/invites/${id}` });
+const made = async (site: Installation, session: Session, name: string) => adminInviteCreatedSchema.parse((await invite(site, session, person(name))).json());
+const revocations = async (site: Installation) => (await site.sql("SELECT actor_id, resource_ref FROM audit_events WHERE action = 'user.invite.revoke'"));
+
+describe('revoking an invite', () => {
+  it('ends the link with one event, and leaves a used, expired or unknown one as it is', async () => {
+    const { site, admin } = await started();
+    const open = await made(site, admin, 'open.one');
+    const answer = await revoke(site, admin, open.id);
+    expect(answer.statusCode, answer.body).toBe(204);
+    expect(failure(await redeem(site, tokenOf(open.link)))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect((await pageOf(site, admin)).items.map((row) => row.id)).not.toContain(open.id);
+    expect(await revocations(site)).toEqual([{ actor_id: admin.userId, resource_ref: open.id }]);
+
+    expect(failure(await revoke(site, admin, open.id))).toEqual([409, 'CONFLICT', 'invite-closed']);
+    const late = await made(site, admin, 'late.one');
+    await age(site, late.id, "expires_at = now() - interval '1 second'");
+    expect(failure(await revoke(site, admin, late.id))).toEqual([409, 'CONFLICT', 'invite-closed']);
+    const used = await made(site, admin, 'used.one');
+    await age(site, used.id, 'used_at = now()');
+    expect(failure(await revoke(site, admin, used.id))).toEqual([409, 'CONFLICT', 'invite-used']);
+    const [recovery] = await site.sql("INSERT INTO user_invites (id, purpose, user_id, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'password_reset', $1, sha256('x'), $1, now(), now() + interval '1 hour') RETURNING id", [admin.userId]);
+    for (const id of [String(recovery?.['id']), '0192f000-0000-7000-8000-00000000ffff', 'nonsense']) expect(failure(await revoke(site, admin, id))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(await revocations(site)).toHaveLength(1);
+    expect((await site.sql('SELECT revoked_at FROM user_invites WHERE id = ANY($1::uuid[])', [[late.id, used.id, recovery?.['id']]])).map((row) => row['revoked_at'])).toEqual([null, null, null]);
+  });
+
+  it('keeps an invite open when its revocation cannot be written', async () => {
+    const { site, admin } = await started();
+    const open = await made(site, admin, 'morgan.example');
+    await refuseEvents(site, 'user.invite.revoke');
+    expect(failure(await revoke(site, admin, open.id))).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
+    expect((await redeem(site, tokenOf(open.link))).statusCode).toBe(200);
+  });
+
+  it('loses to a link accepted first, and writes one event when the issuer is disabled at the same time', async () => {
+    const { site, admin } = await started();
+    await another(site);
+    const first = await made(site, admin, 'morgan.example');
+    const lost = await whileChanging(site, first.id, 'UPDATE user_invites SET used_at = now() WHERE id = $1', () => revoke(site, admin, first.id));
+    expect(failure(lost)).toEqual([409, 'CONFLICT', 'invite-used']);
+
+    const second = await made(site, admin, 'riley.example');
+    const [answer] = await Promise.all([revoke(site, admin, second.id), site.command('disable', site.people.first)]);
+    expect([204, 401, 403]).toContain(answer.statusCode);
+    expect(await revocations(site)).toEqual([expect.objectContaining({ resource_ref: second.id })]);
+  });
+
+  it.each([
+    ['disabled', "UPDATE users SET status = 'disabled' WHERE id = $1"],
+    ['demoted', "UPDATE users SET role = 'investigator' WHERE id = $1"],
+  ])('changes nothing when the caller is %s while the request runs', async (_how, change) => {
+    const { site, admin } = await started();
+    const open = await made(site, admin, 'morgan.example');
+    const answer = await whileChanging(site, admin.userId, change, () => revoke(site, admin, open.id));
+    expect(answer.statusCode, answer.body).toBe(403);
+    expect(await revocations(site)).toEqual([]);
+  });
+
+  it('is for a signed-in Administrator alone', async () => {
+    const { site, admin } = await started();
+    const open = await made(site, admin, 'morgan.example');
+    expect((await revoke(site, { ...admin, proof: 'wrong' }, open.id)).statusCode).toBe(403);
+    expect((await revoke(site, undefined, open.id)).statusCode).toBeGreaterThanOrEqual(401);
+    for (const role of ['investigator', 'viewer']) {
+      await site.sql('UPDATE users SET role = $2 WHERE id = $1', [admin.userId, role]);
+      expect((await revoke(site, admin, open.id)).statusCode).toBe(403);
+    }
+    expect(await revocations(site)).toEqual([]);
+  });
+});

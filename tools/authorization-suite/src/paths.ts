@@ -67,6 +67,7 @@ export const PATHS: Readonly<Record<string, readonly string[]>> = {
     'GET /v1/admin/overview',
     'GET /v1/admin/users',
     'GET /v1/admin/invites',
+    'DELETE /v1/admin/invites/:id',
     'GET /v1/admin/audit',
     'POST /v1/admin/audit/exports',
     'GET /v1/admin/users/:id/grants',

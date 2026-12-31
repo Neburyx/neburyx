@@ -319,6 +319,8 @@ export interface ApiClient {
   /** Makes one invite; the answer alone holds its link. */
   postAdminInvite(body: AdminInviteRequest, signal?: AbortSignal): Promise<ApiResult<AdminInviteCreated>>;
   getAdminInvites(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminInvitesResponse>>;
+  /** Takes back one open invite; a 204 says it was. */
+  revokeAdminInvite(id: string, signal?: AbortSignal): Promise<ApiResult<null>>;
   putAdminUserGrants(userId: string, body: AdminUserGrantsRequest, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsSaved>>;
   putAuditRetention(body: AuditRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<AuditRetentionSetting>>;
   putDayRetention(key: DayRetentionKey, body: DayRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<DayRetentionSetting>>;
@@ -874,6 +876,14 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     getAdminUsers: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/users' : `/v1/admin/users?cursor=${encodeURIComponent(cursor)}`, adminUsersResponseSchema, signal),
     postAdminInvite: (body, signal) => request(fetcher, '/v1/admin/users', adminInviteCreatedSchema, signal, 'POST', body, { noStore: true }),
     getAdminInvites: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/invites' : `/v1/admin/invites?cursor=${encodeURIComponent(cursor)}`, adminInvitesResponseSchema, signal, undefined, undefined, { noStore: true }),
+    revokeAdminInvite: async (id, signal) => {
+      try {
+        const response = await fetcher(`/v1/admin/invites/${encodeURIComponent(id)}`, { method: 'DELETE', redirect: 'error', ...(signal === undefined ? {} : { signal }) });
+        return response.status === 204 ? { ok: true, value: null } : refusalOf(response.status, await response.text());
+      } catch {
+        return failed(wasAborted(signal) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
+      }
+    },
     getAdminUserGrants: (userId, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsResponseSchema, signal, undefined, undefined, { noStore: true }),
     putAdminUserGrants: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsSavedSchema, signal, 'PUT', body),
     getAdminAudit: (filters, signal) => {

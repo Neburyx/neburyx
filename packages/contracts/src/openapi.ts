@@ -1158,6 +1158,23 @@ export function buildOpenApiDocument(
           },
         },
       },
+      '/v1/admin/invites/{id}': {
+        delete: {
+          operationId: 'revokeAdminInvite',
+          summary: 'Takes back one open invite, for a signed-in Administrator of a user-based deployment',
+          description: 'The link stops working. The invite and its audit event are written together; a refused request changes nothing.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+          responses: {
+            '204': { description: 'The invite is taken back' },
+            '401': { description: 'UNAUTHENTICATED', content: jsonBody('ErrorResponse') },
+            '403': { description: 'ACCESS_DENIED', content: jsonBody('ErrorResponse') },
+            '404': { description: 'NOT_FOUND: no invite has this id, or this deployment keeps no accounts of its own', content: jsonBody('ErrorResponse') },
+            '409': { description: 'CONFLICT: the invite was already used (invite-used) or is no longer open (invite-closed), or the caller’s access changed', content: jsonBody('ErrorResponse') },
+            '500': { description: 'INTERNAL_ERROR', content: jsonBody('ErrorResponse') },
+            '503': { description: 'AUDIT_UNAVAILABLE: nothing was changed', content: jsonBody('ErrorResponse') },
+          },
+        },
+      },
       '/v1/admin/ai-data': {
         get: {
           operationId: 'getAdminAiData',

@@ -1,5 +1,6 @@
 import { ADMIN_INVITES_DAYS, ADMIN_INVITES_PAGE, adminInviteCreatedSchema, adminInviteRequestSchema, adminInvitesQuerySchema, adminInvitesResponseSchema, type AdminInviteCreated, type AdminInvitesResponse, type UserInvitesStore } from '@neburyx/contracts';
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
@@ -71,4 +72,15 @@ export async function invitesPage(store: UserInvitesStore | undefined, deps: Lis
   });
   await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: 'user.invite.list', result: 'success', traceId }, deps.logger);
   return answer;
+}
+
+/** Takes back one open invite; anything else leaves it as it is and writes no event. */
+export async function revokeConsoleInvite(store: UserInvitesStore | undefined, { principal, traceId, id, confirm }: { readonly principal: Principal; readonly traceId: string; readonly id: string; readonly confirm: () => Promise<void> }): Promise<void> {
+  if (store === undefined || !z.uuid().safeParse(id).success) throw new AppError('NOT_FOUND');
+  const revoked = await store.revoke({ id, actorId: principal.id, traceId, confirm });
+  if (revoked === 'revoked') return;
+  if (revoked === 'unknown') throw new AppError('NOT_FOUND');
+  if (revoked === 'not-allowed') throw new AppError('ACCESS_DENIED');
+  if (revoked === 'not-recorded') throw new AppError('AUDIT_UNAVAILABLE');
+  throw new AppError('CONFLICT', { reason: revoked === 'used' ? 'invite-used' : 'invite-closed' });
 }

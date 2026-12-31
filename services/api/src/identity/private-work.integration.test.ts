@@ -311,6 +311,7 @@ const ROUTES_WITHOUT_A_CALL: Readonly<Record<string, string>> = {
   'GET /v1/admin/overview': NO_ID,
   'GET /v1/admin/users': NO_ID,
   'GET /v1/admin/invites': NO_ID,
+  'DELETE /v1/admin/invites/:id': NO_ID,
   'GET /v1/admin/sources': NO_ID,
   'GET /v1/admin/policies/limits': NO_ID,
   'GET /v1/admin/ai-data': NO_ID,

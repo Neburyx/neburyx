@@ -80,7 +80,7 @@ import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
 import { adminOverview } from './overview/admin-overview.js';
 import { personGrants, savePersonGrants } from './directory/person-grants.js';
-import { inviteUser, invitesPage } from './directory/invites.js';
+import { inviteUser, invitesPage, revokeConsoleInvite } from './directory/invites.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
 import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
@@ -940,6 +940,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/admin/invites', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     const principal = await consoleAdministrator(request);
     return invitesPage(options.identity?.userInvites?.(), { cursors: listCursors, audit: readAuditOf(options.seams ?? communitySeams()), logger: options.logger }, { principal, traceId: request.id, query: request.query });
+  });
+
+  app.delete<{ Params: { id: string } }>('/v1/admin/invites/:id', { config: { permission: 'principal' } }, async (request, reply) => {
+    const principal = await consoleAdministrator(request);
+    await revokeConsoleInvite(options.identity?.userInvites?.(), { principal, traceId: request.id, id: request.params.id, confirm: beforeWriteOf(request) });
+    return reply.code(204).send();
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

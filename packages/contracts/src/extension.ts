@@ -868,10 +868,14 @@ export interface InviteListRead {
   readonly older: boolean;
 }
 
+/** `closed`: expired or taken back already. `unknown`: no invite has this id. */
+export type InviteRevoked = 'revoked' | 'used' | 'closed' | 'unknown' | 'not-allowed' | 'not-recorded';
+
 /** The invites of a user-based deployment; every change and its audit event are stored in one transaction. */
 export interface UserInvitesStore {
   issue(request: InviteIssue): Promise<InviteIssued>;
   list(request: InviteListRequest): Promise<InviteListRead>;
+  revoke(request: { readonly id: string; readonly actorId: string; readonly traceId: string; readonly confirm: () => Promise<void> }): Promise<InviteRevoked>;
 }
 
 export interface DirectoryRequest {

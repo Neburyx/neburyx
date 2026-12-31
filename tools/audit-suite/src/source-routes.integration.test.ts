@@ -390,6 +390,17 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('GET', '/v1/admin/invites'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/invites'))],
   },
+  'DELETE /v1/admin/invites/:id': {
+    success: [
+      signed('with the Administrator role', 204, [privileged('user.invite.revoke')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql(`INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at) VALUES ($1, 'invite', 'open.invite', 'Morgan Example', 'viewer', sha256($2::bytea), $3, now(), now() + interval '1 hour')`, [id, id, world.session.userId]);
+        return { method: 'DELETE', url: `/v1/admin/invites/${id}` };
+      }),
+    ],
+    refusal: [unsigned('DELETE', `/v1/admin/invites/${randomUUID()}`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'DELETE', url: `/v1/admin/invites/${randomUUID()}` }))],
+  },
   'GET /v1/admin/policies/limits': {
     success: [
       signed('with the Administrator role and a grant on the source', 200, [durable('admin.limits.read')], async (world) => {

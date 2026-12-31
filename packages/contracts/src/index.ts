@@ -9,7 +9,7 @@ export type { OpenApiDocument } from './openapi.js';
 export { EXTENSION_STREAM_MEDIA_TYPE, INVESTIGATION_LABEL_IDS_MAX, EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, SENSITIVE_TITLE_KEY, extensionRefusalSchema, isAccessChanged, parseExtensionRefusal, isFault, rethrowRulesFailure, rulesFailureOf, sourceVersionNow, withheldByPolicy } from './extension.js';
 export type { RulesFailure } from './extension.js';
 export type { ExtensionCursorBinding, ExtensionCursors, InvestigationLabel, ExtensionRefusalFields } from './extension.js';
-export type { DirectoryAccount, DirectoryRead, DirectoryRequest, PersonGrantsRead, PersonGrantsSave, PersonGrantsSaveOutcome, PersonGrantsStore, InviteIssue, InviteIssued, InviteListRequest, InviteListRead, UserInvitesStore } from './extension.js';
+export type { DirectoryAccount, DirectoryRead, DirectoryRequest, PersonGrantsRead, PersonGrantsSave, PersonGrantsSaveOutcome, PersonGrantsStore, InviteIssue, InviteIssued, InviteListRequest, InviteRevoked, InviteListRead, UserInvitesStore } from './extension.js';
 export type { SavedLimits, SavedLimitsVersion, SourceLimitsStore } from './extension.js';
 export type { ExtensionTask, ExtensionTaskContext } from './extension.js';
 export type { OpenRunRecordRemoval, RunRecordRemoval, RunRecordRemovalContext } from './extension.js';

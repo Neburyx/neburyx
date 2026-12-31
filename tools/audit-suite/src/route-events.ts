@@ -184,6 +184,7 @@ const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
   'GET /v1/admin/overview': 'the permission check refuses the person before anything is read',
   'GET /v1/admin/users': 'the permission check refuses the person before any account is read',
   'GET /v1/admin/invites': 'the permission check refuses the person before any invite is read',
+  'DELETE /v1/admin/invites/:id': 'the permission check refuses the person before any invite is touched',
   'GET /v1/admin/users/:id/grants': 'the permission check refuses the person before any grant is read',
   'PUT /v1/admin/users/:id/grants': 'the permission check refuses the person before any grant is changed',
   'POST /v1/admin/users': 'the permission check refuses the person before any invite is made',

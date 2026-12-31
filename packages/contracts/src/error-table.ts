@@ -55,6 +55,8 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'not-editable': { message: 'This account’s access cannot be edited here.', retryable: false },
   'sensitive-not-allowed': { message: 'This person’s role cannot be given sensitive properties.', retryable: false },
   'sign-in-name-in-use': { message: 'An account already has this sign-in name.', retryable: false },
+  'invite-used': { message: 'The invite was already used.', retryable: false },
+  'invite-closed': { message: 'The invite is no longer open.', retryable: false },
   'invite-open': { message: 'An invite for this sign-in name is still open. Revoke it or wait until it expires.', retryable: false },
 };
 
