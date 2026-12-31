@@ -208,7 +208,7 @@ const CASES: Readonly<Record<keyof typeof ROUTE_CASES | (typeof MODEL_CALL_READS
   'PUT /v1/admin/policies/limits': {
     steps: async (world) => {
       await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
-      return [{ events: ['admin.limits.update'], send: () => world.app.call(world.session, { method: 'PUT', url: '/v1/admin/policies/limits', payload: { sourceId: 'alpha', limits: { maxHops: 2 }, expectedVersion: 0 } }), done: (answer) => expect(answer.json()).toMatchObject({ version: 1 }) }];
+      return [{ events: ['admin.limits.update'], send: () => world.app.call(world.session, { method: 'PUT', url: '/v1/admin/policies/limits', payload: { sourceId: 'demo', limits: { maxHops: 2 }, expectedVersion: 0 } }), done: (answer) => expect(answer.json()).toMatchObject({ version: 1 }) }];
     },
   },
 

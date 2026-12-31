@@ -427,6 +427,16 @@ const changingASwitch =
     return () => app.call(session, { method: 'PUT', url: SWITCH_URL, payload: SWITCH_OFF });
   };
 
+const LIMITS_URL = '/v1/admin/policies/limits';
+const FEWER_HOPS = { sourceId: 'demo', limits: { maxHops: 2 }, expectedVersion: 0 };
+
+const savingALimit =
+  (administrator: boolean): Arrange =>
+  async ({ app, session }) => {
+    if (administrator) await app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [session.userId]);
+    return () => app.call(session, { method: 'PUT', url: LIMITS_URL, payload: FEWER_HOPS });
+  };
+
 const CALLS: Calls = {
   'POST /v1/ask': {
     success: [signed('a question that is answered', 200, [durable('ask.classify'), ...FIRST_READ, durable('entity.load'), durable('ask.question')], reaching(askQuestion, modelGiven(QUESTION)), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } })),
@@ -643,6 +653,10 @@ const CALLS: Calls = {
   'PUT /v1/admin/settings/:key': {
     success: [signed('by an Administrator', 200, [privileged('admin.settings.update')], changingASwitch(true))],
     refusal: [unsigned('PUT', SWITCH_URL, SWITCH_OFF), signed('without the Administrator role', 403, [DENIED], changingASwitch(false))],
+  },
+  'PUT /v1/admin/policies/limits': {
+    success: [signed('by an Administrator', 200, [privileged('admin.limits.update')], savingALimit(true))],
+    refusal: [unsigned('PUT', LIMITS_URL, FEWER_HOPS), signed('without the Administrator role', 403, [DENIED], savingALimit(false))],
   },
   'GET /v1/agent/plan': {
     success: [signed('of a signed-in person', 200, [], sending(async () => get('/v1/agent/plan')))],
