@@ -8,7 +8,7 @@ import { clientWith, me, renderApp, source } from '../test-utils.js';
 const admin = me({ identityMode: 'user_based' });
 const setting = (key: SettingKey, reason: SettingBlocker | null = null): AdminSetting => ({ key, on: reason !== 'console' && reason !== 'deployment', available: reason === null, reason, origin: reason === 'deployment' ? 'deployment' : reason === 'console' ? 'console' : 'default', changeable: reason === null || reason === 'console', version: 1, saved: null });
 const kept = (over: Partial<AdminSettingsResponse['retention']> = {}): AdminSettingsResponse['retention'] => ({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: '2026-12-29T10:00:00.000Z', ...over });
-const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ exportRetention: { days: 7, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true }, items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: kept(), ...over });
+const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ deletedRetention: { days: 30, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: false }, exportRetention: { days: 7, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true }, items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: kept(), ...over });
 type Reply = ApiResult<AdminSettingsResponse>;
 const ok = (value = settings()): Reply => ({ ok: true, value });
 const failed = (code: 'NETWORK_UNAVAILABLE' | 'ACCESS_DENIED'): Reply => ({ ok: false, failure: code === 'NETWORK_UNAVAILABLE' ? { code } : { code, message: 'You do not have access.', retryable: false, traceId: 'synthetic' } });
@@ -329,6 +329,34 @@ describe('the retention card', () => {
   it('lists a change of the retention in days', async () => {
     renderApp('/admin/ai-privacy', reading([ok(settings({ changes: [{ key: 'retention.audit_days', version: 2, from: 365, to: 90, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }] }))]).client);
     expect((await screen.findByText(/Audit retention/)).textContent).toBe('Audit retention: 365 days → 90 days');
+  });
+});
+
+describe('the deleted investigations row of the retention card', () => {
+  const deleted = (over: Partial<AdminSettingsResponse['deletedRetention']> = {}): AdminSettingsResponse['deletedRetention'] => ({ days: 30, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, ...over });
+  const open = async (deletedRetention: AdminSettingsResponse['deletedRetention']) => {
+    renderApp('/admin/ai-privacy', reading([ok(settings({ deletedRetention }))]).client);
+    await screen.findByRole('heading', { name: 'Retention' });
+  };
+
+  it('stands between the audit events and the export files, and says what it applies to', async () => {
+    await open(deleted());
+    const list = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Deleted investigations' });
+    expect(list.value).toBe('30');
+    expect(screen.getAllByRole<HTMLSelectElement>('combobox').map((each) => each.labels[0]?.textContent)).toEqual(['Audit events', 'Deleted investigations', 'Exports']);
+    expect(screen.getByText('Applies to deletions made from now on, of investigations and of saved patterns.')).toBeTruthy();
+  });
+
+  it('cannot be changed while the mapping file sets it, and says where it is set', async () => {
+    await open(deleted({ days: 14, origin: 'deployment', changeable: false }));
+    expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Deleted investigations' })).disabled).toBe(true);
+    expect(screen.getByText('Set in the deployment settings')).toBeTruthy();
+  });
+
+  it('shows no number while the saved one cannot be read', async () => {
+    await open(deleted({ days: null, origin: null, savedUnreadable: true, changeable: false }));
+    expect(screen.queryByRole('combobox', { name: 'Deleted investigations' })).toBeNull();
+    expect(screen.getByText(/so nothing is deleted/)).toBeTruthy();
   });
 });
 

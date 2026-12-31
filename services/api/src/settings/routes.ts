@@ -1,4 +1,4 @@
-import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, EXPORT_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse } from '@neburyx/contracts';
+import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { aiDataPolicyOf } from './ai-data.js';
@@ -59,8 +59,8 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
   app.get(ADMIN_SETTINGS_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
-    const [saved, changes, retention, exportRetention] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges(), shownRetention(deps.pinnedRetention, deps.store), shownDayRetention(deps, EXPORT_RETENTION_KEY)]);
-    return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), retention, exportRetention, changes });
+    const [saved, changes, retention, exportRetention, deletedRetention] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges(), shownRetention(deps.pinnedRetention, deps.store), shownDayRetention(deps, EXPORT_RETENTION_KEY), shownDayRetention(deps, DELETED_RETENTION_KEY)]);
+    return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), retention, exportRetention, deletedRetention: { ...deletedRetention, changeable: false }, changes });
   });
   app.get(ADMIN_AI_DATA_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);

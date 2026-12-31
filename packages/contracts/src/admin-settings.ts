@@ -97,6 +97,7 @@ export const adminSettingsResponseSchema = z.strictObject({
   items: z.array(adminSettingSchema).max(SETTING_KEYS.length),
   retention: auditRetentionSettingSchema,
   exportRetention: dayRetentionSettingSchema,
+  deletedRetention: dayRetentionSettingSchema,
   changes: z.array(settingChangeSchema).max(SETTING_CHANGES_LIMIT),
 });
 export type AdminSettingsResponse = z.infer<typeof adminSettingsResponseSchema>;

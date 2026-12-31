@@ -56958,6 +56958,9 @@
           "exportRetention": {
             "$ref": "#/components/schemas/DayRetentionSetting"
           },
+          "deletedRetention": {
+            "$ref": "#/components/schemas/DayRetentionSetting"
+          },
           "changes": {
             "maxItems": 10,
             "type": "array",
@@ -57103,6 +57106,7 @@
           "items",
           "retention",
           "exportRetention",
+          "deletedRetention",
           "changes"
         ],
         "additionalProperties": false

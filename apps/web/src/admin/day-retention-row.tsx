@@ -30,6 +30,16 @@ export const EXPORT_WORDS: DayRetentionWords = {
   unreadable: 'The saved export retention cannot be read, so no export is made. It can be set in the mapping file.',
 };
 
+export const DELETED_WORDS: DayRetentionWords = {
+  key: 'retention.deleted_investigations_days',
+  id: 'ai-retention-deleted',
+  label: 'Deleted investigations',
+  what: 'deleted investigation retention',
+  choices: [7, 14, 30, 60, 90, 180, 365],
+  applies: 'Applies to deletions made from now on, of investigations and of saved patterns.',
+  unreadable: 'The saved deleted investigation retention cannot be read, so nothing is deleted. It can be set in the mapping file.',
+};
+
 interface Props {
   readonly words: DayRetentionWords;
   readonly setting: DayRetentionSetting;

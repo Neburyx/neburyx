@@ -13,7 +13,7 @@ import { ChangeRow } from './change-list.js';
 import './ai-privacy.css';
 import { ChangedElsewhere } from './changed-elsewhere.js';
 import { ModelCard } from './ai-model-card.js';
-import { DayRetentionRow, EXPORT_WORDS } from './day-retention-row.js';
+import { DayRetentionRow, DELETED_WORDS, EXPORT_WORDS } from './day-retention-row.js';
 import { RetentionCard } from './retention-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
@@ -222,7 +222,8 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
         features={<Features items={items} onSaved={(item) => setSaved((held) => ({ ...held, [item.key]: item }))} reload={reload} />}
         retention={
           <RetentionCard retention={settings.retention} reload={reload}>
-            <DayRetentionRow words={EXPORT_WORDS} setting={settings.exportRetention} reload={reload} />
+            <DayRetentionRow words={DELETED_WORDS} setting={settings.deletedRetention} reload={reload} />
+          <DayRetentionRow words={EXPORT_WORDS} setting={settings.exportRetention} reload={reload} />
           </RetentionCard>
         }
         changes={
@@ -291,7 +292,7 @@ export function AiPrivacy() {
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
   return (
     <>
-      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on, where their data goes and how long audit events and export files are kept. Keys are never shown." />
+      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on, where their data goes and how long audit events, deleted investigations and export files are kept. Keys are never shown." />
       <Settings key={me.data.principal.id} />
     </>
   );
