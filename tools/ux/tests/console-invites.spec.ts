@@ -29,12 +29,15 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
   await shot('48-created');
   await expect(done.getByLabel('One-time link')).toBeFocused();
   await page.keyboard.press('Escape');
-  await page.mouse.click(5, 5);
   await expect(done).toBeVisible();
   // the link, its copy button, then Done: the focus never leaves the dialog
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(done.getByRole('button', { name: 'Done' })).toBeFocused();
+  // a press outside takes the focus to the dialog and closes nothing
+  await page.mouse.click(5, 5);
+  await expect(done).toBeVisible();
+  await done.getByRole('button', { name: 'Done' }).focus();
   await page.keyboard.press('Enter');
   await expect(open).toBeFocused();
 

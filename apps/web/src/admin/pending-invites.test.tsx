@@ -127,6 +127,17 @@ describe('pending invites', () => {
     return { sent, opener, dialog };
   };
 
+  it('still says an invite was revoked when the list begins again under it', async () => {
+    open([page({ nextCursor: 'next' }), page(), page({ items: [] }), page()]);
+    await tab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke the invite for leah.novak@example.test' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke invite' }));
+    expect(await screen.findByText('The invite for leah.novak@example.test was revoked.')).toBeTruthy();
+    expect(await screen.findByRole('table', { name: 'Pending invites' })).toBeTruthy();
+    expect(screen.getByText('The invite for leah.novak@example.test was revoked.')).toBeTruthy();
+  });
+
   it('offers Revoke on open invites only, asks first, and reads the list again once revoked', async () => {
     const { sent, opener, dialog } = await revoking({ ok: true, value: null });
     expect(screen.getAllByRole('button', { name: /^Revoke the invite/, hidden: true })).toHaveLength(1);

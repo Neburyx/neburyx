@@ -99,16 +99,18 @@ interface PageProps {
   readonly restart: () => void;
   readonly views: AdminViews;
   readonly onOpen: (count: number) => void;
+  /** What the last revoke came to; held above, since the list may begin again under it. */
+  readonly said: string | undefined;
+  readonly setSaid: (said: string | undefined) => void;
 }
 
-function Page({ cursor, paged, previous, advance, restart, views, onOpen }: PageProps) {
+function Page({ cursor, paged, previous, advance, restart, views, onOpen, said, setSaid }: PageProps) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminInvites(cursor, own), signal), [client, cursor]);
   const { state, reload } = useRequest(load);
   const { reloadMe, refuseAdminRead } = useShellData();
   const [inviting, setInviting] = useState(false);
   const [revoking, setRevoking] = useState<AdminInviteRow>();
-  const [said, setSaid] = useState<string>();
   const opener = useRef<HTMLButtonElement | null>(null);
   const inviteButton = useRef<HTMLButtonElement>(null);
   const answer = answeredData(state);
@@ -237,6 +239,7 @@ function Page({ cursor, paged, previous, advance, restart, views, onOpen }: Page
 export function PendingInvites({ views, onOpen }: { readonly views: AdminViews; readonly onOpen: (count: number) => void }) {
   const [{ pages, moved }, setStack] = useState<{ readonly pages: readonly string[]; readonly moved: boolean }>({ pages: [], moved: false });
   const cursor = pages.at(-1);
+  const [said, setSaid] = useState<string>();
   const restart = useCallback(() => setStack({ pages: [], moved: true }), []);
   return (
     <Page
@@ -248,6 +251,8 @@ export function PendingInvites({ views, onOpen }: { readonly views: AdminViews; 
       restart={restart}
       views={views}
       onOpen={onOpen}
+      said={said}
+      setSaid={setSaid}
     />
   );
 }
