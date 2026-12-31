@@ -130,16 +130,16 @@ describe('the Data sent to the model card', () => {
     const region = await sent();
     expect(within(region).getByText(shown)).toBeTruthy();
     expect(within(region).getByText('5')).toBeTruthy();
-    expect(within(region).getByText('Set in the deployment settings; the console cannot change them.')).toBeTruthy();
+    expect(within(region).getByText('Set in the deployment settings, read-only here')).toBeTruthy();
   });
 
   it('shows one sentence of each feature and the days calls are kept, with the rest closed under Details', async () => {
     show(ok(all));
     const region = await sent();
     for (const feature of ['Ask', 'AI case summary', 'Investigation assistant']) expect((within(region).getByLabelText(`Details of ${feature}`).closest('details') as HTMLDetailsElement).open).toBe(false);
-    expect(within(region).getByText('The text sent and the replies, with any case data in them, are kept in the application database for 30 days.')).toBeTruthy();
-    expect(within(region).getByText('The text sent and the replies, with any case data in them, are kept in the application database for 14 days. Summaries it drafts are kept as case summary calls for 30 days. Each thread keeps its questions and answers until it is cleared or the investigation is closed, archived or deleted.')).toBeTruthy();
-    expect(within(region).getAllByText(/see Details\.$/iu)).toHaveLength(3);
+    expect(within(region).getByText('Sent text and replies are kept in the application database for 30 days.')).toBeTruthy();
+    expect(within(region).getByText('Sent text and replies are kept in the application database for 14 days (drafted summaries for 30 days); each thread’s questions and answers until it is cleared or the investigation is closed, archived or deleted.')).toBeTruthy();
+    expect([...region.querySelectorAll('.ai-privacy-brief')].map((line) => /see Details\.$|Nothing read from the graph\.$/u.test(line.textContent ?? ''))).toEqual([true, true, true]);
   });
 
   it('leaves out a feature that is not set up', async () => {

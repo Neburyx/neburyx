@@ -199,22 +199,40 @@
 }
 
 .ai-privacy-rules {
+  margin: 0;
   padding-left: var(--space-16);
 }
 
 .ai-privacy-row {
-  padding: var(--space-8) 0;
+  padding: var(--space-8) 0 0;
+  margin-top: var(--space-8);
   border-top: var(--border-width) solid var(--color-border);
 }
 
 .ai-privacy .ai-privacy-sent h3 {
-  margin: 0;
+  display: inline;
+  margin: 0 var(--space-8) 0 0;
 }
 
-.ai-privacy-row > p,
+.ai-privacy-row > .ai-privacy-brief {
+  display: inline;
+}
+
+.ai-privacy-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+  margin-top: var(--space-4);
+}
+
+.ai-privacy-foot > p {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
 .ai-privacy-more p,
-.ai-privacy-more li,
-.ai-privacy-locked {
+.ai-privacy-more li {
   margin-top: var(--space-4);
 }
 
@@ -222,6 +240,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-16);
+  margin: var(--space-4) 0 0;
+  font-size: var(--font-size-small);
 }
 
 .ai-privacy-locked div {
@@ -238,8 +258,11 @@
 }
 
 .ai-privacy-more summary {
-  margin-top: var(--space-4);
   cursor: pointer;
+}
+
+.ai-privacy-more[open] {
+  flex-basis: 100%;
 }
 
 .ai-privacy-example {
