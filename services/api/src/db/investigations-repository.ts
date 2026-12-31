@@ -789,8 +789,12 @@ const TIME_COLUMN_SQL: Readonly<Record<StatusChangePlan['closedAt'], (column: st
   clear: () => 'NULL',
 };
 
+/** Held shared by a close or an archive and alone by a change of the chat retention rule, so none of them acts on a rule that is being replaced. Taken before the investigation's row lock. */
+const CHAT_RULE_SHARED = "SELECT pg_advisory_xact_lock_shared(hashtextextended('retention.assistant_threads', 0))";
+
 export async function changeInvestigationStatus(pool: pg.Pool, change: StatusChange): Promise<StatusChangeResult> {
   return inTransaction(pool, async (client) => {
+    if (change.status !== 'open') await client.query(CHAT_RULE_SHARED);
     const held = await lockInvestigation(client, change);
     if (held === undefined) return { outcome: 'not-found' };
     const plan = planStatusChange(held.status, change.status);

@@ -277,6 +277,47 @@ describe('what a close does with the chats under the deployment’s rule', () =>
     }
   });
 
+  it('waits for a change of the rule that is being saved, and follows the new one', async () => {
+    const database = await withChat();
+    const writer = new pg.Client({ connectionString: database.ownerUrl });
+    await writer.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query("SELECT pg_advisory_xact_lock(hashtextextended('retention.assistant_threads', 0))");
+      await writer.query(`INSERT INTO settings (key, version, value, updated_by) VALUES ('retention.assistant_threads', 2, '"keep"', '${OWNER}')`);
+      const closing = close(database);
+      await waitUntilBlocked(database);
+      await writer.query('COMMIT');
+      expect(await closing).toMatchObject({ outcome: 'changed' });
+      expect(await count(database, 'assistant_turns')).toBe(1);
+    } finally {
+      await writer.end();
+    }
+  });
+
+  it('refuses a turn that began before a close that kept the chat, also after the reopening', async () => {
+    const database = await withChat();
+    await save(database, 'keep');
+    await close(database);
+    await rows(database.ownerUrl, `UPDATE investigations SET status = 'open', closed_at = NULL WHERE id = '${FIRST}'`);
+    await withStore(database, async (store) => {
+      expect(await store.append(turn(), 0)).toBe('refused');
+      expect(await store.append(turn(), 1)).toBe('stored');
+      expect((await store.read(FIRST, OWNER, 100)).turns).toHaveLength(2);
+    });
+  });
+
+  it('clears a kept chat at an archive made under the clearing rule', async () => {
+    const database = await withChat();
+    await save(database, 'keep');
+    await close(database);
+    await asApplication(database, (pool) => {
+      const chats = chatsAtClose({ pinned: 'clear', store: createSettingsStore(pool), logger });
+      return changeInvestigationStatus(pool, { investigationId: FIRST, ownerId: OWNER, expectedVersion: 2, status: 'archived', beforeClose: (on) => chats.apply(FIRST, on), beforeCommit: nothing });
+    });
+    expect(await count(database, 'assistant_turns')).toBe(0);
+  });
+
   it('clears on a delete whatever the rule says', async () => {
     const database = await withChat();
     await save(database, 'keep');
