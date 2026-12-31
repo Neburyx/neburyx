@@ -6,6 +6,7 @@ interface Row {
   total: number;
   active: number;
   anchor_name: string | null;
+  open_invites: number | null;
   id: string | null;
   display_name: string;
   email: string | null;
@@ -48,12 +49,13 @@ export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', i
      ), anchor AS (
        SELECT break_glass, display_name, id FROM listed WHERE id = $3::uuid
      )
-     SELECT counted.total, counted.active, counted.anchor_name, page.id, page.display_name, page.email, page.role, page.status, page.last_active_at, page.sign_in_name, page.locked, page.break_glass,
+     SELECT counted.total, counted.active, counted.anchor_name, counted.open_invites, page.id, page.display_name, page.email, page.role, page.status, page.last_active_at, page.sign_in_name, page.locked, page.break_glass,
             (SELECT json_agg(json_build_object('sourceId', g.source_id, 'viewSensitive', g.view_sensitive))
                FROM source_grants g WHERE g.user_id = page.id AND g.source_id = ANY($5::text[])) AS grants
        FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
                     (SELECT COUNT(*) FROM listed WHERE last_active_at >= $6::timestamptz)::integer AS active,
-                    (SELECT display_name FROM anchor) AS anchor_name) AS counted
+                    (SELECT display_name FROM anchor) AS anchor_name,
+                    CASE WHEN $1::text = 'user_based' THEN (SELECT COUNT(*) FROM user_invites WHERE purpose = 'invite' AND used_at IS NULL AND revoked_at IS NULL AND expires_at > statement_timestamp())::integer END AS open_invites) AS counted
        LEFT JOIN LATERAL (
          SELECT * FROM listed l
           WHERE $3::uuid IS NULL OR (l.break_glass, l.display_name, l.id) > (SELECT break_glass, display_name, id FROM anchor)
@@ -66,7 +68,7 @@ export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', i
   const [first] = answer.rows;
   if (first === undefined) throw new Error('the directory read answered nothing');
   const accounts = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, role: row.role, status: row.status, lastActiveAt: row.last_active_at?.toISOString() ?? null, signInName: row.sign_in_name, locked: row.locked, breakGlass: row.break_glass, grants: row.grants ?? [] }]));
-  return { mode, total: first.total, ...(activeSince === undefined ? {} : { active: first.active }), accounts, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
+  return { mode, total: first.total, ...(first.open_invites === null ? {} : { openInvites: first.open_invites }), ...(activeSince === undefined ? {} : { active: first.active }), accounts, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
 }
 
 /** Whether the directory of this mode lists the account with this id, and whether it is the emergency one. */

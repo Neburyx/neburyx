@@ -1,6 +1,9 @@
-import { adminInviteCreatedSchema, adminInviteRequestSchema, type AdminInviteCreated, type UserInvitesStore } from '@neburyx/contracts';
+import { ADMIN_INVITES_DAYS, ADMIN_INVITES_PAGE, adminInviteCreatedSchema, adminInviteRequestSchema, adminInvitesQuerySchema, adminInvitesResponseSchema, type AdminInviteCreated, type AdminInvitesResponse, type UserInvitesStore } from '@neburyx/contracts';
+import { createHash } from 'node:crypto';
+import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
-import type { Principal } from '../seams/seams.js';
+import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
+import type { AuditSink, Principal } from '../seams/seams.js';
 
 interface Ask {
   readonly principal: Principal;
@@ -20,4 +23,52 @@ export async function inviteUser(store: UserInvitesStore | undefined, { principa
   if (issued.refusal === 'not-allowed') throw new AppError('ACCESS_DENIED');
   if (issued.refusal === 'not-recorded') throw new AppError('AUDIT_UNAVAILABLE');
   throw new AppError('CONFLICT', { reason: issued.refusal === 'name-in-use' ? 'sign-in-name-in-use' : 'invite-open' });
+}
+
+interface ListDeps {
+  readonly cursors: CursorCodec;
+  /** The durable sink: a page is answered only once its event is stored. */
+  readonly audit: AuditSink;
+  readonly logger: { warn(fields: object, message: string): void };
+}
+
+/** One page of the invites, newest first. The caller is an Administrator already; no answer holds a link or anything it could be made from. */
+export async function invitesPage(store: UserInvitesStore | undefined, deps: ListDeps, { principal, traceId, query }: { readonly principal: Principal; readonly traceId: string; readonly query: unknown }): Promise<AdminInvitesResponse> {
+  if (store === undefined) throw new AppError('NOT_FOUND');
+  const parsed = adminInvitesQuerySchema.safeParse(query);
+  if (!parsed.success) throw new AppError('INVALID_REQUEST');
+  const binding: CursorBinding = {
+    source: null,
+    principal: principal.id,
+    policyVersion: `${principal.role}.g${principal.grantsVersion}`,
+    filterHash: createHash('sha256').update('invites').digest('hex'),
+    sort: 'newest',
+    target: '/v1/admin/invites',
+    targetVersion: '1',
+  };
+  const position = parsed.data.cursor === undefined ? undefined : deps.cursors.verify(parsed.data.cursor, binding);
+  const at = position?.['at'];
+  const id = position?.['id'];
+  if (position !== undefined && (typeof at !== 'string' || typeof id !== 'string')) throw new AppError('CURSOR_INVALIDATED');
+  // one more than the page says whether there is a next one
+  const read = await store.list({ after: typeof at === 'string' && typeof id === 'string' ? { at, id } : undefined, limit: ADMIN_INVITES_PAGE + 1, days: ADMIN_INVITES_DAYS });
+  const shown = read.invites.slice(0, ADMIN_INVITES_PAGE);
+  const last = shown.at(-1);
+  const answer = adminInvitesResponseSchema.parse({
+    items: shown.map(({ id: inviteId, email, signInName, role, issuerName, expiresAt, expired, usedAt }) => ({
+      id: inviteId,
+      email,
+      signInName,
+      role,
+      issuer: issuerName === null ? { kind: 'host' } : { kind: 'person', name: issuerName },
+      expiresAt: expiresAt.toISOString(),
+      expired,
+      usedAt: usedAt?.toISOString() ?? null,
+    })),
+    open: { value: read.open, quality: 'exact', scope: 'invites' },
+    olderNotShown: read.older,
+    nextCursor: read.invites.length > ADMIN_INVITES_PAGE && last !== undefined ? deps.cursors.mint(binding, { at: last.at, id: last.id }) : null,
+  });
+  await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: 'user.invite.list', result: 'success', traceId }, deps.logger);
+  return answer;
 }

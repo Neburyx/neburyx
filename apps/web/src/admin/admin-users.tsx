@@ -9,6 +9,9 @@ import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
+import type { AdminView, AdminViews } from './admin-tabs.js';
+import { AdminTabs } from './admin-tabs.js';
+import { PendingInvites } from './pending-invites.js';
 import { AccessDrawer, type OwnAccess } from './access-drawer.js';
 import { InviteUserDialog } from './invite-user.js';
 import { INVITE_COPY } from './invites-copy.js';
@@ -65,9 +68,11 @@ interface PageProps {
   readonly advance: (cursor: string) => void;
   readonly restart: () => void;
   readonly onOwnAccess: (kind: OwnAccess | undefined) => void;
+  readonly views: AdminViews;
+  readonly onCounts: (users: number, invites: number | undefined) => void;
 }
 
-function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PageProps) {
+function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, onCounts }: PageProps) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminUsers(cursor, own), signal), [client, cursor]);
   const { state, reload } = useRequest(load);
@@ -83,11 +88,16 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PagePr
   useLayoutEffect(() => {
     if (failure !== undefined && refused) refuseAdminRead?.(failure);
   }, [failure, refused, refuseAdminRead]);
+  const total = answer?.total.value;
+  const openInvites = answer?.openInvites;
+  useEffect(() => {
+    if (total !== undefined) onCounts(total, openInvites);
+  }, [total, openInvites, onCounts]);
   const focused = useRef(false);
   useEffect(() => {
     if (!paged || focused.current || answer === undefined) return;
     focused.current = true;
-    controls.current?.querySelector<HTMLElement>('tbody button, nav button')?.focus();
+    controls.current?.querySelector<HTMLElement>('tbody button, .admin-users-pages button')?.focus();
   }, [paged, answer]);
   const close = () => {
     setViewed(undefined);
@@ -123,9 +133,13 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PagePr
   return (
     <div className="admin-users-page" ref={controls}>
       <div className="admin-users-toolbar">
-        <p className="admin-users-total">
-          {USERS_COPY.table} · {answer.total.value}
-        </p>
+        {userBased ? (
+          <AdminTabs {...views} users={answer.total.value} invites={answer.openInvites} />
+        ) : (
+          <p className="admin-users-total">
+            {USERS_COPY.table} · {answer.total.value}
+          </p>
+        )}
         <button
           type="button"
           className="secondary"
@@ -197,13 +211,13 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PagePr
         </nav>
       )}
       <RolePermissions />
-      {inviting && userBased ? <InviteUserDialog onClose={() => setInviting(false)} /> : null}
+      {inviting && userBased ? <InviteUserDialog onClose={() => { setInviting(false); reload(); }} /> : null}
       {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} onSaved={reload} onOwnAccess={onOwnAccess} />}
     </div>
   );
 }
 
-function Directory({ onOwnAccess }: { readonly onOwnAccess: PageProps['onOwnAccess'] }) {
+function Directory({ onOwnAccess, views, onCounts }: Pick<PageProps, 'onOwnAccess' | 'views' | 'onCounts'>) {
   const [{ pages, moved }, setStack] = useState<{ readonly pages: readonly string[]; readonly moved: boolean }>({ pages: [], moved: false });
   const cursor = pages.at(-1);
   return (
@@ -215,8 +229,23 @@ function Directory({ onOwnAccess }: { readonly onOwnAccess: PageProps['onOwnAcce
       advance={(token) => setStack((held) => ({ pages: [...held.pages, token], moved: true }))}
       restart={() => setStack({ pages: [], moved: true })}
       onOwnAccess={onOwnAccess}
+      views={views}
+      onCounts={onCounts}
     />
   );
+}
+
+/** The accounts and, where this deployment keeps them itself, the invites. */
+function Views({ userBased, onOwnAccess }: { readonly userBased: boolean; readonly onOwnAccess: PageProps['onOwnAccess'] }) {
+  const [view, show] = useState<AdminView>('users');
+  const [users, setUsers] = useState<number>();
+  const [invites, setInvites] = useState<number>();
+  const counted = useCallback((accounts: number, open: number | undefined) => {
+    setUsers(accounts);
+    setInvites(open);
+  }, []);
+  const views: AdminViews = { view, show, users, invites };
+  return view === 'invites' && userBased ? <PendingInvites views={views} onOpen={setInvites} /> : <Directory onOwnAccess={onOwnAccess} views={views} onCounts={counted} />;
 }
 
 export function AdminUsers() {
@@ -233,7 +262,7 @@ export function AdminUsers() {
     <div className="admin-users">
       <PageHeading title={USERS_COPY.title} source={null} focused {...(me.data.identityMode === 'none' ? {} : { description: PAGE_LINES[me.data.identityMode] })} {...(me.data.identityMode === 'user_based' ? { tag: USERS_COPY.userBased } : {})} />
       {ownAccess === undefined ? null : <p role="status">{GRANTS_COPY[ownAccess]}</p>}
-      <Directory key={version} onOwnAccess={setOwnAccess} />
+      <Views key={version} userBased={me.data.identityMode === 'user_based'} onOwnAccess={setOwnAccess} />
     </div>
   );
 }

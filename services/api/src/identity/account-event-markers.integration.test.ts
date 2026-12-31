@@ -27,6 +27,7 @@ const RULES_PROVED = [
   'POST /v1/me/password',
   'PUT /v1/admin/users/:id/grants',
   'POST /v1/admin/users',
+  'GET /v1/admin/invites',
   'GET /v1/auth/oidc/callback',
 ] as const;
 type Rule = (typeof RULES_PROVED)[number];
@@ -120,7 +121,7 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const cookie = String([done.headers['set-cookie']].flat()[0]).split(';')[0] ?? '';
     const me = await api.app().inject({ url: '/v1/me', headers: { host: HOST, cookie } });
     const headers = { host: HOST, origin: ORIGIN, cookie, 'x-neburyx-proof': String(me.headers['x-neburyx-proof']), ...AGENT };
-    return (url: string, payload: object, method: 'POST' | 'PUT' = 'POST') => api.app().inject({ method, url, headers, payload });
+    return (url: string, payload: object | undefined, method: 'GET' | 'POST' | 'PUT' = 'POST') => api.app().inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
   };
 
   await record('POST /v1/auth/local/mfa', ['auth.signin'], async () => {
@@ -176,6 +177,11 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const send = await signedIn(PASSWORDS.reset);
     const invited = await send('/v1/admin/users', { name: marked('console name'), email: EMAIL, signInName: marked('console'), role: 'investigator' });
     expect(invited.statusCode, invited.body).toBe(200);
+  });
+  await record('GET /v1/admin/invites', ['user.invite.list'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const listed = await send('/v1/admin/invites', undefined, 'GET');
+    expect(listed.statusCode, listed.body).toBe(200);
   });
   await api.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [id]);
 

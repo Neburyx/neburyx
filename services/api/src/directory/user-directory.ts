@@ -59,7 +59,7 @@ export async function userDirectoryPage(deps: Deps, { principal, traceId, query 
   }));
   const last = items.at(-1);
   const nextCursor = read.accounts.length > limit && last !== undefined ? deps.cursors.mint(binding, { id: last.id, mark: mark(last.id, last.name) }) : null;
-  const answer = adminUsersResponseSchema.parse({ mode: read.mode, items, total: { value: read.total, quality: 'exact', scope: 'users' }, nextCursor });
+  const answer = adminUsersResponseSchema.parse({ mode: read.mode, items, total: { value: read.total, quality: 'exact', scope: 'users' }, ...(read.openInvites === undefined ? {} : { openInvites: read.openInvites }), nextCursor });
   await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: 'user.list', result: 'success', traceId }, deps.logger);
   return answer;
 }

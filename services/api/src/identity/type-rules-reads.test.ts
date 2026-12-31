@@ -413,6 +413,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'GET /v1/admin/sources': 'only an Administrator is answered, so the rule of this file hides nothing from whoever asks: its counts under a rule on the Administrator role are proved below',
   'GET /v1/admin/overview': 'counts of accounts: reads no source and holds no type name',
   'GET /v1/admin/users': 'accounts and the names of sources: reads no source and holds no type name',
+  'GET /v1/admin/invites': 'invites: holds no type name',
   'POST /v1/admin/audit/exports': 'only an Administrator is answered and no source is read: the file holds what the audit log shows, proved under GET /v1/admin/audit',
   'GET /v1/admin/audit': 'only an Administrator is answered and no source is read; what a rule on that role hides there is proved below',
   'GET /v1/admin/users/:id/grants': 'source ids and aliases with what a person holds: reads no source and holds no type name',

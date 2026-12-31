@@ -123,6 +123,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because('it needs a signed-in Administrator and a configured model; settings/connection-test.test.ts pins the events', 'POST /v1/admin/ai-data/connection-test', 'ai.connection.test_attempted', 'ai.connection.test'),
   ...because(NEEDS_SIGN_IN_TABLES, 'PUT /v1/admin/users/:id/grants', 'admin.grants.update'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users', 'user.invite'),
+  ...because(NEEDS_SIGN_IN_TABLES, 'GET /v1/admin/invites', 'user.invite.list'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin invite', 'user.invite'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin recovery-link', 'user.password_reset', 'user.authenticator_reset'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin disable', 'user.disable', 'user.invite.revoke'),

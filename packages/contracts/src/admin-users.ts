@@ -29,6 +29,8 @@ export const adminUsersResponseSchema = z.strictObject({
   mode: z.enum(['user_based', 'sso']),
   items: z.array(directoryUserSchema).max(ADMIN_USERS_MAX_LIMIT),
   total: z.strictObject({ value: z.number().int().nonnegative(), quality: z.literal('exact'), scope: z.literal('users') }),
+  /** In user-based mode: how many invites can still be used. */
+  openInvites: z.number().int().nonnegative().optional(),
   nextCursor: z.string().min(1).nullable(),
 });
 

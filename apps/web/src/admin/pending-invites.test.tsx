@@ -1,0 +1,94 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AdminInvitesResponse, AdminUsersResponse } from '@neburyx/contracts';
+import type { ApiClient, ApiResult } from '../api/client.js';
+import { clientWith, me, renderApp, source } from '../test-utils.js';
+
+const users = (mode: 'user_based' | 'sso'): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode, items: [], total: { value: 4, quality: 'exact', scope: 'users' }, ...(mode === 'user_based' ? { openInvites: 2 } : {}), nextCursor: null } });
+const row = { id: '0192f000-0000-7000-8000-000000000001', email: 'leah.novak@example.test', signInName: 'leah.novak', role: 'investigator' as const, issuer: { kind: 'person' as const, name: 'Avery Quinn' }, expiresAt: '2026-10-31T10:30:00.000Z', expired: false, usedAt: null };
+const page = (more: Partial<AdminInvitesResponse> = {}): ApiResult<AdminInvitesResponse> => ({
+  ok: true,
+  value: {
+    items: [row, { ...row, id: '0192f000-0000-7000-8000-000000000002', email: null, signInName: 'dana.cho', issuer: { kind: 'host' }, expiresAt: '2026-10-29T11:00:00.000Z', expired: true, usedAt: '2026-10-28T11:12:00.000Z' }],
+    open: { value: 1, quality: 'exact', scope: 'invites' },
+    olderNotShown: false,
+    nextCursor: null,
+    ...more,
+  },
+});
+const refused = (code: 'ACCESS_DENIED' | 'AUDIT_UNAVAILABLE' | 'CURSOR_INVALIDATED'): ApiResult<AdminInvitesResponse> => ({ ok: false, failure: { code, message: code, retryable: code === 'AUDIT_UNAVAILABLE', traceId: 't' } });
+
+function open(answers: ApiResult<AdminInvitesResponse>[], mode: 'user_based' | 'sso' = 'user_based') {
+  const asked: (string | undefined)[] = [];
+  const client: ApiClient = {
+    ...clientWith({ me: me({ identityMode: mode }), sources: [source('demo')] }),
+    getAdminUsers: async () => users(mode),
+    getAdminInvites: async (cursor) => {
+      asked.push(cursor);
+      return answers.shift() ?? page();
+    },
+  };
+  renderApp('/admin/users', client);
+  return { asked };
+}
+
+const tab = async () => userEvent.click(await screen.findByRole('button', { name: 'Pending invites · 2' }));
+
+afterEach(() => window.history.replaceState(null, '', '/'));
+
+describe('pending invites', () => {
+  it('shows each invite with who sent it, when it ends and whether it was used, and the open count', async () => {
+    open([page()]);
+    await tab();
+    const table = await screen.findByRole('table', { name: 'Pending invites' });
+    const [, first, second] = within(table).getAllByRole('row');
+    expect(first?.textContent).toBe('leah.novak@example.testInvestigatorAvery Quinn31 Oct 202610:30 UTCNot used');
+    expect(second?.textContent).toBe('dana.choInvestigatorHost commandExpired29 Oct 202628 Oct 202611:12 UTCUsed');
+    expect(screen.getByRole('button', { name: 'Pending invites · 1' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'Users · 4' })).toBeTruthy();
+    expect(screen.queryByText(/last 30 days/)).toBeNull();
+  });
+
+  it('says that older invites are left out, and continues from the cursor', async () => {
+    const { asked } = open([page({ olderNotShown: true, nextCursor: 'next' }), page({ olderNotShown: true })]);
+    await tab();
+    expect(await screen.findByText('This list shows the invites of the last 30 days.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('button', { name: 'Previous' })).toBeTruthy();
+    expect(asked).toEqual([undefined, 'next']);
+  });
+
+  it('starts again from the newest after a stale cursor', async () => {
+    open([page({ nextCursor: 'next' }), refused('CURSOR_INVALIDATED')]);
+    await tab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('This list changed');
+    await userEvent.click(screen.getByRole('button', { name: 'Start list again' }));
+    expect(await screen.findByRole('table', { name: 'Pending invites' })).toBeTruthy();
+  });
+
+  it('shows nothing when the read cannot be recorded, and offers to try again', async () => {
+    open([refused('AUDIT_UNAVAILABLE')]);
+    await tab();
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('table')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /again/i }));
+    expect(await screen.findByRole('table', { name: 'Pending invites' })).toBeTruthy();
+  });
+
+  it('drops the rows it holds once the person is refused', async () => {
+    open([page(), refused('ACCESS_DENIED')]);
+    await tab();
+    await screen.findByRole('table', { name: 'Pending invites' });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh users' }));
+    await screen.findByRole('alert');
+    expect(document.body.textContent).not.toContain('leah.novak');
+  });
+
+  it('has no tab where people sign in through single sign-on', async () => {
+    open([page()], 'sso');
+    await screen.findByRole('button', { name: 'Refresh users' });
+    expect(screen.queryByRole('button', { name: /Pending invites/ })).toBeNull();
+  });
+});

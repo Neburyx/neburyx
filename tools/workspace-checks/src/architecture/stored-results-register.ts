@@ -367,6 +367,7 @@ const STORES: Readonly<Record<string, StoreRow>> = {
       [`${API}/registry/admin-page.ts`]: { checks: ['verify'] },
       [`${API}/audit/admin-view.ts`]: { checks: ['verify'] },
       [`${API}/directory/user-directory.ts`]: { checks: ['verify'] },
+      [`${API}/directory/invites.ts`]: { checks: ['verify'] },
       [`${API}/registry/admin-limits.ts`]: { checks: ['verify'] },
       [`${API}/investigations/owned-view-service.ts`]: { checks: ['verify'] },
       [`${API}/investigations/view-service.ts`]: { checks: ['verify'] },

@@ -1,4 +1,4 @@
-import { adminInviteCreatedSchema, openedInviteSchema } from '@neburyx/contracts';
+import { adminInviteCreatedSchema, adminInvitesResponseSchema, adminUsersResponseSchema, openedInviteSchema } from '@neburyx/contracts';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { useInstallations, type Installation, type Session } from '../testing/installation.js';
@@ -20,6 +20,7 @@ async function started() {
 async function another(site: Installation) {
   const other = await site.signIn(site.people.second);
   await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+  return other;
 }
 
 const failure = (answer: { statusCode: number; json: () => unknown }) => {
@@ -152,5 +153,83 @@ describe('an invite made in the console', () => {
     await Promise.all([invite(site, admin, person('riley.example')), site.command('disable', site.people.first)]);
     expect(await site.sql('SELECT status FROM users WHERE id = $1', [admin.userId])).toEqual([{ status: 'disabled' }]);
     expect((await invites(site)).filter((row) => row['revoked_at'] === null)).toEqual([]);
+  });
+});
+
+const listed = (site: Installation, session: Session | undefined, cursor?: string) => site.call(session, { method: 'GET', url: cursor === undefined ? '/v1/admin/invites' : `/v1/admin/invites?cursor=${encodeURIComponent(cursor)}` });
+const pageOf = async (site: Installation, session: Session, cursor?: string) => {
+  const answer = await listed(site, session, cursor);
+  expect(answer.statusCode, answer.body).toBe(200);
+  expect(answer.headers['cache-control']).toBe('no-store');
+  return adminInvitesResponseSchema.parse(answer.json());
+};
+const age = (site: Installation, id: string, change: string) => site.sql(`UPDATE user_invites SET ${change} WHERE id = $1`, [id]);
+
+describe('the list of invites', () => {
+  it('shows open, used and expired invites newest first, counts the open ones and leaves out those taken back', async () => {
+    const { site, admin } = await started();
+    const made = [];
+    for (const name of ['open.one', 'used.one', 'late.one', 'taken.back', 'old.one']) made.push(adminInviteCreatedSchema.parse((await invite(site, admin, person(name, { email: `${name}@example.com` }))).json()));
+    const [open, used, late, takenBack, old] = made.map(({ id }) => id) as [string, string, string, string, string];
+    await age(site, used, 'used_at = now()');
+    await age(site, late, "expires_at = now() - interval '1 minute'");
+    await age(site, takenBack, 'revoked_at = now()');
+    await age(site, old, "created_at = now() - interval '31 days', expires_at = now() - interval '30 days'");
+
+    const answer = await listed(site, admin);
+    const page = adminInvitesResponseSchema.parse(answer.json());
+    const mine = page.items.filter((row) => row.issuer.kind === 'person');
+    expect(mine.map((row) => [row.id, row.expired, row.usedAt !== null])).toEqual([[late, true, false], [used, false, true], [open, false, false]]);
+    // the people of this installation were invited by the host command
+    expect(page.items.filter((row) => row.issuer.kind === 'host').length).toBeGreaterThan(0);
+    expect(page.items.map((row) => row.id)).not.toContain(takenBack);
+    expect(page.items.map((row) => row.id)).not.toContain(old);
+    const [counted] = await site.sql("SELECT count(*)::int AS open FROM user_invites WHERE purpose = 'invite' AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()");
+    expect(page.open.value).toBe(counted?.['open']);
+    expect(page.olderNotShown).toBe(true);
+    for (const created of made) expect(answer.body).not.toContain(tokenOf(created.link));
+    expect(answer.body).not.toMatch(/#t=|hash|token/i);
+    const users = adminUsersResponseSchema.parse((await site.call(admin, { method: 'GET', url: URL_OF_INVITES })).json());
+    expect(users.openInvites).toBe(page.open.value);
+    expect(await events(site, 'user.invite.list')).toEqual([expect.objectContaining({ actor_id: admin.userId, actor_role: 'administrator' })]);
+  });
+
+  it('pages with a cursor of this person and their access', async () => {
+    const { site, admin } = await started();
+    for (let index = 0; index < 27; index += 1) await invite(site, admin, person(`page.${index}`));
+    const first = await pageOf(site, admin);
+    expect(first.items).toHaveLength(25);
+    const second = await pageOf(site, admin, first.nextCursor ?? '');
+    expect(second.nextCursor).toBeNull();
+    const ids = [...first.items, ...second.items].map((row) => row.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // the invites of the people of this installation are used and stand after these
+    expect([...first.items, ...second.items].filter((row) => row.issuer.kind === 'person')).toHaveLength(27);
+    expect(first.open.value).toBe(27);
+    const other = await another(site);
+    expect(failure(await listed(site, other, first.nextCursor ?? ''))).toEqual([409, 'CURSOR_INVALIDATED', undefined]);
+    expect(failure(await listed(site, admin, 'not-a-cursor'))[1]).toBe('CURSOR_INVALIDATED');
+  });
+
+  it('releases nothing when its event cannot be written', async () => {
+    const { site, admin } = await started();
+    await invite(site, admin, person('morgan.example'));
+    await refuseEvents(site, 'user.invite.list');
+    const answer = await listed(site, admin);
+    expect(failure(answer)).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
+    expect(answer.body).not.toContain('morgan');
+  });
+
+  it('is for a signed-in Administrator of a user-based deployment alone', async () => {
+    const { site, admin } = await started();
+    for (const role of ['investigator', 'viewer']) {
+      await site.sql('UPDATE users SET role = $2 WHERE id = $1', [admin.userId, role]);
+      expect((await listed(site, admin)).statusCode).toBe(403);
+    }
+    expect((await listed(site, undefined)).statusCode).toBeGreaterThanOrEqual(401);
+    const sso = await install('sso');
+    const other = await sso.signIn(sso.people.first);
+    await sso.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+    expect(failure(await listed(sso, other))).toEqual([404, 'NOT_FOUND', undefined]);
   });
 });

@@ -119,6 +119,7 @@ const RUN_BELOW: Readonly<Record<string, string>> = {
   'GET /v1/admin/sources': 'an Administrator’s table holds a source only while they hold its grant, and reads no source',
   'GET /v1/admin/overview': 'the overview lists a change of a source only while the Administrator holds its grant, and reads no source',
   'GET /v1/admin/users': 'an Administrator’s user directory names a source only while they hold its grant, and reads no source',
+  'GET /v1/admin/invites': 'lists invites and reads no source',
 };
 
 /** Routes that reach a source and have no case in this file, with the reason; each is listed so that a new route cannot go unnoticed. */

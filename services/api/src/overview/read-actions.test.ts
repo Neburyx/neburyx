@@ -21,7 +21,7 @@ const NOT_COUNTED = [
   'source.rebind', 'source.schema_draft_constraints', 'source.schema_draft_indexes', 'source.schema_draft_tokens', 'source.schema_indexes', 'source.schema_tokens',
   'source.stable_id_duplicates', 'source.test', 'source.type_rules.record', 'source.write_probe', 'sources.stored-check', 'team.membership.changed', 'template.list',
   'user.authenticator_reset', 'user.authenticator_reset.redeem', 'user.break_glass.create', 'user.break_glass.replace', 'user.break_glass.unlock', 'user.disable', 'user.enable',
-  'user.grants.read', 'user.invite', 'user.invite.redeem', 'user.invite.revoke', 'user.list', 'user.password.change', 'user.password_reset', 'user.password_reset.redeem', 'user.role.changed',
+  'user.grants.read', 'user.invite', 'user.invite.list', 'user.invite.redeem', 'user.invite.revoke', 'user.list', 'user.password.change', 'user.password_reset', 'user.password_reset.redeem', 'user.role.changed',
 ];
 
 const documented = [...new Set([...readFileSync(new URL('../../../../docs/audit-events.md', import.meta.url), 'utf8').matchAll(/^\| `([a-z][^`]*)`/gm)].map(([, action]) => action ?? ''))];

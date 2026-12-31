@@ -17,3 +17,30 @@ export type AdminInviteRequest = z.infer<typeof adminInviteRequestSchema>;
 /** The one answer that holds the link: it is kept nowhere and no later answer gives it again. */
 export const adminInviteCreatedSchema = z.strictObject({ id: z.uuid(), link: z.string().min(1).max(2048), expiresAt: z.iso.datetime() });
 export type AdminInviteCreated = z.infer<typeof adminInviteCreatedSchema>;
+
+export const ADMIN_INVITES_PAGE = 25;
+/** The list leaves out invites made before this many days. */
+export const ADMIN_INVITES_DAYS = 30;
+
+export const adminInvitesQuerySchema = z.strictObject({ cursor: z.string().min(1).max(2048).optional() });
+
+export const adminInviteRowSchema = z.strictObject({
+  id: z.uuid(),
+  email: z.string().nullable(),
+  signInName: z.string(),
+  role: z.enum(['administrator', 'investigator', 'viewer']),
+  issuer: z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('host') }), z.strictObject({ kind: z.literal('person'), name: z.string() })]),
+  expiresAt: z.iso.datetime(),
+  expired: z.boolean(),
+  usedAt: z.iso.datetime().nullable(),
+});
+
+export const adminInvitesResponseSchema = z.strictObject({
+  items: z.array(adminInviteRowSchema).max(ADMIN_INVITES_PAGE),
+  open: z.strictObject({ value: z.number().int().nonnegative(), quality: z.literal('exact'), scope: z.literal('invites') }),
+  olderNotShown: z.boolean(),
+  nextCursor: z.string().nullable(),
+});
+
+export type AdminInviteRow = z.infer<typeof adminInviteRowSchema>;
+export type AdminInvitesResponse = z.infer<typeof adminInvitesResponseSchema>;

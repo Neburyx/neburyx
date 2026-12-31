@@ -841,9 +841,37 @@ export type InviteIssued =
   | { readonly outcome: 'created'; readonly id: string; readonly link: string; readonly expiresAt: Date }
   | { readonly outcome: 'refused'; readonly refusal: 'name-in-use' | 'invite-open' | 'not-allowed' | 'not-recorded' };
 
+export interface InviteListRequest {
+  /** The last invite of the page before: its place in the order, newest first. */
+  readonly after: { readonly at: string; readonly id: string } | undefined;
+  readonly limit: number;
+  readonly days: number;
+}
+
+export interface InviteListRead {
+  readonly invites: readonly {
+    readonly id: string;
+    /** Where this invite stands in the order, to start the next page after it. */
+    readonly at: string;
+    readonly email: string | null;
+    readonly signInName: string;
+    readonly role: 'administrator' | 'investigator' | 'viewer';
+    /** The issuer's name; null for a command on the host. */
+    readonly issuerName: string | null;
+    readonly expiresAt: Date;
+    readonly expired: boolean;
+    readonly usedAt: Date | null;
+  }[];
+  /** How many invites can still be used, over every page. */
+  readonly open: number;
+  /** Whether an invite older than the days listed exists. */
+  readonly older: boolean;
+}
+
 /** The invites of a user-based deployment; every change and its audit event are stored in one transaction. */
 export interface UserInvitesStore {
   issue(request: InviteIssue): Promise<InviteIssued>;
+  list(request: InviteListRequest): Promise<InviteListRead>;
 }
 
 export interface DirectoryRequest {
@@ -860,6 +888,8 @@ export interface DirectoryRequest {
 
 /** The accounts of the identity mode, ordered by name and then id with the emergency account last, read together with their exact number. */
 export interface DirectoryRead {
+  /** In user-based mode: how many invites can still be used. */
+  readonly openInvites?: number;
   readonly mode: 'user_based' | 'sso';
   readonly total: number;
   /** The accounts last active since `activeSince`; absent when the request did not ask. */
