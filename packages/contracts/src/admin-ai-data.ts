@@ -26,6 +26,8 @@ const aiDataExampleSchema = z.strictObject({
   feature: aiDataFeatureSchema.shape.feature,
   title: z.string().min(1).max(100),
   sections: z.array(z.strictObject({ title: z.string().min(1).max(100), text: z.string().max(100_000) })).max(50),
+  /** Set where the request can be made only while that feature is on. */
+  needs: z.literal('summary').optional(),
 });
 export type AiDataExample = z.infer<typeof aiDataExampleSchema>;
 

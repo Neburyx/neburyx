@@ -47,5 +47,6 @@ export function assistantExamples(shown: AssistantShown): readonly AiDataExample
     }),
   );
   const overview = example('Assistant: an overview of the view', shown.overview.text, viewValuesOf({ message: OVERVIEW_REQUEST, sourceId: EXAMPLE_SOURCE_ID, selection: undefined, assembled, typeLines: typeLinesOf(undefined, assembled, OVERVIEW_REQUEST), section: viewSectionOf([], undefined) }));
-  return [router, view, overview];
+  // the view answer runs only with an attached summary, which needs the case summary on
+  return [router, { ...view, needs: 'summary' }, overview];
 }

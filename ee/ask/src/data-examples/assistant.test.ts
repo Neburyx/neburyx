@@ -94,6 +94,7 @@ async function sentBy(operator: boolean): Promise<{ readonly real: readonly Sent
   await overviewAnswer(input(OVERVIEW_REQUEST)).catch(() => undefined);
 
   const shown = assistantExamples({ routerPrompt: router.shownPrompt, hasQuestions: true, multiRead: true, hasDescriptions: true, view: view.exampleFor(false), overview: overview.example });
+    expect(shown.map((item) => item.needs)).toEqual([undefined, 'summary', undefined]);
   return { real: sent, shown: shown.map(sectionsOf) };
 }
 

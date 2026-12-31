@@ -215,6 +215,17 @@ describe('the Data sent to the model card', () => {
     expect(text).not.toContain('attached summary');
   });
 
+  it.each([
+    [['ask', 'summary', 'assistant'], true],
+    [['ask', 'assistant'], false],
+  ] as const)('shows the example with an attached summary only while the case summary is on (%s)', async (features, there) => {
+    const examples = ['Router', 'With a summary'].map((title) => ({ feature: 'assistant' as const, title, sections: [], ...(title === 'With a summary' ? { needs: 'summary' as const } : {}) }));
+    show(ok({ ...all, features: all.features.filter(({ feature }) => (features as readonly string[]).includes(feature)), examples }));
+    await sent();
+    expect(screen.getByText('Router')).toBeTruthy();
+    expect(screen.queryByText('With a summary') !== null).toBe(there);
+  });
+
   it('says nothing is sent where no feature is set up', async () => {
     show(ok(policy({ features: [{ feature: 'ask', state: 'no-provider', model: null }] })));
     expect(within(await sent()).getByText('Nothing is sent to a model while no AI feature is set up.')).toBeTruthy();

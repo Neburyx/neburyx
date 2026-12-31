@@ -93,6 +93,7 @@ export function ModelCard({ settings, features, changes }: { readonly settings: 
   const turnedOff = new Set(
     (policy?.features ?? []).filter((item) => item.state === 'configured' && settings.some((setting) => setting.key === `features.${item.feature}` && setting.reason === 'console')).map((item) => item.feature),
   );
+  const drafting = !turnedOff.has('summary') && (policy?.features ?? []).some((item) => item.feature === 'summary' && item.state === 'configured');
   return (
     <>
       <div className="ai-privacy-main">
@@ -112,7 +113,7 @@ export function ModelCard({ settings, features, changes }: { readonly settings: 
         {policy === null ? null : <SentCard policy={policy} turnedOff={turnedOff} />}
       </div>
       <div className="ai-privacy-side">
-        {policy === null ? null : <ExamplesCard examples={policy.examples} />}
+        {policy === null ? null : <ExamplesCard examples={policy.examples.filter((example) => example.needs !== 'summary' || drafting)} />}
         {changes}
       </div>
     </>
