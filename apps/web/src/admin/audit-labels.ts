@@ -187,6 +187,7 @@ const FIELD_NAMES: Readonly<Record<AdminAuditDetail['field'], string>> = {
   code: 'Code', dispatched: 'Dispatched', fields: 'Sensitive fields', target: 'Target', type: 'Type', hiddenEntityTypes: 'Entity types now hidden', hiddenRelationshipTypes: 'Relationship types now hidden',
   shownEntityTypes: 'Entity types now shown', shownRelationshipTypes: 'Relationship types now shown', investigations: 'Investigations', month: 'Month', signatures: 'Signature check', status: 'Status asked for',
   change: 'Change', viewSensitive: 'Sensitive values', fromRole: 'Role before', toRole: 'Role after', added: 'Memberships added', removed: 'Memberships ended', cleared: 'Thread cleared', clientAddress: 'Client address',
+  settingBefore: 'From', settingAfter: 'To', settingVersion: 'Version',
 };
 
 export function detailName({ field, role }: AdminAuditDetail): string {

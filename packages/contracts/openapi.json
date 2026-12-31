@@ -54978,7 +54978,10 @@
                           "added",
                           "removed",
                           "cleared",
-                          "clientAddress"
+                          "clientAddress",
+                          "settingBefore",
+                          "settingAfter",
+                          "settingVersion"
                         ]
                       },
                       "value": {

@@ -37,6 +37,7 @@ const SHAPES: readonly [string, unknown, readonly string[], readonly string[]][]
   ['retention of pattern history', { retention: { events: 40 } }, [], []],
   ['oversightList', { oversightList: { status: 'open', rows: 25 } }, ['status=open'], ['status=open']],
   ['grantChange', { grantChange: { change: 'granted', grantsVersion: 7, viewSensitive: true } }, ['change=granted', 'viewSensitive=true'], ['change=granted', 'viewSensitive=true']],
+  ['setting', { setting: { key: 'features.ask', from: true, to: false, version: 2 } }, ['settingBefore=on', 'settingAfter=off', 'settingVersion=2'], ['settingBefore=on', 'settingAfter=off', 'settingVersion=2']],
   ['roleChange', { roleChange: { from: null, to: 'viewer' } }, ['fromRole=none', 'toRole=viewer'], ['fromRole=none', 'toRole=viewer']],
   ['membershipChange', { membershipChange: { added: 1, removed: 0 } }, ['added=1', 'removed=0'], ['added=1', 'removed=0']],
   ['link', { link: { outcome: 'accepted' } }, ['outcome=accepted'], ['outcome=accepted']],

@@ -150,6 +150,11 @@ function partsOf(detail: AuditDetail): Parts {
   if ('lookup' in detail && detail.lookup !== undefined) return lookupParts(detail.lookup);
   if ('sensitiveAccess' in detail && detail.sensitiveAccess !== undefined) return { mapping: [['fields', detail.sensitiveAccess.fields]] };
   if ('target' in detail && detail.target !== undefined) return { open: [['target', detail.target]], mapping: [['type', detail.type]] };
+  if ('setting' in detail && detail.setting !== undefined) {
+    const { from, to, version } = detail.setting;
+    // the resource names the setting
+    return { open: [['settingBefore', from ? 'on' : 'off'], ['settingAfter', to ? 'on' : 'off'], ['settingVersion', version]] };
+  }
   if ('typeRules' in detail) return typeRulesParts(detail.typeRules);
   if ('rebind' in detail) return { counts: [['investigations', detail.rebind.investigations]] };
   if ('retention' in detail && detail.retention !== undefined) return 'month' in detail.retention ? { open: [['month', detail.retention.month], ['signatures', detail.retention.signatures]] } : {};

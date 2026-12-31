@@ -119,6 +119,15 @@ describe('a change of a setting of the console', () => {
     expect(await rows(site)).toHaveLength(1);
     expect((await site.call(admin, put('features.ask', { value: true, expectedVersion: 2 }))).json()).toMatchObject({ on: true, version: 3, saved: true, reason: null });
     expect(await changeEvents(site)).toHaveLength(2);
+
+    const audit = await site.call(admin, { method: 'GET', url: '/v1/admin/audit' });
+    expect(audit.statusCode, audit.body).toBe(200);
+    const listed = (audit.json().items as { action: string }[]).filter(({ action }) => action === 'admin.settings.update');
+    expect(listed).toHaveLength(2);
+    expect(listed.at(-1)).toMatchObject({
+      resource: { type: 'setting', ref: 'features.ask' },
+      details: [{ field: 'settingBefore', value: 'on' }, { field: 'settingAfter', value: 'off' }, { field: 'settingVersion', value: 2 }],
+    });
   });
 
   it.each(MODES)('is refused to everyone but an Administrator with the request proof, in %s', async (mode) => {

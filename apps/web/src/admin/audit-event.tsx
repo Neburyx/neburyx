@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import type { AdminAuditDetail, AdminAuditEvent } from '@neburyx/contracts';
+import type { AdminAuditDetail, AdminAuditEvent, SettingKey } from '@neburyx/contracts';
 import { actionName, detailName, detailValue, roleName, utcClock, utcDay } from './audit-labels.js';
 import { SidePanel } from './side-panel.js';
+import { SETTING_NAMES } from './setting-names.js';
 
 export function ResultPill({ result }: { readonly result: AdminAuditEvent['result'] }) {
   return <span className={`pill audit-result audit-result-${result}`}>{result}</span>;
@@ -29,6 +30,8 @@ const RESOURCE_NAMES: Readonly<Record<string, string>> = {
 export function resourceName(resource: AdminAuditEvent['resource'], place: 'table' | 'panel' = 'table'): string {
   if (resource === null) return '–';
   if (resource.name !== undefined) return resource.name;
+  // a setting is told by its feature’s name, never by its key
+  if (resource.type === 'setting' && resource.ref !== null) return Object.hasOwn(SETTING_NAMES, resource.ref) ? SETTING_NAMES[resource.ref as SettingKey] : 'Console setting';
   const name = Object.hasOwn(RESOURCE_NAMES, resource.type) ? RESOURCE_NAMES[resource.type] ?? resource.type : resource.type;
   return resource.ref === null || (resource.type === 'user_invite' && place === 'table') ? name : `${name} ${resource.ref}`;
 }

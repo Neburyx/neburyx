@@ -9,6 +9,7 @@ export const INVESTIGATION_IDS = {
   'admin-sources.stored-check': 'none',
   'admin.grants.update': 'none',
   'admin.limits.read': 'none',
+  'admin.settings.update': 'none',
   'agent.run.answer-not-kept': 'checked',
   'agent.run.cancel': 'checked',
   'agent.run.closed': 'checked',
@@ -184,6 +185,7 @@ export const SOURCELESS_ACTIONS: readonly string[] = [
   'audit.list',
   'audit.partition.drop',
   'audit.pattern_events.purge',
+  'admin.settings.update',
   'auth.signin',
   'auth.signout',
   'auth.break_glass.signin',
@@ -219,6 +221,8 @@ export const RESOURCE_TYPES: Readonly<Record<string, 'shown' | 'mapping' | 'none
   screening: 'shown',
   evidence_pack: 'shown',
   audit_partition: 'shown',
+  // the reference is the key of a setting of the console
+  setting: 'shown',
   'ask-intent': 'mapping',
   // shown only while the investigation is live on the event's source, which the query says
   investigation: 'none',

@@ -11,11 +11,12 @@ import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { ChangeRow } from './change-list.js';
 import './ai-privacy.css';
+import { SETTING_NAMES } from './setting-names.js';
 
 const FEATURES: Readonly<Record<SettingKey, { readonly name: string; readonly about: string }>> = {
-  'features.ask': { name: 'Ask', about: 'Typed questions answered from the source, with citations' },
-  'features.summary': { name: 'AI case summary', about: 'A cited, reviewable draft of the current view' },
-  'features.assistant': { name: 'Investigation assistant', about: 'Chat that answers from the view or proposes a plan to confirm' },
+  'features.ask': { name: SETTING_NAMES['features.ask'], about: 'Typed questions answered from the source, with citations' },
+  'features.summary': { name: SETTING_NAMES['features.summary'], about: 'A cited, reviewable draft of the current view' },
+  'features.assistant': { name: SETTING_NAMES['features.assistant'], about: 'Chat that answers from the view or proposes a plan to confirm' },
 };
 
 const BLOCKERS: Readonly<Record<SettingBlocker, string>> = {
