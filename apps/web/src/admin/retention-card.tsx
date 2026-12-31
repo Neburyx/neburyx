@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MIN_AUDIT_RETENTION_DAYS, type AuditRetentionSetting } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
@@ -30,10 +30,12 @@ interface Choice {
 interface Props {
   readonly retention: AuditRetentionSetting;
   readonly reload: () => void;
+  /** The other rows of the card. */
+  readonly children?: ReactNode;
 }
 
 /** How long audit events are kept, who decides it, and the change of it. A shorter value is asked for twice, against the value it would replace. */
-export function RetentionCard({ retention: read, reload }: Props) {
+export function RetentionCard({ retention: read, reload, children }: Props) {
   const client = useApiClient();
   const { refuseAdminRead } = useShellData();
   const [saved, setSaved] = useState<AuditRetentionSetting>();
@@ -152,6 +154,7 @@ export function RetentionCard({ retention: read, reload }: Props) {
           )}
         </>
       )}
+      {children}
       {confirming === undefined ? null : (
         <ConfirmDialog
           title={`Keep audit events for ${daysOf(confirming.value)}?`}

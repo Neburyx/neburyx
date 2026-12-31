@@ -218,7 +218,7 @@ describe('the retention card', () => {
   it('shows no number when the saved value cannot be read, and leaves the switches', async () => {
     const shown = await card(kept({ days: null, origin: null, savedUnreadable: true, changeable: false }));
     expect(shown.getByRole('alert').textContent).toContain('cannot be read');
-    expect(shown.queryByRole('combobox')).toBeNull();
+    expect(shown.queryByRole('combobox', { name: 'Audit events' })).toBeNull();
     expect((await toggle('Ask')).checked).toBe(true);
   });
 
@@ -323,11 +323,39 @@ describe('the retention card', () => {
     await choose('730');
     await saveChoice();
     expect((await screen.findByRole('alert')).textContent).toContain('cannot be read');
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Audit events' })).toBeNull();
   });
 
   it('lists a change of the retention in days', async () => {
     renderApp('/admin/ai-privacy', reading([ok(settings({ changes: [{ key: 'retention.audit_days', version: 2, from: 365, to: 90, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }] }))]).client);
     expect((await screen.findByText(/Audit retention/)).textContent).toBe('Audit retention: 365 days → 90 days');
+  });
+});
+
+describe('the exports row of the retention card', () => {
+  const exported = (over: Partial<AdminSettingsResponse['exportRetention']> = {}): AdminSettingsResponse['exportRetention'] => ({ days: 7, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, ...over });
+  const open = async (exportRetention: AdminSettingsResponse['exportRetention']) => {
+    renderApp('/admin/ai-privacy', reading([ok(settings({ exportRetention }))]).client);
+    await screen.findByRole('heading', { name: 'Retention' });
+  };
+
+  it('shows the days in force', async () => {
+    await open(exported({ days: 45, origin: 'console', saved: 45, version: 2 }));
+    const list = screen.getByRole('combobox', { name: 'Exports' }) as HTMLSelectElement;
+    expect(list.selectedOptions[0]?.textContent).toBe('45 days');
+    expect([...list.options].map((option) => option.textContent)).toEqual(['1 day', '7 days', '14 days', '30 days', '45 days', '90 days', '365 days']);
+  });
+
+  it('says that the deployment sets it, with the value saved here', async () => {
+    await open(exported({ days: 14, origin: 'deployment', saved: 90, version: 2, changeable: false }));
+    expect(screen.getByRole('combobox', { name: 'Exports' })).toHaveProperty('disabled', true);
+    expect(screen.getByText(/Saved here/).textContent).toBe('Set in the deployment settings. Saved here: 90 days, which applies when the deployment setting is removed.');
+  });
+
+  it('shows no number for a saved value that cannot be read, and leaves the other rows', async () => {
+    await open(exported({ days: null, origin: null, savedUnreadable: true, changeable: false }));
+    expect(screen.getByText(/no export is made/)).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Exports' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Audit events' })).toBeTruthy();
   });
 });
