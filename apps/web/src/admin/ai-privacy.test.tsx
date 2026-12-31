@@ -45,9 +45,10 @@ describe('the AI and privacy page', () => {
   it('lists the latest changes with their author and time', async () => {
     renderApp('/admin/ai-privacy', reading([ok(settings({ changes: [{ key: 'features.ask', version: 3, from: false, to: true, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }] }))]).client);
     const change = (await screen.findByText('Ask: off → on')).closest('li') as HTMLElement;
-    expect(within(change).getByText('v3')).toBeTruthy();
-    expect(change.textContent).toContain('Avery Quinn');
-    expect(change.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-30T14:02:00.000Z');
+    const row = change.closest('.change-row') as HTMLElement;
+    expect(row.textContent).not.toContain('v3');
+    expect(row.textContent).toContain('Avery Quinn');
+    expect(row.querySelector('time')?.getAttribute('title')).toBe('30 Dec 2026, 14:02 UTC');
   });
 
   it('reads again after a failed first read', async () => {

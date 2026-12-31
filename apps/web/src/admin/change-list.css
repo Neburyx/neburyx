@@ -1,0 +1,33 @@
+.change-list,
+.change-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.change-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-16);
+  padding: var(--space-12) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.change-row:last-child {
+  border-bottom: 0;
+}
+
+.change-row > div > span {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.change-label {
+  border-radius: var(--radius-flyout);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  padding: 0 var(--space-8);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}

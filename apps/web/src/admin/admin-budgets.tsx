@@ -11,6 +11,7 @@ import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, overviewSources, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { COPY } from '../sources/copy.js';
+import { ChangeRow } from './change-list.js';
 import './admin-budgets.css';
 
 const count = (value: number) => value.toLocaleString('en-US');
@@ -55,43 +56,19 @@ function LimitRow({ limit }: { readonly limit: AdminLimit }) {
   );
 }
 
-const AT = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
-const TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
-/** Today's saves show their time and older ones their date; the whole UTC time is read out and shown on hover. */
-function SavedAt({ iso }: { readonly iso: string }) {
-  const at = new Date(iso);
-  const day = AT.format(at);
-  const whole = `${day}, ${TIME.format(at)} UTC`;
-  return (
-    <time dateTime={iso} title={whole}>
-      <span aria-hidden="true">{day === AT.format(new Date()) ? `today ${TIME.format(at)} UTC` : day}</span>
-      <span className="visually-hidden">{whole}</span>
-    </time>
-  );
-}
-
 function Version({ saved }: { readonly saved: AdminLimitVersion }) {
   const first = saved.changes.some((change) => change.from === null);
   return (
-    <li className="budget-version" tabIndex={-1}>
-      <span className="budget-chip">v{saved.version}</span>
-      <div>
-        <ul>
-          {first ? <li>First saved version</li> : null}
-          {saved.changes.length === 0 ? <li>No limit changed</li> : null}
-          {saved.changes.map(({ key, from, to }) => (
-            <li key={key}>
-              {LIMITS[key].short} {from === null ? '' : `${LIMITS[key].format(from)} → `}
-              {LIMITS[key].format(to)}
-            </li>
-          ))}
-        </ul>
-        <span>
-          {saved.updatedBy ?? 'A removed account'} · <SavedAt iso={saved.updatedAt} />
-        </span>
-      </div>
-    </li>
+    <ChangeRow className="budget-version" tabIndex={-1} label={`v${saved.version}`} by={saved.updatedBy} at={saved.updatedAt}>
+      {first ? <li>First saved version</li> : null}
+      {saved.changes.length === 0 ? <li>No limit changed</li> : null}
+      {saved.changes.map(({ key, from, to }) => (
+        <li key={key}>
+          {LIMITS[key].short} {from === null ? '' : `${LIMITS[key].format(from)} → `}
+          {LIMITS[key].format(to)}
+        </li>
+      ))}
+    </ChangeRow>
   );
 }
 
@@ -160,7 +137,7 @@ function History({ sourceId, newest, refused, reload, refocus }: HistoryProps) {
         <p>No change has been saved.</p>
       ) : (
         <>
-          <ol className="budget-versions" ref={list}>
+          <ol className="change-list" ref={list}>
             {pages.items.map((saved) => (
               <Version key={saved.version} saved={saved} />
             ))}

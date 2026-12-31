@@ -65,11 +65,10 @@
   font-size: var(--font-size-small);
 }
 
-.ai-privacy-changes li {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-12);
-  padding: var(--space-8) 0;
+.ai-privacy h2#ai-changes-title {
+  margin-bottom: 0;
+  padding-bottom: var(--space-12);
+  border-bottom: var(--border-width) solid var(--color-border);
 }
 
 .ai-privacy-features input[role='switch'] {
@@ -163,9 +162,4 @@
   display: flex;
   gap: var(--space-12);
   padding-top: var(--space-12);
-}
-
-.ai-privacy-changes .badge {
-  flex: none;
-  white-space: nowrap;
 }

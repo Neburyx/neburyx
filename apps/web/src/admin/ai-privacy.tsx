@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { AdminSetting, AdminSettingsResponse, SettingBlocker, SettingChange, SettingKey } from '@neburyx/contracts';
+import type { AdminSetting, AdminSettingsResponse, SettingBlocker, SettingKey } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
@@ -9,7 +9,7 @@ import { RETRY_NAMES } from '../failure-copy.js';
 import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
-import { formatUtc } from '../sources/health-facts.js';
+import { ChangeRow } from './change-list.js';
 import './ai-privacy.css';
 
 const FEATURES: Readonly<Record<SettingKey, { readonly name: string; readonly about: string }>> = {
@@ -74,22 +74,6 @@ function Feature({ item, unsaved, saving, press, inputRef }: FeatureProps) {
           aria-labelledby={`${id}-name`}
           aria-describedby={described}
         />
-      </div>
-    </li>
-  );
-}
-
-function Change({ change }: { readonly change: SettingChange }) {
-  return (
-    <li>
-      <span className="badge">v{change.version}</span>
-      <div>
-        <p>
-          {FEATURES[change.key].name}: {onOrOff(change.from)} → {onOrOff(change.to)}
-        </p>
-        <p className="ai-privacy-reason">
-          {change.by ?? 'Unknown'} · <time dateTime={change.at}>{formatUtc(change.at)}</time>
-        </p>
       </div>
     </li>
   );
@@ -240,9 +224,13 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
         {settings.changes.length === 0 ? (
           <p>No changes yet</p>
         ) : (
-          <ol className="ai-privacy-changes">
+          <ol className="change-list">
             {settings.changes.map((change) => (
-              <Change key={`${change.key} ${change.version}`} change={change} />
+              <ChangeRow key={`${change.key} ${change.version}`} by={change.by} at={change.at}>
+                <li>
+                  {FEATURES[change.key].name}: {onOrOff(change.from)} → {onOrOff(change.to)}
+                </li>
+              </ChangeRow>
             ))}
           </ol>
         )}
