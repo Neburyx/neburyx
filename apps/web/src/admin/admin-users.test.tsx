@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { AdminUsersResponse, DirectoryUser, MeResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
@@ -26,6 +26,11 @@ function open(person: MeResponse, answer: ApiResult<AdminUsersResponse> = reply(
 }
 
 describe('the Users and access page', () => {
+  // a lost or changed session hides the whole document before the browser leaves it
+  afterEach(() => {
+    document.body.hidden = false;
+  });
+
   it('shows each account’s name, email, role and status, and only a way to view access', async () => {
     open(admin, reply(user('1', { name: 'Maya Chen' }), user('2', { name: 'No Mail', email: null, role: null, status: 'disabled' })));
     const table = await screen.findByRole('table', { name: 'Users' });
@@ -146,7 +151,16 @@ describe('the Users and access page', () => {
   });
 
   const page = (items: DirectoryUser[], nextCursor: string | null, total = 3): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'user_based', items, total: { value: total, quality: 'exact', scope: 'users' }, nextCursor } });
-  const failed = (code: 'INTERNAL_ERROR' | 'CURSOR_INVALIDATED' | 'ACCESS_DENIED'): ApiResult<AdminUsersResponse> => ({ ok: false, failure: { code, message: 'no', retryable: code === 'INTERNAL_ERROR', traceId: 't' } });
+  const failed = (code: 'INTERNAL_ERROR' | 'AUDIT_UNAVAILABLE' | 'CURSOR_INVALIDATED' | 'ACCESS_DENIED' | 'UNAUTHENTICATED'): ApiResult<AdminUsersResponse> => ({ ok: false, failure: { code, message: 'no', retryable: code === 'INTERNAL_ERROR', traceId: 't' } });
+  const moved: ApiResult<AdminUsersResponse> = { ok: false, failure: { code: 'CONFLICT', message: 'no', retryable: true, traceId: 't', details: { reason: 'read-access-changed' } } };
+  const held = user('1', { sources: [{ sourceId: 'a', name: 'fincrime', viewSensitive: false }] });
+
+  /** A read that answers when the test says. */
+  function later() {
+    let answer: (value: ApiResult<AdminUsersResponse>) => void = () => undefined;
+    const read = new Promise<ApiResult<AdminUsersResponse>>((resolve) => (answer = resolve));
+    return { read, answer: (value: ApiResult<AdminUsersResponse>) => answer(value) };
+  }
 
   /** A page whose directory answers in turn from the list, and records which cursor each read named. */
   function openScripted(...answers: (ApiResult<AdminUsersResponse> | Promise<ApiResult<AdminUsersResponse>>)[]) {
@@ -186,18 +200,75 @@ describe('the Users and access page', () => {
     expect(await screen.findByText('Users · 1')).toBeTruthy();
   });
 
-  it('marks the last answer while refreshing, closes the drawer and keeps it when the refresh fails', async () => {
-    const keys = userEvent.setup();
-    let answer: (value: ApiResult<AdminUsersResponse>) => void = () => undefined;
-    openScripted(page([user('1')], null, 1), new Promise((resolve) => (answer = resolve)));
-    await keys.click(await screen.findByRole('button', { name: 'View access of Person 1' }));
-    await keys.click(screen.getByRole('button', { name: 'Close' }));
-    await keys.click(screen.getByRole('button', { name: 'Refresh users' }));
+  it.each(['INTERNAL_ERROR', 'AUDIT_UNAVAILABLE'] as const)('marks the last answer while refreshing and keeps it when the refresh fails with %s', async (code) => {
+    const next = later();
+    openScripted(page([user('1')], null, 1), next.read);
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh users' }));
     expect(screen.getByText('Showing the last answer while refreshing')).toBeTruthy();
     expect(screen.getByText('Person 1')).toBeTruthy();
-    answer(failed('INTERNAL_ERROR'));
+    next.answer(failed(code));
     expect(await screen.findByText(/Could not refresh the users/)).toBeTruthy();
     expect(screen.getByText('Person 1')).toBeTruthy();
+  });
+
+  it('closes an open drawer when the list is read again', async () => {
+    openScripted(page([user('1')], null, 1), later().read);
+    await userEvent.click(await screen.findByRole('button', { name: 'View access of Person 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh users' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    ['ACCESS_DENIED', failed('ACCESS_DENIED')],
+    ['UNAUTHENTICATED', failed('UNAUTHENTICATED')],
+    ['a change of access', moved],
+  ] as const)('removes the accounts, their sources and the open drawer when a refresh answers %s', async (_name, refusal) => {
+    const next = later();
+    openScripted(page([held], null, 1), next.read);
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh users' }));
+    await userEvent.click(screen.getByRole('button', { name: 'View access of Person 1' }));
+    expect(screen.getByRole('dialog').textContent).toContain('fincrime');
+    next.answer(refusal);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText(/Users ·/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Person 1|fincrime/);
+  });
+
+  it('reads the list again from the retry after a change of access', async () => {
+    const { reads } = openScripted(page([held], null, 1), moved, page([user('3')], null, 1), page([user('3')], null, 1));
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh users' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again to read the users' }));
+    expect(await screen.findByText('Person 3')).toBeTruthy();
+    expect(reads.length).toBeGreaterThan(2);
+  });
+
+  it('keeps the page reached when an earlier read answers late', async () => {
+    const late = later();
+    openScripted(page([user('1')], 'two'), late.read, page([user('2')], null));
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh users' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Person 2')).toBeTruthy();
+    late.answer(page([user('9')], null));
+    await late.read;
+    expect(screen.queryByText('Person 9')).toBeNull();
+    expect(screen.getByText('Person 2')).toBeTruthy();
+  });
+
+  it('keeps nothing of one person’s list once another is signed in', async () => {
+    let person = admin;
+    const answers = [page([held], 'two'), failed('CURSOR_INVALIDATED'), page([user('3')], null, 1)];
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getMe: async () => ({ ok: true, value: person }),
+      getAdminUsers: async () => answers.shift() ?? page([user('3')], null, 1),
+    };
+    renderApp('/admin/users', client);
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    person = me({ identityMode: 'user_based', principal: { ...admin.principal, id: '0198c0de-0000-7000-8000-0000000000ff' } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Start list again' }));
+    expect(await screen.findByText('Person 3')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Person 1|fincrime/);
   });
 
   it('offers to start the list again when its cursor no longer holds', async () => {
@@ -209,15 +280,5 @@ describe('the Users and access page', () => {
     await keys.click(screen.getByRole('button', { name: 'Start list again' }));
     expect(await screen.findByText('Person 3')).toBeTruthy();
     expect(reads).toEqual([undefined, 'two', undefined]);
-  });
-
-  it('removes the data and the drawer when a refresh is refused', async () => {
-    const keys = userEvent.setup();
-    openScripted(page([user('1')], null, 1), failed('ACCESS_DENIED'));
-    await keys.click(await screen.findByRole('button', { name: 'Refresh users' }));
-    expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.queryByText('Person 1')).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
   });
 });

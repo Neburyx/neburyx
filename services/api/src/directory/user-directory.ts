@@ -37,12 +37,13 @@ export async function userDirectoryPage(deps: Deps, { principal, traceId, query 
   };
   const mark = (id: string, name: string): string => createHmac('sha256', deps.markKey).update(JSON.stringify(['user-directory', id, name])).digest('base64url');
   const position = parsed.data.cursor === undefined ? undefined : deps.cursors.verify(parsed.data.cursor, binding);
-  const after = position?.['id'];
-  if (position !== undefined && typeof after !== 'string') throw new AppError('CURSOR_INVALIDATED');
+  const named = position?.['id'];
+  const after = typeof named === 'string' ? named : undefined;
+  if (position !== undefined && after === undefined) throw new AppError('CURSOR_INVALIDATED');
   // one more than the page says whether there is a next one
-  const read = await deps.directory({ after: after as string | undefined, limit: limit + 1, readable });
+  const read = await deps.directory({ after, limit: limit + 1, readable });
   // a renamed or removed last account has moved in the order, so what follows it is no longer the rest of the list
-  if (typeof after === 'string' && (read.anchorName === undefined || mark(after, read.anchorName) !== position?.['mark'])) throw new AppError('CURSOR_INVALIDATED');
+  if (after !== undefined && (read.anchorName === undefined || mark(after, read.anchorName) !== position?.['mark'])) throw new AppError('CURSOR_INVALIDATED');
   // the sources of a row are taken from the caller's own list, so that a grant the store returned beyond it is in no answer
   const items = read.accounts.slice(0, limit).map(({ id, name, email, role, status, lastActiveAt, signInName, locked, breakGlass, grants }) => ({
     id,

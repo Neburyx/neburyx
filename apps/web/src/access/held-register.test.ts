@@ -153,6 +153,7 @@ const APP = [
   'restoreView',
   'evidencePackStatus',
   'listOwnedViews',
+  'getAdminUsers',
 ];
 
 /** Where a file is saved and where the clipboard is written, so that what is held leaves the page only from a place that asked. */

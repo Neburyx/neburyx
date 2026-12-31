@@ -73,6 +73,17 @@ describe('what waits for /v1/me where people sign in', () => {
     expect(paths(sent)).toEqual(['/v1/me', '/v1/admin/sources']);
   });
 
+  it('sends the user directory and its later pages for an Administrator with no grant', async () => {
+    const answer = { mode: 'sso', items: [], total: { value: 0, quality: 'exact', scope: 'users' }, nextCursor: null };
+    const { client, sent } = signIn((path) => new Response(JSON.stringify(path === '/v1/me' ? { ...ME, identityMode: 'sso', principal: { ...ME.principal, role: 'administrator' }, sources: [] } : answer)));
+    const first = client.getAdminUsers(undefined);
+    await client.getMe();
+    expect((await first).ok).toBe(true);
+    expect((await client.getAdminUsers('later')).ok).toBe(true);
+    expect((await client.getSources()).ok).toBe(false);
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/admin/users', '/v1/admin/users?cursor=later']);
+  });
+
   const ONE = { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true };
 
   it('sends no read of saved work or data for a person with no source, and still lets them sign out', async () => {

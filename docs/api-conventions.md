@@ -6,7 +6,7 @@ a rule says so in its own documentation.
 ## Pagination
 
 Applies to every paged list backed by the application database: investigations (also deleted ones, and an Administrator's oversight list), named views
-(across investigations and of one investigation), saved patterns, evidence packs, the assistant's list of chats and the audit log an Administrator reads (`GET /v1/admin/audit`). Graph reads have their own page shapes and budgets: search is described under [Search](#search), and expansion is described in [filtered-expansion.md](filtered-expansion.md) (its optional request fields `filters`, at least 1 and at most 6, and `rank`, both bound by the cursor, and the meaning of `matchingTotal` when filters are given).
+(across investigations and of one investigation), saved patterns, evidence packs, the assistant's list of chats, the Administrator's user directory and the audit log an Administrator reads (`GET /v1/admin/audit`). Graph reads have their own page shapes and budgets: search is described under [Search](#search), and expansion is described in [filtered-expansion.md](filtered-expansion.md) (its optional request fields `filters`, at least 1 and at most 6, and `rank`, both bound by the cursor, and the meaning of `matchingTotal` when filters are given).
 
 - Query parameters: `limit`, a positive integer, **default 25, maximum 100**; and `cursor`, the opaque string from the
   previous response.

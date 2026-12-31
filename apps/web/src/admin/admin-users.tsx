@@ -74,6 +74,7 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
   const answer = answeredData(state);
   const failure = retainedFailure(state);
   const refused = failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED';
+  const accessChanged = failure?.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'read-access-changed';
   useLayoutEffect(() => {
     if (failure !== undefined && refused) refuseAdminRead?.(failure);
   }, [failure, refused, refuseAdminRead]);
@@ -99,6 +100,21 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
           {USERS_COPY.startAgain}
         </button>
       </>
+    );
+  }
+  // the last answer may name a source the person can no longer read, so none of it stays
+  if (accessChanged) {
+    return (
+      <FailureBox
+        failure={failure}
+        retry={{
+          name: RETRY_NAMES.users,
+          run: () => {
+            reloadMe();
+            reload();
+          },
+        }}
+      />
     );
   }
   if (failure !== undefined && (refused || answer === undefined)) return <FailureBox failure={failure} retry={{ name: RETRY_NAMES.users, run: refused ? reloadMe : reload }} />;
