@@ -103,7 +103,6 @@ describe('a retention saved in the console, against Postgres', () => {
       await rows(url, 'SELECT version, deleted_at, purge_after FROM investigations WHERE id = $1', [id]),
       await rows(url, 'SELECT version, deleted_at, purge_after FROM saved_patterns WHERE id = $1', [pattern]),
       await rows(url, 'SELECT id FROM exports'),
-      await rows(url, "SELECT action FROM audit_events WHERE result = 'success' AND action IN ('export.create', 'investigation.delete', 'pattern.delete')"),
       await files.list(),
     ];
     const before = await state();

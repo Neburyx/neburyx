@@ -41,6 +41,7 @@ interface Options {
 }
 
 function rig(options: Options = {}) {
+  let days = 7;
   const directory = makeExportDirectory();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   made.push(directory);
@@ -85,9 +86,10 @@ function rig(options: Options = {}) {
     } },
     logger: { warn: () => undefined },
     clock: () => Date.parse(`${TODAY}T10:00:00Z`),
-    retentionDays: () => Promise.resolve(7),
+    retentionDays: () => Promise.resolve(days),
   });
   let keys = 0;
+  const keep = (next: number) => void (days = next);
   const call = (key: string, request: object = {}, confirm: () => Promise<void> = () => Promise.resolve(), principal: Principal = ADMIN) => create({ principal, traceId: 'trace', confirm, key, fingerprint: JSON.stringify(request), request: { from: TODAY, to: TODAY, ...request } });
   const run = async (request: object = {}, confirm?: () => Promise<void>) => (await call(`audit-export-key-${(keys += 1)}`, request, confirm)).record;
   const fileText = async (): Promise<string> => {
@@ -95,7 +97,7 @@ function rig(options: Options = {}) {
     const bytes = await createExportFileStore(directory).read(row?.storageKey ?? '');
     return bytes?.toString('utf8') ?? '';
   };
-  return { run, call, state, exports, events, directory, fileText };
+  return { run, call, keep, state, exports, events, directory, fileText };
 }
 
 const quoted = (...cells: string[]): string => cells.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',');
@@ -191,8 +193,10 @@ describe('a repeated create of an audit export', () => {
   const replayEvent = { action: 'request.replay', resourceType: 'audit.export.create' };
 
   it('answers the first result again, with its own event, and makes nothing new', async () => {
-    const { call, exports, events } = rig();
+    const { call, keep, exports, events } = rig();
     const first = await call(KEY);
+    // the date the first file was given stands, whatever the retention is by now
+    keep(30);
     const second = await call(KEY);
     expect([first.replayed, second]).toEqual([false, { record: first.record, replayed: true }]);
     expect(exports.rows).toHaveLength(1);

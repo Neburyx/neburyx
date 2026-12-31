@@ -308,7 +308,7 @@ describe('a change of a setting of the console', () => {
     const shown = adminSettingsResponseSchema.parse((await site.call(admin, page)).json());
     expect([shown.exportRetention, shown.deletedRetention]).toMatchObject([{ days: null, savedUnreadable: true }, { days: null, savedUnreadable: true }]);
     expect(shown.changes).toEqual([]);
-    const made = await site.call(admin, { method: 'POST', url: '/v1/admin/audit/exports', payload: { from: '2026-01-01T00:00:00.000Z', to: '2026-01-02T00:00:00.000Z' }, headers: { 'idempotency-key': 'retention-unreadable' } });
+    const made = await site.call(admin, { method: 'POST', url: '/v1/admin/audit/exports', payload: { from: '2026-01-01', to: '2026-01-02' }, headers: { 'idempotency-key': 'retention-unreadable' } });
     expect([made.statusCode, made.json().error.code]).toEqual([503, 'RETENTION_UNAVAILABLE']);
     expect(await site.sql('SELECT 1 FROM exports')).toEqual([]);
   });

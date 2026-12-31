@@ -87,7 +87,7 @@ async function started(rows: readonly InvestigationRow[] = [], options: Options 
     return oversightListResponseSchema.parse(answer.body);
   };
   const own = async (query: string) => (await app.inject({ method: 'GET', url: `/v1/investigations${query}` })).json() as { nextCursor: string };
-  return { app, store, events, refusals, asked, executor, get, list, own, reads: () => reads, signIn: (next: Principal) => void (person = next) };
+  return { app, store, served: counted, events, refusals, asked, executor, get, list, own, reads: () => reads, signIn: (next: Principal) => void (person = next) };
 }
 
 const refused = async (answer: Promise<{ status: number; body: { error?: { code: string } } }>) => {
@@ -166,6 +166,13 @@ describe('the rows of the oversight list', () => {
   it('withholds a row of a source on which a type is restricted for the reader', async () => {
     const { list } = await started([row('open', 1, { titleSource: 'generated' })], { policy: restricting(), declares: true });
     expect((await list()).items).toEqual([expect.objectContaining({ title: 'Investigation', startingEntity: null })]);
+  });
+
+  it('says the restore window of a deletion, and no number while the saved value cannot be read', async () => {
+    const { list, served } = await started([row('open', 1)]);
+    expect(await list()).toHaveProperty('retention.deletedInvestigationsDays', 30);
+    served.readSavedDays = () => Promise.reject(new Error('the value is not a number of days'));
+    expect(await list()).not.toHaveProperty('retention');
   });
 
   it('matches a search of the oversight list against what each row shows, and counts the rows that match', async () => {
