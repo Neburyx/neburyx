@@ -304,7 +304,7 @@ To shut a person out, run this with their sign-in name:
 docker compose run --rm --no-deps api admin disable jordan.example
 ```
 
-It ends every sign-in of theirs and revokes an open invite of the name and any recovery link of the account. What they saved is kept. Run `disable` once: when it revoked an open invite, a second `disable` finds nothing active, and a later `enable` of the name can bring back an older disabled account that held it, so use `--id` for the account you mean. To let them back in:
+It ends every sign-in of theirs and revokes an open invite of the name, any recovery link of the account, and every open invite that they issued themselves, so those people need a new one. What they saved is kept. Run `disable` once: when it revoked an open invite, a second `disable` finds nothing active, and a later `enable` of the name can bring back an older disabled account that held it, so use `--id` for the account you mean. To let them back in:
 
 <!-- identity:enable -->
 ```bash
@@ -572,6 +572,6 @@ What sign-in does not do, in one place. Each is also said where it applies.
 | The break-glass password or authenticator | `admin break-glass create --replace`; a recovery link does not apply. |
 | The authenticator key | [Put the original back, or make a new one](#if-the-key-is-lost-or-changed) and recover each account. With single sign-on only the break-glass account uses the key: after a new key is set, `admin break-glass create --replace` (see [Before you make it](#before-you-make-it)). |
 
-- **Accounts are managed from the host.** No page or request of an administrator invites, disables or changes the role of an account: in user-based mode the host commands do it and the person's own invite link makes the account; with single sign-on the first sign-in makes it and the provider's groups set the role. There is no command that changes a role: replace the account, or change the person's groups at the provider.
+- **Accounts are disabled from the host.** In user-based mode an Administrator invites a person and revokes an open invite on the Users page, and the person's own invite link makes the account; no page or request of an administrator disables an account or changes its role. With single sign-on the first sign-in makes it and the provider's groups set the role. There is no command that changes a role: replace the account, or change the person's groups at the provider.
 - **Single sign-on follows the provider.** A change of groups applies at the person's next sign-in, a sign-in that ends by itself leaves the person signed in at the provider, and there are two [known limits](#known-limits) when one browser starts a sign-in twice.
 - **The break-glass account is one account on one page.** It needs the key. `allowed_cidrs` is optional and closes the sign-in to other addresses, so set it. The account shares the overall request limit with everyone, and its sign-ins are in the audit log, which no page or route of the application shows; read it from the database. A deployment that cannot reach its provider and has not made the account has no way in until you make it from the host, so make it before you need it.

@@ -244,7 +244,8 @@ function Views({ userBased, onOwnAccess }: { readonly userBased: boolean; readon
     setUsers(accounts);
     setInvites(open);
   }, []);
-  const views: AdminViews = { view, show, users, invites };
+  const switched = useRef(false);
+  const views: AdminViews = { view, show, users, invites, switched };
   return view === 'invites' && userBased ? <PendingInvites views={views} onOpen={setInvites} /> : <Directory onOwnAccess={onOwnAccess} views={views} onCounts={counted} />;
 }
 

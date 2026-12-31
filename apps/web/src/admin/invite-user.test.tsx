@@ -96,6 +96,25 @@ describe('inviting a person', () => {
     expect(within(done).getByLabelText('One-time link')).toHaveProperty('value', LINK);
   });
 
+  it('puts the focus on the link and keeps it through Esc', async () => {
+    open();
+    const dialog = await filled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create invite' }));
+    const done = await screen.findByRole('dialog', { name: 'Invite created' });
+    expect(document.activeElement).toBe(within(done).getByLabelText('One-time link'));
+    await userEvent.keyboard('{Escape}');
+    expect(within(done).getByLabelText('One-time link')).toHaveProperty('value', LINK);
+    await userEvent.click(within(done).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says the invite may exist when the person changed after it was stored', async () => {
+    open('user_based', [{ ok: false, failure: { code: 'CONFLICT', message: 'Your access changed', retryable: false, traceId: 't', details: { reason: 'read-access-changed' } } }]);
+    const dialog = await filled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create invite' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('the invite may exist');
+  });
+
   it('is not offered where people sign in through single sign-on', async () => {
     open('sso');
     await screen.findByRole('button', { name: 'Refresh users' });

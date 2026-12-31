@@ -92,6 +92,8 @@ function Row({ invite, onRevoke }: { readonly invite: AdminInviteRow; readonly o
 
 interface PageProps {
   readonly cursor: string | undefined;
+  /** True for a page reached by Next or Previous: its first control takes the focus. */
+  readonly paged: boolean;
   readonly previous: (() => void) | undefined;
   readonly advance: (cursor: string) => void;
   readonly restart: () => void;
@@ -99,7 +101,7 @@ interface PageProps {
   readonly onOpen: (count: number) => void;
 }
 
-function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) {
+function Page({ cursor, paged, previous, advance, restart, views, onOpen }: PageProps) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminInvites(cursor, own), signal), [client, cursor]);
   const { state, reload } = useRequest(load);
@@ -119,6 +121,18 @@ function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) 
   useEffect(() => {
     if (open !== undefined) onOpen(open);
   }, [open, onOpen]);
+  const controls = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!paged || focused.current || answer === undefined) return;
+    focused.current = true;
+    controls.current?.querySelector<HTMLElement>('tbody button, .admin-users-pages button')?.focus();
+  }, [paged, answer]);
+  // the last invite of a later page was revoked or aged out: the list begins again, not "no invites"
+  const emptied = previous !== undefined && answer?.items.length === 0;
+  useEffect(() => {
+    if (emptied) restart();
+  }, [emptied, restart]);
   if (failure?.code === 'CURSOR_INVALIDATED') {
     return (
       <>
@@ -131,28 +145,29 @@ function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) 
     );
   }
   // nothing of an earlier answer stays once the person is refused or their access has changed
-  const changed = failure?.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'read-access-changed';
+  // where the deployment no longer keeps invites the route is not there, and the rows go too
+  const changed = failure?.code === 'NOT_FOUND' || (failure?.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'read-access-changed');
   if (failure !== undefined && (refused || changed || answer === undefined)) {
     return (
       <>
         <AdminTabs {...views} />
-        <FailureBox failure={failure} retry={{ name: RETRY_NAMES.users, run: refused || changed ? reloadMe : reload }} />
+        <FailureBox failure={failure} retry={{ name: RETRY_NAMES.invites, run: refused || changed ? reloadMe : reload }} />
       </>
     );
   }
   const next = answer?.nextCursor ?? null;
   return (
-    <div className="admin-users-page">
+    <div className="admin-users-page" ref={controls}>
       <div className="admin-users-toolbar">
         <AdminTabs {...views} />
         <button type="button" className="secondary" onClick={reload}>
-          {USERS_COPY.refresh}
+          {PENDING_COPY.refresh}
         </button>
         <button ref={inviteButton} type="button" className="primary" onClick={() => setInviting(true)}>
           {INVITE_COPY.open}
         </button>
       </div>
-      {failure === undefined ? null : <FailureBox failure={failure} prefix={USERS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.users, run: reload }} />}
+      {failure === undefined ? null : <FailureBox failure={failure} prefix={PENDING_COPY.refreshFailed} retry={{ name: RETRY_NAMES.invites, run: reload }} />}
       {state.phase === 'loading' ? <p role="status">{answer === undefined ? PENDING_COPY.loading : USERS_COPY.refreshing}</p> : null}
       {said === undefined ? null : <p role="status">{said}</p>}
       {answer === undefined ? null : answer.items.length === 0 ? (
@@ -220,15 +235,17 @@ function Page({ cursor, previous, advance, restart, views, onOpen }: PageProps) 
 }
 
 export function PendingInvites({ views, onOpen }: { readonly views: AdminViews; readonly onOpen: (count: number) => void }) {
-  const [pages, setPages] = useState<readonly string[]>([]);
+  const [{ pages, moved }, setStack] = useState<{ readonly pages: readonly string[]; readonly moved: boolean }>({ pages: [], moved: false });
   const cursor = pages.at(-1);
+  const restart = useCallback(() => setStack({ pages: [], moved: true }), []);
   return (
     <Page
       key={cursor ?? ''}
       cursor={cursor}
-      previous={cursor === undefined ? undefined : () => setPages((held) => held.slice(0, -1))}
-      advance={(token) => setPages((held) => [...held, token])}
-      restart={() => setPages([])}
+      paged={moved}
+      previous={cursor === undefined ? undefined : () => setStack((held) => ({ pages: held.pages.slice(0, -1), moved: true }))}
+      advance={(token) => setStack((held) => ({ pages: [...held.pages, token], moved: true }))}
+      restart={restart}
       views={views}
       onOpen={onOpen}
     />

@@ -13,13 +13,15 @@ export interface DialogProps {
   readonly onClose: (() => void) | undefined;
   /** The element that takes the focus first; the first control when it is left out. */
   readonly initialFocus?: string;
+  /** False where Esc would throw away something that cannot be had again: only the buttons then close the dialog. */
+  readonly closeOnEscape?: boolean;
   /** A class added to the dialog box, for a dialog whose size or spacing differs from the shared one. */
   readonly className?: string;
   readonly children: (titleId: string) => ReactNode;
 }
 
 /** A modal dialog over the workspace: it takes the focus, keeps it inside, closes on Esc and gives the focus back to what had it. */
-export function Dialog({ title, onClose, initialFocus, className, children }: DialogProps) {
+export function Dialog({ title, onClose, initialFocus, closeOnEscape = true, className, children }: DialogProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
@@ -38,7 +40,7 @@ export function Dialog({ title, onClose, initialFocus, className, children }: Di
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      onClose?.();
+      if (closeOnEscape) onClose?.();
       return;
     }
     if (event.key !== 'Tab') return;

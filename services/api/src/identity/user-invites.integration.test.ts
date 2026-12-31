@@ -103,10 +103,12 @@ describe('an invite made in the console', () => {
   it.each([
     ['disabled', "UPDATE users SET status = 'disabled' WHERE id = $1"],
     ['demoted', "UPDATE users SET role = 'investigator' WHERE id = $1"],
-  ])('stores nothing when the caller is %s while the request runs', async (_how, change) => {
+    // the untouched role keeps the person's row locked, which is what the request waits on
+    ['signed out', 'WITH ended AS (UPDATE sessions SET revoked_at = now() WHERE user_id = $1) UPDATE users SET role = role WHERE id = $1'],
+  ])('stores nothing when the caller is %s while the request runs', async (how, change) => {
     const { site, admin } = await started();
     const answer = await whileChanging(site, admin.userId, change, () => invite(site, admin, person('morgan.example')));
-    expect(answer.statusCode, answer.body).toBe(403);
+    expect(answer.statusCode, answer.body).toBe(how === 'signed out' ? 401 : 403);
     expect(await invites(site)).toEqual([]);
     expect(await events(site, 'user.invite')).toEqual([]);
   });
@@ -285,11 +287,13 @@ describe('revoking an invite', () => {
   it.each([
     ['disabled', "UPDATE users SET status = 'disabled' WHERE id = $1"],
     ['demoted', "UPDATE users SET role = 'investigator' WHERE id = $1"],
-  ])('changes nothing when the caller is %s while the request runs', async (_how, change) => {
+    // the untouched role keeps the person's row locked, which is what the request waits on
+    ['signed out', 'WITH ended AS (UPDATE sessions SET revoked_at = now() WHERE user_id = $1) UPDATE users SET role = role WHERE id = $1'],
+  ])('changes nothing when the caller is %s while the request runs', async (how, change) => {
     const { site, admin } = await started();
     const open = await made(site, admin, 'morgan.example');
     const answer = await whileChanging(site, admin.userId, change, () => revoke(site, admin, open.id));
-    expect(answer.statusCode, answer.body).toBe(403);
+    expect(answer.statusCode, answer.body).toBe(how === 'signed out' ? 401 : 403);
     expect(await revocations(site)).toEqual([]);
   });
 

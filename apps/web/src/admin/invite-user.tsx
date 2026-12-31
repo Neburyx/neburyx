@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { adminInviteRequestSchema, type AdminInviteCreated } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
@@ -15,6 +15,8 @@ import './invite-user.css';
 const ROLES = ['administrator', 'investigator', 'viewer'] as const;
 /** The answers that say no invite was stored; after any other failure one may have been. */
 const NOTHING_STORED: ReadonlySet<ApiFailure['code']> = new Set<ApiFailure['code']>(['INVALID_REQUEST', 'CONFLICT', 'NOT_FOUND', 'AUDIT_UNAVAILABLE', 'RATE_LIMITED']);
+// the answer is checked again after the commit, so this one conflict may follow a stored invite
+const nothingStored = (failure: ApiFailure): boolean => NOTHING_STORED.has(failure.code) && !('details' in failure && failure.details?.reason === 'read-access-changed');
 const UNEXPECTED = { ok: false, failure: { code: 'UNEXPECTED_FAILURE' } } as const;
 const EMPTY = { name: '', email: '', signInName: '', role: 'investigator' };
 
@@ -28,11 +30,14 @@ const moment = (at: string): string => {
 
 function Created({ name, invite, onDone }: { readonly name: string; readonly invite: AdminInviteCreated; readonly onDone: () => void }) {
   const [byHand, setByHand] = useState(false);
+  const link = useRef<HTMLInputElement>(null);
+  // the form that had the focus is gone
+  useEffect(() => link.current?.focus(), []);
   return (
     <div className="view-form">
       <p className="view-scope">{sendIt(name)}</p>
       <div className="invite-link">
-        <input type="text" readOnly aria-label={INVITE_COPY.link} value={invite.link} onFocus={(event) => event.target.select()} />
+        <input ref={link} type="text" readOnly aria-label={INVITE_COPY.link} value={invite.link} onFocus={(event) => event.target.select()} />
         <CopyButton label={INVITE_COPY.copyLabel} text={invite.link} caption={INVITE_COPY.copy} onRefused={() => setByHand(true)} />
       </div>
       {byHand ? <p className="view-hint">{COPY_BY_HAND}</p> : null}
@@ -102,7 +107,7 @@ export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) 
   );
 
   return (
-    <Dialog title={created === undefined ? INVITE_COPY.title : INVITE_COPY.createdTitle} onClose={sending ? undefined : onClose} className="invite-dialog">
+    <Dialog title={created === undefined ? INVITE_COPY.title : INVITE_COPY.createdTitle} onClose={sending ? undefined : onClose} closeOnEscape={created === undefined} className="invite-dialog">
       {() =>
         created === undefined ? (
           <form className="view-form" noValidate onSubmit={(event) => void send(event)}>
@@ -123,7 +128,7 @@ export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) 
             <p className="view-hint">{INVITE_COPY.unique}</p>
             {failure === undefined ? null : (
               <p role="alert" className="view-error">
-                {NOTHING_STORED.has(failure.code) ? messageOf(failure) : MAYBE_INVITED}
+                {nothingStored(failure) ? messageOf(failure) : MAYBE_INVITED}
               </p>
             )}
             <div className="rename-actions">

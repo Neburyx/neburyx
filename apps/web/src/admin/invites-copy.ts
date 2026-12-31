@@ -34,6 +34,8 @@ export const COPY_BY_HAND = 'Select the link and copy it by hand.';
 export const MAYBE_INVITED = 'No answer came back, so the invite may exist. Check Pending invites and revoke it before you invite this person again.';
 
 export const PENDING_COPY = {
+  refresh: 'Refresh invites',
+  refreshFailed: 'Could not refresh the invites.',
   views: 'Accounts and invites',
   tab: 'Pending invites',
   columns: ['Email', 'Role', 'Sent by', 'Expires (UTC)', 'Used (UTC)'],

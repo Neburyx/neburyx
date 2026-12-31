@@ -17,7 +17,7 @@ const page = (more: Partial<AdminInvitesResponse> = {}): ApiResult<AdminInvitesR
     ...more,
   },
 });
-const refused = (code: 'ACCESS_DENIED' | 'AUDIT_UNAVAILABLE' | 'CURSOR_INVALIDATED'): ApiResult<AdminInvitesResponse> => ({ ok: false, failure: { code, message: code, retryable: code === 'AUDIT_UNAVAILABLE', traceId: 't' } });
+const refused = (code: 'ACCESS_DENIED' | 'AUDIT_UNAVAILABLE' | 'CURSOR_INVALIDATED' | 'NOT_FOUND'): ApiResult<AdminInvitesResponse> => ({ ok: false, failure: { code, message: code, retryable: code === 'AUDIT_UNAVAILABLE', traceId: 't' } });
 
 function open(answers: ApiResult<AdminInvitesResponse>[], mode: 'user_based' | 'sso' = 'user_based', revoke: ApiClient['revokeAdminInvite'] = async () => ({ ok: true, value: null })) {
   const asked: (string | undefined)[] = [];
@@ -82,9 +82,35 @@ describe('pending invites', () => {
     open([page(), refused('ACCESS_DENIED')]);
     await tab();
     await screen.findByRole('table', { name: 'Pending invites' });
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh users' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh invites' }));
     await screen.findByRole('alert');
     expect(document.body.textContent).not.toContain('leah.novak');
+  });
+
+  it('drops them too where the deployment no longer keeps invites', async () => {
+    open([page(), refused('NOT_FOUND')]);
+    await tab();
+    await screen.findByRole('table', { name: 'Pending invites' });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh invites' }));
+    await screen.findByRole('alert');
+    expect(document.body.textContent).not.toContain('leah.novak');
+  });
+
+  it('gives the focus to the tab that was pressed', async () => {
+    open([page()]);
+    await tab();
+    await screen.findByRole('table', { name: 'Pending invites' });
+    expect(document.activeElement?.textContent).toContain('Pending invites');
+  });
+
+  it('begins the list again where a later page has no invite left, and focuses a page reached by Next', async () => {
+    const { asked } = open([page({ nextCursor: 'next' }), page({ items: [] }), page()]);
+    await tab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('table', { name: 'Pending invites' })).toBeTruthy();
+    expect(screen.queryByText('No invites in the last 30 days.')).toBeNull();
+    expect(asked).toHaveLength(3);
+    expect(document.activeElement?.closest('tbody')).not.toBeNull();
   });
 
   const revoking = async (answer: ApiResult<null>, after: ApiResult<AdminInvitesResponse> = page({ items: [] })) => {
