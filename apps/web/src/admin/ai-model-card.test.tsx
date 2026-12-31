@@ -142,6 +142,11 @@ describe('the Data sent to the model card', () => {
     expect([...region.querySelectorAll('.ai-privacy-brief')].map((line) => /see Details\.$|Nothing read from the graph\.$/u.test(line.textContent ?? ''))).toEqual([true, true, true]);
   });
 
+  it('names the days of drafted summaries only where they differ', async () => {
+    show(ok({ ...all, keptDays: { summary: 30, assistant: 30 } }));
+    expect(within(await sent()).queryByText(/drafted summaries for/u)).toBeNull();
+  });
+
   it('leaves out a feature that is not set up', async () => {
     show(ok(policy()));
     const region = await sent();

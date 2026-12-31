@@ -74,7 +74,7 @@ function keptPhrase(feature: AiDataFeature['feature'], kept: NonNullable<AdminAi
   if (feature === 'ask') return undefined;
   const calls = `Sent text and replies are kept in the application database${lasting(kept[feature])}`;
   if (feature === 'summary') return `${calls}.`;
-  const drafted = drafts ? ` (drafted summaries${lasting(kept.summary)})` : '';
+  const drafted = drafts && kept.summary !== kept.assistant ? ` (drafted summaries${lasting(kept.summary)})` : '';
   return `${calls}${drafted}; each thread’s questions and answers until it is cleared or the investigation is closed, archived or deleted.`;
 }
 
