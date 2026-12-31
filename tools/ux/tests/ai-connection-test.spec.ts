@@ -21,7 +21,7 @@ test('tests the model connection by keyboard, keeps the focus on the button and 
     });
   });
   await page.goto('/admin/ai-privacy');
-  const card = page.getByRole('region', { name: 'Model' });
+  const card = page.getByRole('region', { name: 'Model', exact: true });
   await expect(card).toContainText('Your provider may charge for it.');
   const button = card.getByRole('button');
   await button.focus();
