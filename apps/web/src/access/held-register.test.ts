@@ -123,6 +123,7 @@ const APP = [
   'getPreferences',
   'putPreferences',
   'getAiStatus',
+  'getAdminAiData',
   'getAdminSettings',
   'putAdminLimits',
   'putAdminSetting',

@@ -2,6 +2,7 @@ import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
 import type { AdminLimitKey } from './admin-limits.js';
 import type { AuditTransaction } from './audit.js';
+import type { AiDataFacts } from './admin-ai-data.js';
 import type { AiFeature } from './admin-settings.js';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
@@ -921,6 +922,8 @@ export interface ProfileExtension {
   readonly configure?: (settings: AiSettings, env: Readonly<Record<string, string | undefined>>, context: ConfigureContext) => Promise<ConfigureOutcome>;
   /** Opens the extension's own stores (its run records, threads and pending steps) with the application's own database login and its limits; the application closes the result when it stops. It opens no audit sink: the application's queue and durable writer are handed over by `attachAudit` and `attachDurableAudit`. */
   readonly openStores?: (context: StoreContext) => MountedStores;
+  /** What the running AI features are configured to use; the answer to an Administrator is built from it. */
+  readonly aiDataFacts?: () => AiDataFacts;
   /** Which AI features can be used now, as `GET /v1/ai/status` says; absent, none can. */
   readonly aiAvailability?: () => AiStatusResponse;
   /**

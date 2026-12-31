@@ -22,3 +22,18 @@ describe('GET /v1/admin/settings where nobody signs in', () => {
     await app.close();
   });
 });
+
+describe('GET /v1/admin/ai-data where nobody signs in', () => {
+  it('refuses the local workspace and asks the extension for nothing', async () => {
+    let asked = 0;
+    const extension = { name: 'stand-in', routeGroups: [], aiDataFacts: () => (asked++, { provider: { name: 'anthropic' as const, host: 'api.anthropic.com' }, models: {} }) };
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: memoryAppStore(), extension });
+    const response = await app.inject({ method: 'GET', url: '/v1/admin/ai-data' });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('ACCESS_DENIED');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).not.toContain('anthropic');
+    expect(asked).toBe(0);
+    await app.close();
+  });
+});

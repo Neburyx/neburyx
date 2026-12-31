@@ -1,6 +1,7 @@
-import { adminSettingSchema, adminSettingsResponseSchema, type AiStatusResponse } from '@neburyx/contracts';
+import { adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, type AiDataFacts, type AiStatusResponse } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { aiDataPolicyOf } from './ai-data.js';
 import { changeSetting } from './change.js';
 import type { SettingsStore } from '../db/settings-repository.js';
 import { AppError } from '../errors.js';
@@ -11,6 +12,7 @@ import type { AuditSink, Seams } from '../seams/seams.js';
 import { settingStates } from './state.js';
 
 export const ADMIN_SETTINGS_URL = '/v1/admin/settings';
+export const ADMIN_AI_DATA_URL = '/v1/admin/ai-data';
 
 export interface SettingsRoutesDeps {
   /** Whether a console exists: a person can sign in. */
@@ -24,6 +26,8 @@ export interface SettingsRoutesDeps {
   readonly store: SettingsStore;
   readonly enablement: AiEnablement;
   readonly configured: () => AiStatusResponse;
+  /** Absent when no AI feature is part of this deployment. */
+  readonly aiData: (() => AiDataFacts) | undefined;
 }
 
 const ACTION = 'access.denied';
@@ -45,6 +49,11 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const [saved, changes] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges()]);
     return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), changes });
+  });
+  app.get(ADMIN_AI_DATA_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    await requireConsole(deps, request);
+    if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
+    return adminAiDataResponseSchema.parse({ policy: aiDataPolicyOf({ facts: deps.aiData?.(), enablement: deps.enablement, configured: deps.configured() }) });
   });
   app.put(`${ADMIN_SETTINGS_URL}/:key`, { config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);

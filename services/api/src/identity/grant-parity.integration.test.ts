@@ -167,6 +167,7 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/agent/investigations/:id/runs/:runId/result': RUN_REFUSED,
   'POST /v1/agent/investigations/:id/runs/:runId/cancel': RUN_REFUSED,
   'GET /v1/exports/:id': OWN_WORK,
+  'GET /v1/admin/ai-data': 'what the AI features are configured to use: who is refused is proved in `identity/admin-settings.integration.test.ts`',
   'GET /v1/admin/settings': 'the switches of the console: who is refused is proved in `identity/admin-settings.integration.test.ts`',
   'PUT /v1/admin/settings/:key': 'writes a switch of the console: who is refused, and that nothing is then written, is proved in `identity/admin-settings.integration.test.ts`',
   'GET /v1/admin/users/:id/grants': 'an Administrator names every configured source there to assign it, holding no grant of it, and no source is read; who is refused is proved in `identity/person-grants.integration.test.ts`',

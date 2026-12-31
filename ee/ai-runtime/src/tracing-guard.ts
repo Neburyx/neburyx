@@ -56,6 +56,14 @@ export function applyTracingSetting(optIn: boolean): TracingOutcome {
   return outcome('on', found.filter((name) => !active.has(name)));
 }
 
+/** The host, with a custom port, of the address traces go to while tracing is on; never the address's login, path or query. Null when it is off or the address is not a web address. */
+export function tracingEndpointHost(): string | null {
+  const endpoint = active.get('LANGSMITH_ENDPOINT');
+  if (endpoint === undefined || !URL.canParse(endpoint)) return null;
+  const { protocol, host } = new URL(endpoint);
+  return (protocol === 'https:' || protocol === 'http:') && host !== '' ? host : null;
+}
+
 export function readTracingOptIn(env: Readonly<Record<string, string | undefined>>): { readonly ok: true; readonly optIn: boolean } | { readonly ok: false; readonly problem: string } {
   const value = env[TRACING_OPT_IN_VARIABLE]?.trim() ?? '';
   if (value === '') return { ok: true, optIn: false };

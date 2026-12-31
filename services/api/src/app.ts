@@ -121,7 +121,7 @@ import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
 import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute, RouteCapability } from './permissions.js';
-import { ADMIN_SETTINGS_URL, mountSettingsRoutes } from './settings/routes.js';
+import { ADMIN_AI_DATA_URL, ADMIN_SETTINGS_URL, mountSettingsRoutes } from './settings/routes.js';
 import { createSwitchLook, type SwitchLook } from './settings/switches.js';
 import type { AiEnablement } from './profile/ai-enablement.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
@@ -434,7 +434,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants') reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -905,6 +905,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // a change of the caller's own grants has moved their access: the answer names no source, and leaves only if they are still an Administrator
     if (request.params.id.toLowerCase() === principal.id.toLowerCase()) await release.of(request).releaseOwnChange();
     return saved;
+    aiData: options.extension?.aiDataFacts,
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

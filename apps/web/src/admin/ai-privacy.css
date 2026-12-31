@@ -12,6 +12,34 @@
   }
 }
 
+.ai-privacy-main {
+  display: grid;
+  gap: var(--space-20);
+}
+
+.ai-privacy-facts {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.ai-privacy-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.ai-privacy-facts dt,
+.ai-privacy-facts .ai-privacy-state {
+  color: var(--color-text-muted);
+}
+
+.ai-privacy-facts dd {
+  display: grid;
+  margin: 0;
+}
+
 .ai-privacy-card {
   padding: var(--space-16) var(--space-20);
   border: var(--border-width) solid var(--color-border);

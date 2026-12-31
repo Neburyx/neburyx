@@ -15,4 +15,5 @@ export const RETRY_NAMES = {
   settings: 'Try again to read the settings',
   saveSetting: 'Try again to save the setting',
   saveLimits: 'Try again to save the limits',
+  aiData: 'Try again to read the model settings',
 } as const;

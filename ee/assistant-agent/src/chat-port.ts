@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createAnthropicChatModel as createLibraryAnthropicChatModel, createOpenAiCompatibleChatModel as createLibraryOpenAiChatModel } from '@neburyx-kit/llm-providers';
 import { AuditUnavailableError as LibraryAuditUnavailableError, createCallRecorder, usageOf as libraryUsageOf, type AuditedModelHook as LibraryHook, type CallTrace as LibraryTrace } from '@neburyx-kit/llm-runtime';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import { assertRecordable, productUsageOf, readProviderKey, type AuditedCallContext, type PromptRecord, type ProductAuditAdapter, type ProductCallAudit, type ProviderConfiguration, type TokenUsage } from '@neburyx/ee-ai-runtime';
+import { ANTHROPIC_BASE_URL, assertRecordable, productUsageOf, readProviderKey, type AuditedCallContext, type PromptRecord, type ProductAuditAdapter, type ProductCallAudit, type ProviderConfiguration, type TokenUsage } from '@neburyx/ee-ai-runtime';
 import { clearTracingVariables } from './tracing-guard.js';
 
 export { registerProfiles } from '@neburyx-kit/agent-kit';
@@ -24,7 +24,6 @@ export interface CallTrace {
 }
 
 /** The address of the service; a test points the model at a stub on the loopback address instead, and the environment's own base address is never used. */
-const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 
 /** What the host says of the call a model serves: who asked, which prompt, and, if it keeps one, the record of each call. Nothing about the audit sink: the adapter holds it. */
 export interface ChatCallHook {

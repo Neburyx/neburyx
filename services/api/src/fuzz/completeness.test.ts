@@ -25,6 +25,7 @@ export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'POST /v1/lookup/send': 'carries a signed approval and no value of the person; the source read is the same entity read',
   'POST /v1/lookup/deny': 'reads no source: it carries a signed approval only',
   'GET /v1/watchlists': 'reads no source: the operator\'s approved lists held in memory',
+  'GET /v1/admin/ai-data': 'reads no source: what the AI features are configured to use',
   'GET /v1/admin/settings': 'reads no source: the console’s switches',
   'PUT /v1/admin/settings/:key': 'reads no source: a switch of the console',
   'GET /v1/me/preferences': 'reads no source',

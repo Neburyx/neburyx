@@ -5,7 +5,7 @@ import type { ProviderConfiguration } from './provider-configuration.js';
 import { readProviderKey } from './provider-key.js';
 
 /** The address of the service. A test points the model at a stub instead; the environment's own base address is never used. */
-const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
+export const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 
 export interface TextModelOptions {
   readonly configuration: Pick<ProviderConfiguration, 'model' | 'key' | 'limits' | 'cache'>;

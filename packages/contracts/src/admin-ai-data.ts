@@ -1,0 +1,44 @@
+import { z } from 'zod';
+
+export const AI_DATA_STATES = ['configured', 'not-configured', 'no-provider', 'deployment'] as const;
+
+export const aiTracingSchema = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('off') }),
+  z.strictObject({ state: z.literal('incomplete') }),
+  /** `host` is the host and custom port of the address traces go to, or null when the address cannot be read as a web address. */
+  z.strictObject({ state: z.literal('on'), host: z.string().max(300).nullable() }),
+]);
+export type AiTracing = z.infer<typeof aiTracingSchema>;
+
+const providerSchema = z.strictObject({ name: z.literal('anthropic'), host: z.string().min(1).max(300) });
+
+export const aiDataFeatureSchema = z.strictObject({
+  feature: z.enum(['ask', 'summary', 'assistant']),
+  state: z.enum(AI_DATA_STATES),
+  /** Null when the settings of the feature are not read. */
+  model: z.string().max(300).nullable(),
+});
+export type AiDataFeature = z.infer<typeof aiDataFeatureSchema>;
+
+export const adminAiDataResponseSchema = z.strictObject({
+  /** Null when no AI feature is part of this deployment. */
+  policy: z
+    .strictObject({
+      /** Null when no model provider is configured. */
+      provider: providerSchema.nullable(),
+      features: z.array(aiDataFeatureSchema).max(3),
+      /** Null while the assistant is turned off by the deployment, when the tracing setting is not read. */
+      tracing: aiTracingSchema.nullable(),
+    })
+    .nullable(),
+});
+export type AdminAiDataResponse = z.infer<typeof adminAiDataResponseSchema>;
+
+/** What the running AI features say about themselves. It holds no key and no text of the operator's. */
+export interface AiDataFacts {
+  readonly provider: z.infer<typeof providerSchema>;
+  /** The model of each feature whose settings were read. */
+  readonly models: Readonly<Partial<Record<AiDataFeature['feature'], string>>>;
+  /** Absent while the assistant is turned off, when the tracing setting is not read. */
+  readonly tracing?: AiTracing | undefined;
+}

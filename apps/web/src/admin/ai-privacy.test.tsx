@@ -14,7 +14,7 @@ const failed = (code: 'NETWORK_UNAVAILABLE' | 'ACCESS_DENIED'): Reply => ({ ok: 
 
 function reading(replies: Reply[], person = admin) {
   let reads = 0;
-  const client: ApiClient = { ...clientWith({ me: person, sources: [source('demo')] }), getAdminSettings: async () => (reads++, replies.length > 1 ? (replies.shift() as Reply) : (replies[0] as Reply)) };
+  const client: ApiClient = { ...clientWith({ me: person, sources: [source('demo')] }), getAdminAiData: async () => ({ ok: true, value: { policy: null } }), getAdminSettings: async () => (reads++, replies.length > 1 ? (replies.shift() as Reply) : (replies[0] as Reply)) };
   return { client, reads: () => reads };
 }
 

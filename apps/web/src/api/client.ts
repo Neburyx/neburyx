@@ -53,7 +53,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   adminLimitsWriteResponseSchema,
   type AdminLimitsWriteRequest,
   type AdminLimitsWriteResponse,
-  adminSettingsResponseSchema,
+  adminAiDataResponseSchema, adminSettingsResponseSchema,
   adminSettingSchema,
   type AdminSetting,
   type SettingKey,
@@ -171,7 +171,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type TemplateListResponse,
   type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved,
   type AdminLimitsResponse,
-  type AdminSettingsResponse,
+  type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
   type SourceTestReport,
   type EdgeReadRef,
@@ -299,6 +299,7 @@ export interface ApiClient {
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
   putAdminLimits(body: AdminLimitsWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminLimitsWriteResponse>>;
+  getAdminAiData(signal?: AbortSignal): Promise<ApiResult<AdminAiDataResponse>>;
   getAdminSettings(signal?: AbortSignal): Promise<ApiResult<AdminSettingsResponse>>;
   putAdminSetting(key: SettingKey, body: SettingWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminSetting>>;
   getAdminUserGrants(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsResponse>>;
@@ -669,7 +670,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || ADMIN_USERS_REQUEST.test(path.split('?')[0] ?? '') || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || ADMIN_USERS_REQUEST.test(path.split('?')[0] ?? '') || path === '/v1/admin/ai-data' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -868,6 +869,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const result = await request(fetcher, '/v1/admin/policies/limits', adminLimitsWriteResponseSchema, signal, 'PUT', body);
       return result.ok && result.value.sourceId !== body.sourceId ? failed('SCHEMA_MISMATCH') : result;
     },
+    getAdminAiData: (signal) => request(fetcher, '/v1/admin/ai-data', adminAiDataResponseSchema, signal),
     getAdminSettings: (signal) => request(fetcher, '/v1/admin/settings', adminSettingsResponseSchema, signal),
     putAdminSetting: (key, body, signal) => request(fetcher, `/v1/admin/settings/${encodeURIComponent(key)}`, adminSettingSchema, signal, 'PUT', body),
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),

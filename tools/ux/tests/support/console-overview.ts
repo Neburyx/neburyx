@@ -1,4 +1,4 @@
-import { ERROR_TABLE, type AdminAuditEvent, type AdminAuditResponse, type AdminSettingsResponse, type SourceSummary } from '@neburyx/contracts';
+import { ERROR_TABLE, type AdminAiDataResponse, AdminAuditEvent, type AdminAuditResponse, type AdminSettingsResponse, type SourceSummary } from '@neburyx/contracts';
 import type { BrowserContext } from '@playwright/test';
 import { withAccess } from './access.ts';
 
@@ -146,5 +146,17 @@ export async function signedInForAiPrivacy(context: BrowserContext) {
     ],
     changes: [{ key: 'features.summary', version: 2, from: true, to: false, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }],
   };
+  const aiData: AdminAiDataResponse = {
+    policy: {
+      provider: { name: 'anthropic', host: 'api.anthropic.com' },
+      features: [
+        { feature: 'ask', state: 'configured', model: 'claude-haiku-5-5' },
+        { feature: 'summary', state: 'configured', model: 'claude-sonnet-5-5' },
+        { feature: 'assistant', state: 'deployment', model: null },
+      ],
+      tracing: null,
+    },
+  };
   await context.route((url) => url.pathname === '/v1/admin/settings', (route) => route.fulfill({ json: settings }));
+  await context.route((url) => url.pathname === '/v1/admin/ai-data', (route) => route.fulfill({ json: aiData }));
 }

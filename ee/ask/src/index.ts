@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
-import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type StoreContext, type ExtensionLogger, type ExtensionRoute, type MountedStores, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
+import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type AiTracing, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type StoreContext, type ExtensionLogger, type ExtensionRoute, type MountedStores, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
-import { createAuditedModelCall, createProductAuditAdapter, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
+import { ANTHROPIC_BASE_URL, createAuditedModelCall, createProductAuditAdapter, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, tracingEndpointHost, type AiFeatureSwitches, type AuditedModelCall, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
 import { createAskClassifier } from './classify/classifier.js';
 import { createRefusalRecorder } from './audit-refusal.js';
@@ -171,6 +171,7 @@ interface EnterpriseExtensionOptions {
 
 export function createEnterpriseExtension(options: EnterpriseExtensionOptions = {}): EnterpriseExtension {
   let features = featureSwitches(options.features);
+  let tracing: AiTracing = { state: 'off' };
   const checks = options.checks ?? createCheckRunner();
   let configuration: AskConfiguration | undefined;
   let provider: ProviderConfiguration | undefined;
@@ -317,6 +318,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       environment = env;
       // a refused start, or one with the assistant off, leaves tracing off whatever an earlier configuration set
       applyTracingSetting(false);
+      tracing = { state: 'off' };
       if (context.features !== undefined) features = featureSwitches(context.features);
       agentOnly = context.agent?.only === true;
       evidenceOnly = context.evidenceOnly === true;
@@ -397,7 +399,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       sendsSourceTypology ||= features.assistant && viewTypology === undefined;
       const sent = [...folderTexts(loadedFolder, { intents: features.assistant, typology: sendsSourceTypology }), ...(features.assistant ? descriptionTexts(context.typeDescriptions) : []), ...promptTexts];
       warnings.push(...hiddenNameWarnings(context.hiddenTypesByRole, sent));
-      const tracingNote = tracingOptIn === undefined ? undefined : tracingNotice(applyTracingSetting(tracingOptIn.optIn));
+      const traced = tracingOptIn === undefined ? undefined : applyTracingSetting(tracingOptIn.optIn);
+      if (traced !== undefined) tracing = traced.state === 'on' ? { state: 'on', host: tracingEndpointHost() } : { state: traced.state };
+      const tracingNote = traced === undefined ? undefined : tracingNotice(traced);
       if (tracingNote !== undefined) warnings.push({ event: 'assistant.tracing_variables', message: tracingNote });
       return warnings.length === 0 ? providerConfigured.outcome : { ok: true, warnings };
     },
@@ -415,6 +419,15 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     agentState: () => agentState,
     agentRuntime: () => agentRuntime,
     hasSavedCheckedList: async (investigationId) => savedListsOpen?.hasShown(investigationId),
+    aiDataFacts: () => ({
+      provider: { name: 'anthropic', host: new URL(options.modelBaseUrl ?? ANTHROPIC_BASE_URL).host },
+      models: {
+        ...(configuration === undefined ? {} : { ask: configuration.model }),
+        ...(provider === undefined || summarySettings === undefined ? {} : { summary: summarySettings.model }),
+        ...(provider === undefined || assistantSettings === undefined ? {} : { assistant: assistantSettings.model }),
+      },
+      ...(features.assistant ? { tracing } : {}),
+    }),
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },
       summary: { available: features.summary && caseSummarizer()?.availability().available === true },

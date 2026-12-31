@@ -1,4 +1,4 @@
-import { adminSettingsResponseSchema } from '@neburyx/contracts';
+import { adminAiDataResponseSchema, adminSettingsResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { MODES, useInstallations } from '../testing/installation.js';
 
@@ -29,6 +29,25 @@ describe('the settings of the console', () => {
     expect((await site.call(person, { ...page, url: `${page.url}?key=features.ask` })).statusCode).toBe(400);
     const events = await site.sql("SELECT result FROM audit_events WHERE actor_id = $1 AND action = 'access.denied'", [person.userId]);
     expect(events).toHaveLength(2);
+  });
+
+  it.each(MODES)('the model and destinations of the AI features are read by an Administrator only, in %s', async (mode) => {
+    const site = await install(mode);
+    const aiData = { method: 'GET', url: '/v1/admin/ai-data' } as const;
+    expect((await site.call(undefined, aiData)).statusCode).toBe(401);
+    const person = await site.signIn(site.people.first);
+    for (const role of ['viewer', 'investigator', null]) {
+      await site.sql('UPDATE users SET role = $2 WHERE id = $1', [person.userId, role]);
+      const denied = await site.call(person, aiData);
+      expect(denied.statusCode, String(role)).toBe(403);
+      expect(denied.body).not.toContain('policy');
+    }
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    const answer = await site.call(person, aiData);
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(answer.headers['cache-control']).toBe('no-store');
+    expect(() => adminAiDataResponseSchema.parse(answer.json())).not.toThrow();
+    expect((await site.call(person, { ...aiData, url: `${aiData.url}?feature=ask` })).statusCode).toBe(400);
   });
 
   it('are read by the emergency Administrator', async () => {

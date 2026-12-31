@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { AdminSetting, AdminSettingsResponse, SettingBlocker, SettingKey } from '@neburyx/contracts';
+import type { AdminSetting, AdminSettingsResponse, SettingKey } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
@@ -12,19 +12,13 @@ import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellD
 import { ChangeRow } from './change-list.js';
 import './ai-privacy.css';
 import { ChangedElsewhere } from './changed-elsewhere.js';
-import { SETTING_NAMES } from './setting-names.js';
+import { ModelCard } from './ai-model-card.js';
+import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
 
 const FEATURES: Readonly<Record<SettingKey, { readonly name: string; readonly about: string }>> = {
   'features.ask': { name: SETTING_NAMES['features.ask'], about: 'Typed questions answered from the source, with citations' },
   'features.summary': { name: SETTING_NAMES['features.summary'], about: 'A cited, reviewable draft of the current view' },
   'features.assistant': { name: SETTING_NAMES['features.assistant'], about: 'Chat that answers from the view or proposes a plan to confirm' },
-};
-
-const BLOCKERS: Readonly<Record<SettingBlocker, string>> = {
-  deployment: 'Turned off in the deployment settings',
-  'no-provider': 'No model provider is configured',
-  'not-configured': 'Not fully set up in the deployment settings',
-  console: 'Turned off here',
 };
 
 const onOrOff = (on: boolean): string => (on ? 'on' : 'off');
@@ -214,7 +208,10 @@ function Features({ settings, reload }: { readonly settings: AdminSettingsRespon
 function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse; readonly reload: () => void }) {
   return (
     <div className="ai-privacy">
-      <Features settings={settings} reload={reload} />
+      <div className="ai-privacy-main">
+        <Features settings={settings} reload={reload} />
+        <ModelCard />
+      </div>
       <section className="ai-privacy-card" aria-labelledby="ai-changes-title">
         <h2 id="ai-changes-title">Latest changes</h2>
         {settings.changes.length === 0 ? (
@@ -270,7 +267,7 @@ export function AiPrivacy() {
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
   return (
     <>
-      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on. The model endpoint and key are set in config and never shown." />
+      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on and where their data goes. Keys are never shown." />
       <Settings key={me.data.principal.id} />
     </>
   );

@@ -1,0 +1,91 @@
+import { useCallback, useLayoutEffect } from 'react';
+import type { AdminAiDataResponse, AiDataFeature, AiTracing } from '@neburyx/contracts';
+import { boundedRead } from '../api/read-wait.js';
+import { useApiClient } from '../api/client-context.js';
+import { useRequest } from '../api/use-request.js';
+import { FailureBox } from '../failure-box.js';
+import { RETRY_NAMES } from '../failure-copy.js';
+import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
+import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
+
+const PROVIDERS = { anthropic: 'Anthropic' } as const;
+
+const stateText = (state: AiDataFeature['state']): string => (state === 'configured' ? 'Configured' : BLOCKERS[state]);
+
+function tracingText(tracing: AiTracing): string {
+  switch (tracing.state) {
+    case 'off':
+      return 'Off';
+    case 'incomplete':
+      return 'Incomplete: nothing is exported';
+    case 'on':
+      return `On: questions, the case data the assistant reads and its replies also go to ${tracing.host ?? 'the service LANGSMITH_ENDPOINT names'}, outside this product’s audit`;
+  }
+}
+
+function Model({ policy }: { readonly policy: AdminAiDataResponse['policy'] }) {
+  if (policy === null) return <p>No AI feature is part of this deployment.</p>;
+  const { provider, features, tracing } = policy;
+  return (
+    <dl className="ai-privacy-facts">
+      {provider === null ? null : (
+        <div>
+          <dt>Provider</dt>
+          <dd>
+            {PROVIDERS[provider.name]} · {provider.host}
+          </dd>
+        </div>
+      )}
+      {features.map((item) => (
+        <div key={item.feature}>
+          <dt>{SETTING_NAMES[`features.${item.feature}`]}</dt>
+          <dd>
+            {item.model === null ? null : <span>{item.model}</span>}
+            <span className="ai-privacy-state">{stateText(item.state)}</span>
+          </dd>
+        </div>
+      ))}
+      <div>
+        <dt>Set in</dt>
+        <dd>deployment settings · read-only here</dd>
+      </div>
+      {tracing === null ? null : (
+        <div>
+          <dt>Tracing of the assistant’s tool steps</dt>
+          <dd>
+            <span>{tracingText(tracing)}</span>
+            {tracing.state === 'on' ? <span className="ai-privacy-state">Router, view and overview answers are not traced.</span> : null}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+export function ModelCard() {
+  const client = useApiClient();
+  const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminAiData(own), signal), [client]);
+  const { state, reload } = useRequest(load);
+  const { refuseAdminRead } = useShellData();
+  const answer = answeredData(state);
+  const failure = retainedFailure(state);
+  const refused = failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED';
+  useLayoutEffect(() => {
+    if (failure !== undefined && refused) refuseAdminRead?.(failure);
+  }, [failure, refused, refuseAdminRead]);
+  if (refused) return null;
+  return (
+    <section className="ai-privacy-card" aria-labelledby="ai-model-title">
+      <h2 id="ai-model-title">Model</h2>
+      {failure === undefined ? null : <FailureBox failure={failure} prefix={answer === undefined ? 'Could not read the model settings. ' : 'Could not refresh the model settings. '} retry={{ name: RETRY_NAMES.aiData, run: reload }} />}
+      {answer === undefined ? (
+        failure === undefined ? <p role="status">Loading the model settings</p> : null
+      ) : (
+        <>
+          {failure !== undefined ? <p>Last known model settings</p> : null}
+          <Model policy={answer.policy} />
+        </>
+      )}
+    </section>
+  );
+}
