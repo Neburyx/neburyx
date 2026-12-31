@@ -2467,11 +2467,11 @@ How the routes are put together:
 | Stubs | `services/api/src/app.ts` | Where an extension is not loaded or not configured, the application registers the same path itself and answers one fixed refusal: evidence routes answer `503 EVIDENCE_UNAVAILABLE` with a reason; `POST /v1/assistant/turns`, `GET /v1/assistant/investigations/:id/thread` and `POST .../thread/clear` answer `403 ACCESS_DENIED` with reason `ai-off` (`role-not-allowed` for a person whose role may not use AI features). |
 | Web files and fallback | `services/api/src/app.ts` | `@fastify/static` always serves the build (the root is `NEBURYX_WEB_ROOT`; the start refuses a root with no readable `index.html`); any other GET or HEAD outside `/v1` answers `index.html` (or the sign-in entry page of the sign-in mode) with 200. An unknown path under `/v1` answers `404 NOT_FOUND` as JSON. |
 
-There are 94 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, the three `/v1/auth/oidc/*` routes and the three `/v1/auth/local/*` sign-in routes are `public`; every other route is `principal`.
+There are 98 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, the three `/v1/auth/oidc/*` routes and the three `/v1/auth/local/*` sign-in routes are `public`; every other route is `principal`.
 
 ### Route table
 
-The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 94 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
+The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 98 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
 
 Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Where people sign in, a source is read only with a grant for it ([grants](grants.md)), its `pii` values are masked unless a permitted person turns masking off ([masking](#masking)), and a role hides the types a `hidden_types` rule names for it ([restricted types](#restricted-types)). The role checks are the table under [What each role may do](#what-each-role-may-do).
 
@@ -2486,10 +2486,14 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 | GET | `/v1/me/preferences` | The caller's stored preferences | `principal` |  |
 | PUT | `/v1/me/preferences` | Replace the caller's stored preferences | `principal` |  |
 
-#### Console settings
+#### Administration console
 
 | Method | Path | Purpose | Caller | Guards and notes |
 |---|---|---|---|---|
+| GET | `/v1/admin/sources` | The sources the Administrator may read, at most 25 a page | `principal` | Administrators only (`ACCESS_DENIED`); paged by a continuation bound to the person and their source access |
+| GET | `/v1/admin/users` | The accounts of this deployment, with their exact number | `principal` | Administrators only; paged; the list is audited before it is answered (`user.list`) |
+| GET | `/v1/admin/audit` | The audit events the Administrator may see, newest first | `principal` | Administrators only; at most 31 whole UTC days in one request; events of a source or investigation they cannot see are left out without a count |
+| GET | `/v1/admin/policies/limits` | The limits in force for one source, their origins, ceilings and saved versions | `principal` | Administrators only, for a source they may read; audited before it is answered (`admin.limits.read`) |
 | GET | `/v1/admin/settings` | The switches of the AI features, why each stands as it does and the latest changes | `principal` | Administrators only (`ACCESS_DENIED`); mounted where people sign in |
 | PUT | `/v1/admin/settings/{key}` | Turn one AI feature on or off | `principal` | Administrators only; `expectedVersion`; `CONFLICT` for a stale version or a switch the console cannot change |
 
