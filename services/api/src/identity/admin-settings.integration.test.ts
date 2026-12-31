@@ -148,6 +148,22 @@ describe('a change of a setting of the console', () => {
     expect(await changeEvents(site)).toEqual([]);
   });
 
+  it.each(MODES)('is closed, to read and to write, from the request after an Administrator is demoted, in %s', async (mode) => {
+    const site = await install(mode);
+    const admin = await administrator(site);
+    expect((await site.call(admin, page)).statusCode).toBe(200);
+    for (const role of ['viewer', 'investigator', null]) {
+      await site.sql('UPDATE users SET role = $2 WHERE id = $1', [admin.userId, role]);
+      for (const request of [page, off(1)]) {
+        const denied = await site.call(admin, request);
+        expect(denied.statusCode, `${String(role)} ${request.method}`).toBe(403);
+        expect(denied.body).not.toContain('features.');
+      }
+    }
+    expect(await rows(site)).toEqual([]);
+    expect(await changeEvents(site)).toEqual([]);
+  });
+
   it('is made by the emergency Administrator', async () => {
     const site = await install('sso', { breakGlass: true });
     const account = await site.makeBreakGlass('emergency.change');
