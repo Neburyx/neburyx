@@ -130,7 +130,7 @@ describe('the retention of the threads', () => {
   });
 
   it.each(['keep', 'forever', '30', 'Close', 'close '])('stops the start for %s and names the setting, not the value', (value) => {
-    expect(read({ [ASSISTANT_VARIABLES.threadRetention]: value })).toEqual({ ok: false, problems: [`${ASSISTANT_VARIABLES.threadRetention} must be close`] });
+    expect(read({ [ASSISTANT_VARIABLES.threadRetention]: value })).toEqual({ ok: false, problems: [`${ASSISTANT_VARIABLES.threadRetention} must be close or keep`] });
   });
 });
 

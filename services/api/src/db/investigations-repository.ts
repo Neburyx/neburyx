@@ -130,6 +130,8 @@ export interface TitleChange extends InvestigationChange {
 
 export interface StatusChange extends InvestigationChange {
   readonly status: InvestigationRow['status'];
+  /** Runs inside the transaction before a close or an archive is written, with the row locked; a throw changes nothing. */
+  readonly beforeClose?: (transaction: AuditTransaction) => Promise<void>;
   /** Runs inside the transaction before it commits, with the row as changed; a throw rolls the change back. */
   readonly beforeCommit: (row: InvestigationRow, transaction: AuditTransaction) => Promise<void>;
 }
@@ -795,6 +797,7 @@ export async function changeInvestigationStatus(pool: pg.Pool, change: StatusCha
     if (plan === 'unchanged') return { outcome: 'unchanged', row: held };
     if (held.version !== change.expectedVersion) return { outcome: 'conflict' };
     if (plan === 'not-allowed') return { outcome: 'not-allowed' };
+    if (change.status !== 'open') await change.beforeClose?.(client);
     const updated = await client.query<InvestigationRecord>(
       `UPDATE investigations SET status = $2, closed_at = ${TIME_COLUMN_SQL[plan.closedAt]('closed_at')}, archived_at = ${TIME_COLUMN_SQL[plan.archivedAt]('archived_at')}, version = version + 1 WHERE id = $1 RETURNING ${COLUMNS}`,
       [change.investigationId, change.status],

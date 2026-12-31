@@ -493,7 +493,7 @@ The assistant's settings are read when a provider key is set and the assistant i
 | `NEBURYX_ASSISTANT_MAX_INPUT_TOKENS` | 45000 | 100000 |
 | `NEBURYX_ASSISTANT_MAX_OUTPUT_TOKENS` | 4000 | 32000 |
 | `NEBURYX_ASSISTANT_RUN_RETENTION_DAYS` (days the stored model-call records of the turns are kept; see [What a turn stores](#what-a-turn-stores)) | 30 | a positive whole number |
-| `NEBURYX_ASSISTANT_THREAD_RETENTION` (when a thread is cleared) | `close` | `close` is the only value: a thread is cleared when its investigation is closed, archived or deleted; any other value stops the start |
+| `NEBURYX_ASSISTANT_THREAD_RETENTION` (what a close does with a chat) | `close` | `close` clears it; `keep` keeps it with the investigation when it is closed or archived (a delete still clears it). Set, the variable decides; unset, the saved choice does, and with none a close clears. It is read at every start whatever the AI switches say, and any other value stops the start. Unset it before going back to a release that accepts `close` only |
 | `NEBURYX_ASSISTANT_THREAD_READ_TURNS` (how many of the newest turns of a thread one read gives; nothing stored is trimmed) | 100 | 500 |
 | `NEBURYX_AGENT_RUN_READS` (gate reads one agent run may spend; authorization calls are not counted) | 40 | 100 |
 | `NEBURYX_AGENT_RUN_TIME_MS` (the time of one agent run; the time it waits for a decision is not counted) | 60000 | 300000 |

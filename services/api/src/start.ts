@@ -581,6 +581,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       extension,
       aiEnablement: enablement,
       pinnedRetention,
+      pinnedThreadRetention: config.assistantThreadRetention,
       ...(identity === undefined ? {} : { identity }),
       server,
       extensionAvailable: extension === undefined && loader !== undefined,

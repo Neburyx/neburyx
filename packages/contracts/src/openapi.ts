@@ -1550,7 +1550,7 @@ export function buildOpenApiDocument(
             '404': { description: 'No such investigation of this caller', content: jsonBody('ErrorResponse') },
             '409': { description: 'CONFLICT with details.reason status-change-not-allowed, or details.reason source-changed with details.sourceState (repointed or removed), or CONFLICT without a reason when expectedVersion is stale', content: jsonBody('ErrorResponse') },
             '500': { description: 'The status could not be written', content: jsonBody('ErrorResponse') },
-            '503': { description: 'The change could not be recorded, so the status was not changed (AUDIT_UNAVAILABLE)', content: jsonBody('ErrorResponse') },
+            '503': { description: 'The change could not be recorded (AUDIT_UNAVAILABLE), or the saved chat retention could not be read for a close or an archive (RETENTION_UNAVAILABLE); the status was not changed', content: jsonBody('ErrorResponse') },
           },
         },
       },

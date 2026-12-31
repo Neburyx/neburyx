@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
-import { MAX_AUDIT_RETENTION_DAYS, MIN_AUDIT_RETENTION_DAYS, parseAuditRetentionDays } from '@neburyx/contracts';
+import { MAX_AUDIT_RETENTION_DAYS, MIN_AUDIT_RETENTION_DAYS, parseAuditRetentionDays, threadRetentionValueSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import { MAX_READINESS_LIMIT_MS, MIN_READINESS_LIMIT_MS, parseReadinessLimit } from './health/readiness.js';
 import { AUDIT_BATCH_ROWS_BOUNDS, AUDIT_BATCH_WAIT_BOUNDS, AUDIT_QUEUE_SIZE_BOUNDS, AUDIT_RETRY_LIMIT_BOUNDS, AUDIT_RETRY_WAIT_BOUNDS, AUDIT_SINK_NAMES, AUDIT_WRITE_TIMEOUT_BOUNDS, parseAuditNumber, parseAuditSinks } from './audit/settings.js';
@@ -41,6 +41,7 @@ const keys = {
   auditSinks: 'NEBURYX_AUDIT_SINKS',
   // a literal: the check against .env.example reads the names from this object
   auditRetentionDays: 'NEBURYX_AUDIT_RETENTION_DAYS',
+  assistantThreadRetention: 'NEBURYX_ASSISTANT_THREAD_RETENTION',
 } as const;
 
 function isPostgresUrl(value: string): boolean {
@@ -108,6 +109,8 @@ const configSchema = z.object({
   auditRetentionDays: z.number().int().min(MIN_AUDIT_RETENTION_DAYS).max(MAX_AUDIT_RETENTION_DAYS),
   /** The variable is set: its days are in force and the console's saved value is not used. */
   auditRetentionPinned: z.boolean(),
+  /** Set when the deployment pins what a close does with the assistant's chats; read whatever the AI switches say, because a close needs it. */
+  assistantThreadRetention: threadRetentionValueSchema.optional(),
   /** The key that signs page cursors; absent, the API makes one of its own for the process. */
   cursorKey: z
     .string()
@@ -136,6 +139,12 @@ function parseDev(value: string | undefined): boolean | undefined {
   return value === '1' ? true : undefined;
 }
 
+/** `close` clears, as before there was a choice; unset and empty leave the choice to the console; anything else is refused. */
+function parseThreadRetention(value: string | undefined): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  return value === 'close' ? 'clear' : value === 'keep' ? 'keep' : 'invalid';
+}
+
 export function parseConfig(
   env: Readonly<Record<string, string | undefined>>,
   defaults: { readonly webRoot: string; readonly exportDirectory?: string },
@@ -162,12 +171,13 @@ export function parseConfig(
     auditSinks: parseAuditSinks(env[keys.auditSinks]),
     auditRetentionDays: parseAuditRetentionDays(env[keys.auditRetentionDays]),
     auditRetentionPinned: (env[keys.auditRetentionDays] ?? '') !== '',
+    assistantThreadRetention: parseThreadRetention(env[keys.assistantThreadRetention]),
   });
   if (result.success) return result.data;
 
   const failed = result.error.issues.flatMap((issue) => {
     const field = issue.path[0];
-    return field === 'host' || field === 'port' || field === 'webRoot' || field === 'databaseUrl' || field === 'mappingPath' || field === 'cursorKey' || field === 'exportDirectory' || field === 'connectTimeoutMs' || field === 'readinessLimitMs' || field === 'dev' || field === 'auditQueueSize' || field === 'auditRetryLimit' || field === 'auditRetryWaitMs' || field === 'auditWriteTimeoutMs' || field === 'auditBatchWaitMs' || field === 'auditBatchRows' || field === 'auditSinks' || field === 'auditRetentionDays' ? [keys[field]] : [];
+    return field === 'host' || field === 'port' || field === 'webRoot' || field === 'databaseUrl' || field === 'mappingPath' || field === 'cursorKey' || field === 'exportDirectory' || field === 'connectTimeoutMs' || field === 'readinessLimitMs' || field === 'dev' || field === 'auditQueueSize' || field === 'auditRetryLimit' || field === 'auditRetryWaitMs' || field === 'auditWriteTimeoutMs' || field === 'auditBatchWaitMs' || field === 'auditBatchRows' || field === 'auditSinks' || field === 'auditRetentionDays' || field === 'assistantThreadRetention' ? [keys[field]] : [];
   });
   throw new ConfigError([...new Set(failed)]);
 }

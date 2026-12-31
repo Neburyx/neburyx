@@ -224,6 +224,21 @@ describe('the audit settings', () => {
   });
 });
 
+describe('the chat retention variable', () => {
+  it.each([
+    [undefined, undefined],
+    ['', undefined],
+    ['close', 'clear'],
+    ['keep', 'keep'],
+  ])('reads %j as %j, whatever the AI switches say', (value, rule) => {
+    expect(parseConfig({ ...database, NEBURYX_ASSISTANT_ENABLED: 'false', NEBURYX_ASSISTANT_THREAD_RETENTION: value }, defaults).assistantThreadRetention).toBe(rule);
+  });
+
+  it.each(['clear', 'Keep', 'forever'])('refuses %j at start, naming only the key', (value) => {
+    expect(() => parseConfig({ ...database, NEBURYX_ASSISTANT_THREAD_RETENTION: value }, defaults)).toThrow('invalid configuration: NEBURYX_ASSISTANT_THREAD_RETENTION');
+  });
+});
+
 describe('the audit retention setting', () => {
   it('takes its default and the value that is set', () => {
     expect(parseConfig({ ...database }, defaults).auditRetentionDays).toBe(365);

@@ -122,8 +122,8 @@ export interface AssistantSettings {
   readonly maxOutputTokens: number;
   /** How many days the stored records of the turns' model calls are kept. */
   readonly runRetentionDays: number;
-  /** When a thread is cleared: `close`, when its investigation is closed, archived or deleted. The only value there is; keeping a thread longer, with or without text, is later. */
-  readonly threadRetention: 'close';
+  /** The variable as the deployment sets it, `close` when it is not set. The application reads it too and applies it at a close. */
+  readonly threadRetention: 'close' | 'keep';
   /** How many of the most recent turns of a thread one read gives; nothing stored is trimmed. */
   readonly threadReadTurns: number;
 }
@@ -207,13 +207,13 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   const runRetentionDays = positiveWholeNumber(env, ASSISTANT_VARIABLES.runRetentionDays, DEFAULTS.runRetentionDays, problems);
   const threadReadTurns = wholeNumber(env, ASSISTANT_VARIABLES.threadReadTurns, { min: 1, max: THREAD_READ_TURNS_CEILING }, THREAD_READ_TURNS_DEFAULT, problems);
   const retention = given(env, ASSISTANT_VARIABLES.threadRetention);
-  if (retention !== undefined && retention !== 'close') problems.push(`${ASSISTANT_VARIABLES.threadRetention} must be close`);
+  if (retention !== undefined && retention !== 'close' && retention !== 'keep') problems.push(`${ASSISTANT_VARIABLES.threadRetention} must be close or keep`);
   const rows = given(env, ASSISTANT_VARIABLES.maxRows);
   const maxRows = rows === undefined ? undefined : /^\d+$/.test(rows) && Number(rows) >= 1 && Number.isSafeInteger(Number(rows)) ? Number(rows) : undefined;
   if (rows !== undefined && maxRows === undefined) problems.push(`${ASSISTANT_VARIABLES.maxRows} must be a positive whole number`);
   if (timeoutMs > totalTimeoutMs) problems.push(`${ASSISTANT_VARIABLES.timeoutMs} must not be above ${ASSISTANT_VARIABLES.totalTimeoutMs}`);
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, maxPages, maxReferences, screeningComparisons, screeningMatches, concurrentReads, analysis, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: 'close' as const, threadReadTurns }) };
+  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, maxPages, maxReferences, screeningComparisons, screeningMatches, concurrentReads, analysis, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: retention === 'keep' ? 'keep' as const : 'close' as const, threadReadTurns }) };
 }
 
 /** The rows a turn may read from a source: the source's own page limit times the steps, or less when the operator set a lower figure. */

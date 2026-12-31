@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { RETENTION_DEFAULTS } from '../mapping/retention.js';
-import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, dayRetentionValueSchema, type AuditTransaction, type DayRetentionKey, type SettingChange, type SettingKey } from '@neburyx/contracts';
+import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, dayRetentionValueSchema, type AuditTransaction, type DayRetentionKey, type SettingChange, type SettingKey, THREAD_RETENTION_KEY, threadRetentionValueSchema, type ThreadRetention } from '@neburyx/contracts';
 
 interface SavedSetting {
   readonly version: number;
@@ -16,6 +16,8 @@ export interface SettingsStore {
   readSavedRetention(): Promise<{ readonly version: number; readonly days: number } | undefined>;
   /** The newest saved days of an export or deletion retention, `undefined` when none was saved. It rejects on a value that is not allowed. */
   readSavedDays(key: DayRetentionKey, on?: AuditTransaction): Promise<{ readonly version: number; readonly days: number } | undefined>;
+  /** The newest saved rule for the assistant's chats, `undefined` when none was saved. It rejects on a value that is not allowed. */
+  readSavedThreadRetention(on?: AuditTransaction): Promise<{ readonly version: number; readonly rule: ThreadRetention } | undefined>;
   /** The newest changes of all keys, newest first. */
   readSettingChanges(): Promise<readonly SettingChange[]>;
   /** Adds the next version of a key, when `expectedVersion` is its version now and the value differs. One transaction holds the row and what `beforeCommit` writes: if that rejects, no row is kept. */
@@ -120,6 +122,11 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
       const result = (await (on ?? pool).query('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [key])) as { rows: { version: number; value: unknown }[] };
       const [newest] = result.rows;
       return newest === undefined ? undefined : { version: newest.version, days: dayRetentionValueSchema.parse(newest.value) };
+    },
+    async readSavedThreadRetention(on) {
+      const result = (await (on ?? pool).query('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [THREAD_RETENTION_KEY])) as { rows: { version: number; value: unknown }[] };
+      const [newest] = result.rows;
+      return newest === undefined ? undefined : { version: newest.version, rule: threadRetentionValueSchema.parse(newest.value) };
     },
     async readSettingChanges() {
       const result = await pool.query<ChangeRow>(

@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import pg from 'pg';
 import { stringify } from 'yaml';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AssistantRunGuardError, createPgAssistantRunStore, createPgAssistantThreadStore, type AssistantThreadStore } from '@neburyx/ee-ask';
-import { changeInvestigationStatus } from '../db/investigations-repository.js';
+import { changeInvestigationStatus, deleteInvestigation } from '../db/investigations-repository.js';
+import { createSettingsStore } from '../db/settings-repository.js';
+import { chatsAtClose } from '../settings/thread-retention.js';
 import type { AssistantThreadTurnWrite } from '@neburyx/contracts';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
@@ -194,6 +196,93 @@ describe('the clearing in the product’s own status change, as the application 
     } finally {
       await pool.end();
     }
+  });
+});
+
+describe('what a close does with the chats under the deployment’s rule', () => {
+  const logger = { error: vi.fn() };
+  const nothing = () => Promise.resolve();
+
+  /** One chat of the first person and one model call of theirs, both holding text. */
+  async function withChat(): Promise<TestDatabase> {
+    const database = await seeded();
+    await withStore(database, (store) => store.append(turn({ question: 'SENTINEL-QUESTION', maskOn: false }), 0));
+    const run = randomUUID();
+    await rows(database.ownerUrl, `INSERT INTO assistant_runs (id, actor_id, investigation_id, source_id, trace_id, started_at, settings) VALUES ('${run}', '${OWNER}', '${FIRST}', 'alpha', 'trace', now(), '{}')`);
+    await rows(database.ownerUrl, `INSERT INTO assistant_run_calls (run_id, call_number, started_at, instructions_sha256, instructions_text, values_text, reply_text, status, tokens_in, tokens_out) VALUES ('${run}', 1, now(), 'sha', 'fixed instructions', 'SENTINEL-VALUES', 'SENTINEL-REPLY', 'answered', 7, 9)`);
+    return database;
+  }
+
+  const save = (database: TestDatabase, rule: unknown) => rows(database.ownerUrl, `INSERT INTO settings (key, version, value, updated_by) VALUES ('retention.assistant_threads', 2, '${JSON.stringify(rule)}', '${OWNER}')`);
+
+  async function asApplication<T>(database: TestDatabase, work: (pool: pg.Pool) => Promise<T>): Promise<T> {
+    const pool = new pg.Pool({ connectionString: database.appUrl });
+    try {
+      return await work(pool);
+    } finally {
+      await pool.end();
+    }
+  }
+
+  const close = (database: TestDatabase, pinned?: 'clear' | 'keep') =>
+    asApplication(database, (pool) => {
+      const chats = chatsAtClose({ pinned, store: createSettingsStore(pool), logger });
+      return changeInvestigationStatus(pool, { investigationId: FIRST, ownerId: OWNER, expectedVersion: 1, status: 'closed', beforeClose: (on) => chats.apply(FIRST, on), beforeCommit: nothing });
+    });
+
+  const callText = (database: TestDatabase) => rows(database.ownerUrl, 'SELECT values_text, reply_text, instructions_text, tokens_in FROM assistant_run_calls');
+
+  it.each([
+    ['nothing saved and nothing pinned', undefined, undefined, false],
+    ['keep saved', 'keep', undefined, true],
+    ['clear saved', 'clear', undefined, false],
+    ['keep pinned over a saved clear', 'clear', 'keep', true],
+    ['clear pinned over a saved keep', 'keep', 'clear', false],
+  ] as const)('with %s', async (_name, saved, pinned, kept) => {
+    const database = await withChat();
+    if (saved !== undefined) await save(database, saved);
+    expect(await close(database, pinned)).toMatchObject({ outcome: 'changed' });
+    expect(await count(database, 'assistant_turns')).toBe(kept ? 1 : 0);
+    expect(await count(database, 'assistant_thread_clears')).toBe(kept ? 0 : 1);
+    expect(await count(database, 'assistant_investigation_epochs', 'epoch = 1')).toBe(1);
+    expect(await callText(database)).toEqual([{ values_text: kept ? 'SENTINEL-VALUES' : '', reply_text: kept ? 'SENTINEL-REPLY' : null, instructions_text: 'fixed instructions', tokens_in: 7 }]);
+  });
+
+  it('closes nothing when the saved value cannot be read, and logs the fixed code alone', async () => {
+    const database = await withChat();
+    await save(database, 'sometimes');
+    await expect(close(database)).rejects.toMatchObject({ code: 'RETENTION_UNAVAILABLE' });
+    expect(logger.error).toHaveBeenLastCalledWith({ event: 'settings.retention_unreadable', code: 'RETENTION_SETTING_UNREADABLE', setting: 'retention.assistant_threads' }, expect.any(String));
+    expect(await rows(database.ownerUrl, `SELECT status FROM investigations WHERE id = '${FIRST}'`)).toEqual([{ status: 'open' }]);
+    expect(await count(database, 'assistant_turns')).toBe(1);
+  });
+
+  it('keeps for the one investigation of that transaction only: the next statement on the connection clears', async () => {
+    const database = await withChat();
+    await withStore(database, (store) => store.append(turn({ investigationId: SECOND }), 0));
+    await save(database, 'keep');
+    const client = new pg.Client({ connectionString: database.appUrl });
+    await client.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('neburyx.keep_assistant_threads', $1, true)", [FIRST]);
+      await client.query(`UPDATE investigations SET status = 'closed', closed_at = now() WHERE id = ANY($1)`, [[FIRST, SECOND]]);
+      await client.query('COMMIT');
+      expect(await count(database, 'assistant_threads', `investigation_id = '${FIRST}'`)).toBe(1);
+      expect(await count(database, 'assistant_threads', `investigation_id = '${SECOND}'`)).toBe(0);
+      await client.query(`UPDATE investigations SET status = 'archived', archived_at = now() WHERE id = '${FIRST}'`);
+      expect(await count(database, 'assistant_threads')).toBe(0);
+    } finally {
+      await client.end();
+    }
+  });
+
+  it('clears on a delete whatever the rule says', async () => {
+    const database = await withChat();
+    await save(database, 'keep');
+    await asApplication(database, (pool) => deleteInvestigation(pool, { investigationId: FIRST, ownerId: OWNER, expectedVersion: 1, retentionDays: () => Promise.resolve(30), beforeCommit: nothing }));
+    expect(await count(database, 'assistant_threads')).toBe(0);
+    expect((await callText(database))[0]).toMatchObject({ values_text: '', reply_text: null });
   });
 });
 

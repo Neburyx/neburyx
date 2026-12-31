@@ -32,6 +32,7 @@ import { auditActionOf } from './status-change.js';
 import { contentHashOf, defaultTitle, initialDraftDocuments } from './draft.js';
 import type { ListPosition } from '../db/investigations-repository.js';
 import type { DeletedRetention } from '../settings/day-retention.js';
+import type { ChatsAtClose } from '../settings/thread-retention.js';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -110,6 +111,8 @@ export interface InvestigationServiceDeps {
   readonly entities: EntityReader;
   readonly mapping: MappingModel;
   readonly retention: DeletedRetention;
+  /** What a close does with the assistant's chats. */
+  readonly chats: ChatsAtClose;
   readonly access: SourceAccess;
   /** Converts the IDs a stored investigation holds to the references the API returns now. */
   readonly references: StoredReferences;
@@ -698,6 +701,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
           ownerId: principal.id,
           expectedVersion,
           status,
+          beforeClose: (transaction) => deps.chats.apply(id, transaction),
           // the person is looked at with the row locked, and before the event, so a refusal writes neither
           beforeCommit: async (row, transaction) => {
             await beforeWrite?.().catch((error: unknown) => {
