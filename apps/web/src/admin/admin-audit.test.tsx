@@ -17,7 +17,7 @@ const event = (over: Partial<AdminAuditEvent> = {}): AdminAuditEvent => ({
   caseRef: 'CASE-1',
   source: { id: 'demo', name: 'demo' },
   resource: { type: 'view', ref: 'saved' },
-  details: [{ field: 'model', value: 'model-a' }, { field: 'elements', value: 1200 }],
+  details: [{ field: 'model', value: 'model-a' }, { field: 'tokensIn', value: 1248 }, { field: 'tokensOut', value: 186 }, { field: 'elements', value: 1200 }],
   detailsUnavailable: false,
   ...over,
 });
@@ -69,8 +69,8 @@ describe('the Audit log page', () => {
     const rows = within(await table()).getAllByRole('row');
     expect(rows.map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent))).toEqual([
       ['Timestamp (UTC)', 'User', 'Action', 'Investigation', 'Source', 'Resource', 'Status'],
-      ['2 Mar 202610:17:36 UTC', 'Sam Synthetic', 'AI case summary', 'CASE-1', 'demo', 'view saved', 'partial'],
-      ['2 Mar 202610:17:36 UTC', 'Sam Synthetic', 'graph.loadroute: refuse', 'CASE-1', 'demo', 'view saved', 'refused'],
+      ['2 Mar 202610:17:36 UTC', 'Sam Synthetic', 'AI case summary', 'CASE-1', 'demo', 'Saved view saved', 'partial'],
+      ['2 Mar 202610:17:36 UTC', 'Sam Synthetic', 'graph.loadroute: refuse', 'CASE-1', 'demo', 'Saved view saved', 'refused'],
     ]);
     expect(screen.getByText('2 events on this page · more on the next page · 2 Mar 2026 · All timestamps UTC')).toBeTruthy();
   });
@@ -79,7 +79,7 @@ describe('the Audit log page', () => {
     const { asked, user } = show((filters) => ok(answer({ nextCursor: filters.cursor === undefined ? 'two' : null })));
     await table();
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(asked.at(-1)).toEqual({ cursor: 'two' }));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ cursor: 'two', from: answer().from, to: answer().to }));
     await user.click(await screen.findByRole('button', { name: 'Previous' }));
     await waitFor(() => expect(asked.at(-1)).toEqual({}));
     await user.click(await screen.findByRole('button', { name: 'Next' }));
@@ -126,9 +126,24 @@ describe('the Audit log page', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByRole('alert');
     expect(screen.queryByRole('table')).toBeNull();
+    for (const name of ['User', 'Action']) expect(within(screen.getByRole('combobox', { name })).getAllByRole('option')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Start list again' }));
     await table();
     expect(asked.at(-1)).toEqual({});
+  });
+
+  it('keeps the focus on a filter that was changed by keyboard, moves it to the list after paging, and asks the same days for the next page', async () => {
+    const { asked, user } = show((filters) => ok(answer({ nextCursor: filters.cursor === undefined ? 'two' : null })));
+    await table();
+    const status = screen.getByRole('combobox', { name: 'Status' });
+    status.focus();
+    await user.selectOptions(status, 'partial');
+    await table();
+    expect(document.activeElement).toBe(status);
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await table();
+    expect(document.activeElement?.classList.contains('audit-results')).toBe(true);
+    expect(asked.at(-1)).toEqual({ result: 'partial', cursor: 'two', from: answer().from, to: answer().to });
   });
 
   it('offers to read again after a failure', async () => {
@@ -137,11 +152,43 @@ describe('the Audit log page', () => {
     await table();
   });
 
-  it('clears the rows when the read is refused', async () => {
+  it('clears the rows and the open event when the read is refused', async () => {
     const { user } = show((filters) => (filters.cursor === undefined ? ok(answer({ nextCursor: 'two' })) : failed('ACCESS_DENIED')));
     await table();
+    await user.click(screen.getByRole('button', { name: 'AI case summary' }));
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByRole('alert');
     expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'AI case summary' })).toBeNull();
+  });
+
+  it('opens one event from the keyboard and returns to its row when closed', async () => {
+    const { user } = show();
+    await table();
+    const row = screen.getByRole('button', { name: 'AI case summary' });
+    row.focus();
+    await user.keyboard('{Enter}');
+    const panel = screen.getByRole('complementary', { name: 'AI case summary' });
+    expect(document.activeElement).toBe(within(panel).getByRole('heading', { name: 'AI case summary' }));
+    expect([...panel.querySelectorAll('dl > div')].map((fact) => [...fact.children].map((part) => part.textContent))).toEqual([
+      ['Actor', 'Sam Synthetic'], ['Role', 'Investigator'], ['Action code', 'ai.case-summary.closed'], ['Investigation', 'CASE-1'], ['Source', 'demo · read-only'], ['Resource', 'Saved view saved'], ['Model reference', 'model-a'], ['Tokens in / out', '1,248 / 186'], ['Element count', '1,200'], ['Status', 'partial'],
+    ]);
+    expect(within(panel).getByText('No prompt, query text or summary text is stored.')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'AI case summary' })).toBeNull();
+    expect(document.activeElement).toBe(row);
+    await user.click(row.closest('tr')?.querySelector('td') as HTMLElement);
+    await user.click(screen.getByRole('button', { name: 'Close event' }));
+    expect(screen.queryByRole('complementary', { name: 'AI case summary' })).toBeNull();
+  });
+
+  it('says that details are unavailable, and closes the event with the next page', async () => {
+    const { user } = show((filters) => ok(answer({ nextCursor: filters.cursor === undefined ? 'two' : null, items: [event({ details: [], detailsUnavailable: true })] })));
+    await table();
+    await user.click(screen.getByRole('button', { name: 'AI case summary' }));
+    expect(screen.getByText('Details unavailable')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('button', { name: 'Previous' });
+    expect(screen.queryByText('Details unavailable')).toBeNull();
   });
 });

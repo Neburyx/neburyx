@@ -18,6 +18,30 @@ const ACTION_NAMES: Readonly<Record<string, string>> = {
 /** The name an action is shown under; an action with no name is shown by its code. */
 export const actionName = (action: string): string => (Object.hasOwn(ACTION_NAMES, action) ? (ACTION_NAMES[action] ?? action) : action);
 
+const ROLE_NAMES = { administrator: 'Administrator', investigator: 'Investigator', viewer: 'Viewer', system: 'System' } as const;
+
+export const roleName = (role: AdminAuditEvent['role']): string => (role === null ? 'No role' : ROLE_NAMES[role]);
+
+const FIELD_NAMES: Readonly<Record<AdminAuditDetail['field'], string>> = {
+  model: 'Model reference', promptId: 'Prompt', promptVersion: 'Prompt version', tokensIn: 'Tokens in', tokensOut: 'Tokens out', cacheReadTokens: 'Cache tokens read', cacheWriteTokens: 'Cache tokens written',
+  failureClass: 'Failure class', failureCode: 'Failure code', calls: 'Model calls', outcome: 'Outcome', elements: 'Element count', sentencesKept: 'Sentences kept', sentencesRemoved: 'Sentences removed',
+  route: 'Route', cause: 'Cause', failureKind: 'Failure kind', template: 'Template', modelCalls: 'Model calls', propertyValuesSent: 'Property values sent', intent: 'Intent', steps: 'Steps',
+  citedElements: 'Cited elements', tableRowsShown: 'Table rows shown', tableRowsDropped: 'Table rows removed', tableRowsNotShown: 'Table rows not shown', listItemsShown: 'List items shown',
+  listItemsDropped: 'List items removed', selectedElements: 'Selected elements', kind: 'Kind', valueKind: 'Value kind', rows: 'Rows', coverage: 'Coverage', codes: 'Completion codes', ceiling: 'Ceiling',
+  tool: 'Tool', operation: 'Operation', reads: 'Reads', pages: 'Pages', timeMs: 'Time (ms)', phase: 'Phase', state: 'State', reason: 'Reason', decision: 'Decision', refusedSteps: 'Refused steps',
+  unconfirmedSteps: 'Unconfirmed steps', schemaReads: 'Schema reads', readLimit: 'Read limit', timeLimitMs: 'Time limit (ms)', stepLimit: 'Step limit', rowLimit: 'Row limit', referenceLimit: 'Reference limit',
+  alreadyCopied: 'Already copied', copied: 'Sentences copied', notCopied: 'Sentences not copied', checksCompleted: 'Checks completed', checksPartial: 'Checks partial', checksFailed: 'Checks failed',
+  checksNotRun: 'Checks not run', format: 'Format', tab: 'Table tab', refusal: 'Refusal', columns: 'Columns', entities: 'Entities', relationships: 'Relationships', maskedFields: 'Masked fields',
+  nodes: 'Entities', edges: 'Relationships', sizeBytes: 'Size (bytes)', missing: 'Not found', items: 'Items', byteLimit: 'Value limit (bytes)', valuesCut: 'Values cut', destination: 'Destination',
+  code: 'Code', dispatched: 'Dispatched', fields: 'Sensitive fields', target: 'Target', type: 'Type', hiddenEntityTypes: 'Entity types now hidden', hiddenRelationshipTypes: 'Relationship types now hidden',
+  shownEntityTypes: 'Entity types now shown', shownRelationshipTypes: 'Relationship types now shown', investigations: 'Investigations', month: 'Month', signatures: 'Signature check', status: 'Status asked for',
+  change: 'Change', viewSensitive: 'Sensitive values', fromRole: 'Role before', toRole: 'Role after', added: 'Memberships added', removed: 'Memberships ended', cleared: 'Thread cleared', clientAddress: 'Client address',
+};
+
+export function detailName({ field, role }: AdminAuditDetail): string {
+  return role === undefined ? FIELD_NAMES[field] : `${FIELD_NAMES[field]} (${ROLE_NAMES[role]})`;
+}
+
 export function detailValue({ value }: AdminAuditDetail): string {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number') return value.toLocaleString('en-US');
