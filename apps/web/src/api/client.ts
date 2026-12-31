@@ -53,7 +53,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   adminLimitsWriteResponseSchema,
   type AdminLimitsWriteRequest,
   type AdminLimitsWriteResponse,
-  adminAiDataResponseSchema, adminSettingsResponseSchema,
+  adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingsResponseSchema,
   adminSettingSchema,
   type AdminSetting,
   type SettingKey,
@@ -171,7 +171,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type TemplateListResponse,
   type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved,
   type AdminLimitsResponse,
-  type AdminAiDataResponse, type AdminSettingsResponse,
+  type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
   type SourceTestReport,
   type EdgeReadRef,
@@ -301,6 +301,8 @@ export interface ApiClient {
   putAdminLimits(body: AdminLimitsWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminLimitsWriteResponse>>;
   getAdminAiData(signal?: AbortSignal): Promise<ApiResult<AdminAiDataResponse>>;
   getAdminSettings(signal?: AbortSignal): Promise<ApiResult<AdminSettingsResponse>>;
+  /** Calls each configured model once, at the provider. */
+  testAiConnection(signal?: AbortSignal): Promise<ApiResult<AdminAiConnectionTestResponse>>;
   putAdminSetting(key: SettingKey, body: SettingWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminSetting>>;
   getAdminUserGrants(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsResponse>>;
   putAdminUserGrants(userId: string, body: AdminUserGrantsRequest, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsSaved>>;
@@ -870,6 +872,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       return result.ok && result.value.sourceId !== body.sourceId ? failed('SCHEMA_MISMATCH') : result;
     },
     getAdminAiData: (signal) => request(fetcher, '/v1/admin/ai-data', adminAiDataResponseSchema, signal),
+    testAiConnection: (signal) => request(fetcher, '/v1/admin/ai-data/connection-test', adminAiConnectionTestResponseSchema, signal, 'POST'),
     getAdminSettings: (signal) => request(fetcher, '/v1/admin/settings', adminSettingsResponseSchema, signal),
     putAdminSetting: (key, body, signal) => request(fetcher, `/v1/admin/settings/${encodeURIComponent(key)}`, adminSettingSchema, signal, 'PUT', body),
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),

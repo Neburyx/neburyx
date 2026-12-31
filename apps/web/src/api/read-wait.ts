@@ -1,4 +1,4 @@
-import { SOURCE_READS_IN_A_ROW, SOURCE_REQUEST_DEADLINE_MS } from '@neburyx/contracts';
+import { AI_LIMITS, SOURCE_READS_IN_A_ROW, SOURCE_REQUEST_DEADLINE_MS } from '@neburyx/contracts';
 import type { ApiResult } from './client.js';
 
 /**
@@ -28,6 +28,9 @@ export const DERIVED_ROWS_WAIT_MS = chainWaitMs(SOURCE_READS_IN_A_ROW.derivedRow
 export const AGGREGATE_EVIDENCE_WAIT_MS = chainWaitMs(SOURCE_READS_IN_A_ROW.aggregateEvidence);
 /** The aggregate relationships a stored answer cites: the server can take 20 s. */
 export const AGGREGATE_REFS_WAIT_MS = chainWaitMs(SOURCE_READS_IN_A_ROW.aggregateRefs);
+
+/** The test of the model connection: the server ends each call within the longest deadline the settings allow, and then has the audit log to write. The POST is never replayed. */
+export const CONNECTION_TEST_WAIT_MS = AI_LIMITS.timeoutMs.max + READ_WAIT_MS;
 
 /**
  * Makes a read that does not wait without end. With no answer after `waitMs` the request is aborted and the read fails as one that did not reach the server, so it can be tried again; an answer that comes later is dropped.

@@ -6,6 +6,7 @@ import { useRequest } from '../api/use-request.js';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
+import { ConnectionTestNotes, ModelHeading, useConnectionTest } from './connection-test.js';
 import { ExamplesCard } from './ai-examples-card.js';
 import { SentCard } from './ai-sent-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
@@ -30,7 +31,7 @@ function tracingText(tracing: AiTracing): string {
   }
 }
 
-function Model({ policy, turnedOff }: { readonly policy: AdminAiDataResponse['policy']; readonly turnedOff: ReadonlySet<AiDataFeature['feature']> }) {
+function Model({ policy, turnedOff, outcomes }: { readonly policy: AdminAiDataResponse['policy']; readonly turnedOff: ReadonlySet<AiDataFeature['feature']>; readonly outcomes: ReadonlyMap<AiDataFeature['feature'], string> }) {
   if (policy === null) return <p>No AI feature is part of this deployment.</p>;
   const { provider, features, tracing } = policy;
   return (
@@ -46,7 +47,16 @@ function Model({ policy, turnedOff }: { readonly policy: AdminAiDataResponse['po
       {features.map((item) => (
         <div key={item.feature}>
           <dt>{SETTING_NAMES[`features.${item.feature}`]}</dt>
-          <dd>{modelLine(item, turnedOff.has(item.feature))}</dd>
+          <dd>
+            {outcomes.has(item.feature) ? (
+              <>
+                <span>{modelLine(item, turnedOff.has(item.feature))}</span>
+                <span>{outcomes.get(item.feature)}</span>
+              </>
+            ) : (
+              modelLine(item, turnedOff.has(item.feature))
+            )}
+          </dd>
         </div>
       ))}
       <div>
@@ -79,10 +89,12 @@ export function ModelCard({ settings, features, changes }: { readonly settings: 
   const { refuseAdminRead } = useShellData();
   const answer = answeredData(state);
   const failure = retainedFailure(state);
-  const refused = failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED';
+  const test = useConnectionTest(answer?.policy ?? null, reload);
+  const lost = [failure, test.failure].find((found) => found?.code === 'ACCESS_DENIED' || found?.code === 'UNAUTHENTICATED');
+  const refused = lost !== undefined;
   useLayoutEffect(() => {
-    if (failure !== undefined && refused) refuseAdminRead?.(failure);
-  }, [failure, refused, refuseAdminRead]);
+    if (lost !== undefined) refuseAdminRead?.(lost);
+  }, [lost, refuseAdminRead]);
   if (refused)
     return (
       <>
@@ -100,14 +112,15 @@ export function ModelCard({ settings, features, changes }: { readonly settings: 
       <div className="ai-privacy-main">
         {features}
         <section className="ai-privacy-card ai-privacy-model" aria-labelledby="ai-model-title">
-          <h2 id="ai-model-title">Model</h2>
+          <ModelHeading test={test} />
+          <ConnectionTestNotes test={test} />
           {failure === undefined ? null : <FailureBox failure={failure} prefix={answer === undefined ? 'Could not read the model settings. ' : 'Could not refresh the model settings. '} retry={{ name: RETRY_NAMES.aiData, run: reload }} />}
           {answer === undefined ? (
             failure === undefined ? <p role="status">Loading the model settings</p> : null
           ) : (
             <>
               {failure !== undefined ? <p>Last known model settings</p> : null}
-              <Model policy={answer.policy} turnedOff={turnedOff} />
+              <Model policy={answer.policy} turnedOff={turnedOff} outcomes={test.rows} />
             </>
           )}
         </section>

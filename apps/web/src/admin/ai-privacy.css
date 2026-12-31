@@ -316,3 +316,38 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.ai-privacy-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  margin-bottom: var(--space-12);
+}
+
+.ai-privacy .ai-privacy-model-head h2 {
+  margin: 0;
+}
+
+.ai-privacy-model-head button {
+  margin-inline-start: auto;
+}
+
+.ai-privacy-connected {
+  padding: 0 var(--space-8);
+  border-radius: var(--radius);
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+  font-size: var(--font-size-small);
+}
+
+.ai-privacy-test {
+  margin-bottom: var(--space-12);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.ai-privacy .ai-privacy-test-result:not(:empty) {
+  margin-top: var(--space-8);
+  color: var(--color-text);
+}

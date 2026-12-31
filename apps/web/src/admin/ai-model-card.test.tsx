@@ -1,8 +1,9 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { AdminAiDataResponse, AdminSetting } from '@neburyx/contracts';
-import type { ApiClient, ApiResult } from '../api/client.js';
+import type { AdminAiConnectionTestResponse, AdminAiDataResponse, AdminSetting, AiConnectionOutcome } from '@neburyx/contracts';
+import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
+import { CONNECTION_TEST_WAIT_MS } from '../api/read-wait.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 
 type Policy = NonNullable<AdminAiDataResponse['policy']>;
@@ -283,5 +284,150 @@ describe('the What the model receives card', () => {
     show(ok(policy()));
     await screen.findByRole('heading', { name: 'Data sent to the model' });
     expect(screen.queryByRole('heading', { name: 'What the model receives' })).toBeNull();
+  });
+});
+
+type Tested = ApiResult<AdminAiConnectionTestResponse>;
+
+const both = policy({
+  features: [
+    { feature: 'ask', state: 'configured', model: 'model-a' },
+    { feature: 'summary', state: 'configured', model: 'model-s' },
+  ],
+});
+const tested = (ask: AiConnectionOutcome, summary: AiConnectionOutcome = 'ok'): Tested => ({
+  ok: true,
+  value: { testedAt: '2026-03-01T14:05:09.000Z', outcomes: [{ model: 'model-a', features: ['ask'], outcome: ask }, { model: 'model-s', features: ['summary'], outcome: summary }] },
+});
+const refusal = (code: string, details?: Record<string, unknown>): Tested => ({ ok: false, failure: { code, message: 'synthetic', retryable: true, traceId: 'synthetic', ...(details === undefined ? {} : { details }) } as ApiFailure });
+
+function showTest(test: ApiClient['testAiConnection'], ...replies: Reply[]) {
+  const read = replies.length === 0 ? [ok(both)] : replies;
+  const client: ApiClient = {
+    ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
+    getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [] } }),
+    getAdminAiData: async () => (read.length > 1 ? (read.shift() as Reply) : (read[0] as Reply)),
+    testAiConnection: test,
+  };
+  return renderApp('/admin/ai-privacy', client);
+}
+
+const button = () => screen.findByRole('button', { name: /^Test model connection/u });
+const press = async () => userEvent.click(await button());
+const status = async () => within(await card()).getByRole('status');
+
+describe('Test model connection', () => {
+  it.each([
+    ['no AI feature is part of the deployment', ok(null)],
+    ['no feature is configured', ok(policy({ features: [{ feature: 'ask', state: 'no-provider', model: null }] }))],
+  ])('is not offered where %s', async (_name, reply) => {
+    showTest(async () => tested('ok'), reply);
+    await screen.findByRole('heading', { name: 'Model' });
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: /^Test model/u })).toBeNull();
+  });
+
+  it('says before a press what is sent, and claims no state', async () => {
+    showTest(async () => tested('ok'));
+    const press = await button();
+    expect(document.getElementById(press.getAttribute('aria-describedby') as string)?.textContent).toBe('The test sends a short fixed text to each configured model. Your provider may charge for it.');
+    expect((await status()).textContent).toBe('');
+    expect(screen.queryByText('Connected')).toBeNull();
+  });
+
+  it('is busy, keeps the focus and cannot be pressed again while it runs, then says connected with the time', async () => {
+    let answer: (value: Tested) => void = () => undefined;
+    const test = vi.fn(() => new Promise<Tested>((resolve) => (answer = resolve)));
+    showTest(test);
+    (await button()).focus();
+    await userEvent.keyboard('{Enter}');
+    const busy = screen.getByRole('button', { name: 'Testing…' });
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.keyboard('{Enter}');
+    expect(test).toHaveBeenCalledTimes(1);
+    await act(async () => answer(tested('ok')));
+    expect(screen.getByText('Connected')).toBeTruthy();
+    expect((await status()).textContent).toBe('The models answered at 14:05 UTC. This does not check that every feature works.');
+    expect(document.activeElement?.textContent).toBe('Test model connection');
+    expect((await rows())[1]).toEqual(['Ask', 'model-a · configured']);
+  });
+
+  it('shows each feature how its own model ended where one did not answer, and offers the test again', async () => {
+    showTest(async () => tested('ok', 'model-not-found'));
+    await press();
+    expect((await rows()).slice(1, 3)).toEqual([
+      ['Ask', 'model-a · configured', 'Answered'],
+      ['AI case summary', 'model-s · configured', 'The provider does not know this model'],
+    ]);
+    expect(screen.queryByText('Connected')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test model connection again' })).toBeTruthy();
+  });
+
+  it.each([
+    [refusal('CONFLICT', { reason: 'connection-test-running' }), 'A model connection test is already running. Try again when it has finished.'],
+    [refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 20_000 }), 'A model connection test has just run. Try again in 20 seconds.'],
+    [refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 1_000 }), 'A model connection test has just run. Try again in 1 second.'],
+    [refusal('AUDIT_UNAVAILABLE'), 'The audit log could not record the test, so no outcome is shown. Try again.'],
+    [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } as Tested, 'No answer came. The audit log has what happened.'],
+    [refusal('INTERNAL_ERROR'), 'The test did not finish. The audit log has what happened.'],
+  ])('says so on the card and on no row (%#)', async (reply, text) => {
+    showTest(async () => reply);
+    await press();
+    expect((await status()).textContent).toBe(text);
+    expect((await rows())[2]).toEqual(['AI case summary', 'model-s · configured']);
+    expect(screen.getByRole('button', { name: 'Test model connection again' })).toBeTruthy();
+  });
+
+  it('gives up after the longest deadline and a margin, sends once, and says that no answer came', async () => {
+    const test = vi.fn((_signal?: AbortSignal) => new Promise<Tested>(() => undefined));
+    showTest(test);
+    const found = await button();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(found);
+      await act(() => vi.advanceTimersByTimeAsync(CONNECTION_TEST_WAIT_MS - 1));
+      expect(screen.getByRole('button', { name: 'Testing…' })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await status()).textContent).toBe('No answer came. The audit log has what happened.');
+    expect(test).toHaveBeenCalledTimes(1);
+    expect(test.mock.calls[0]?.[0]?.aborted).toBe(true);
+    expect(CONNECTION_TEST_WAIT_MS).toBeGreaterThan(600_000);
+  });
+
+  it('aborts the request when the page is left', async () => {
+    const test = vi.fn((_signal?: AbortSignal) => new Promise<Tested>(() => undefined));
+    const view = showTest(test);
+    await press();
+    view.unmount();
+    expect(test.mock.calls[0]?.[0]?.aborted).toBe(true);
+  });
+
+  it.each([
+    ['another model', { feature: 'ask', state: 'configured', model: 'model-b' } as const],
+    ['another state', { feature: 'ask', state: 'not-configured', model: 'model-a' } as const],
+  ])('drops the outcome when a later read shows %s', async (_name, changed) => {
+    let reread: (value: Reply) => void = () => undefined;
+    let reads = 0;
+    const client: ApiClient = {
+      ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
+      getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [] } }),
+      getAdminAiData: () => ((reads += 1) === 1 ? Promise.resolve(ok(both)) : new Promise<Reply>((resolve) => (reread = resolve))),
+      testAiConnection: async () => tested('ok'),
+    };
+    renderApp('/admin/ai-privacy', client);
+    await press();
+    expect(screen.getByText('Connected')).toBeTruthy();
+    await act(async () => reread(ok({ ...both, features: [changed, ...both.features.slice(1)] })));
+    expect(screen.queryByText('Connected')).toBeNull();
+    expect((await status()).textContent).toBe('');
+  });
+
+  it('removes the card when the test is refused for lost access', async () => {
+    showTest(async () => refusal('ACCESS_DENIED'));
+    await press();
+    await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Model' })).toBeNull());
   });
 });
