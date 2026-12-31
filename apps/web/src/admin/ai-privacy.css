@@ -93,6 +93,16 @@
   margin-bottom: 0;
 }
 
+.ai-privacy-retention-row > .ai-privacy-reason {
+  margin-top: var(--space-4);
+}
+
+/* an unreadable value reads as the audit row's does, not as the alert of a failed request */
+.ai-privacy .ai-privacy-retention-row > p[role='alert'] {
+  color: var(--color-text-muted);
+  font-family: var(--font-family);
+}
+
 .ai-privacy h2 + .ai-privacy-retention {
   margin-top: 0;
 }
