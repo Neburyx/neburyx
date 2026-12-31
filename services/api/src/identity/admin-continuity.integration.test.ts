@@ -42,6 +42,11 @@ async function demoting(site: Installation, by: Session, id: string): Promise<Ac
   const expectedVersion = await versionOf(site, id);
   return () => said(site.call(by, { method: 'PUT', url: `/v1/admin/users/${id}/role`, payload: { role: 'viewer', expectedVersion } }));
 }
+/** The Users page's disable or enable, at the version the account has as the act is made. */
+async function statusChange(site: Installation, by: Session, id: string, verb: 'disable' | 'enable'): Promise<Act> {
+  const expectedVersion = await versionOf(site, id);
+  return () => said(site.call(by, { method: 'POST', url: `/v1/admin/users/${id}/${verb}`, payload: { expectedVersion } }));
+}
 const atTheHost = (site: Installation, ...words: readonly string[]): Act => () => site.command(...words);
 
 const administratorsLeft = async (site: Installation): Promise<readonly string[]> =>
@@ -114,6 +119,41 @@ describe.each(ORDERS)('two changes that would leave no Administrator, served %s'
   });
 });
 
+describe.each(ORDERS)('two changes on the page that would leave no Administrator, served %s', (order) => {
+  it('stores one of two Administrators disabling each other, and refuses the other, whose sessions that ended', async () => {
+    const { site, first, second } = await twoAdministrators();
+    const acts = ordered(order, [await statusChange(site, first, second.userId, 'disable'), await statusChange(site, second, first.userId, 'disable')]);
+
+    const answers = await inTurn(site, ADMINISTRATORS_LOCK, acts);
+
+    expect(answers).toEqual([{ status: 200, reason: undefined }, { status: 401, reason: undefined }]);
+    expect(await administratorsLeft(site)).toEqual([order === 'as written' ? first.userId : second.userId]);
+    expect(await changes(site)).toEqual(['user.disable']);
+  });
+
+  it('stores one of two Administrators disabling themselves, and keeps the other as the last', async () => {
+    const { site, first, second } = await twoAdministrators();
+    const acts = ordered(order, [await statusChange(site, first, first.userId, 'disable'), await statusChange(site, second, second.userId, 'disable')]);
+
+    const answers = await inTurn(site, ADMINISTRATORS_LOCK, acts);
+
+    expect(answers).toEqual([{ status: 200, reason: undefined }, { status: 409, reason: 'last-administrator' }]);
+    expect(await administratorsLeft(site)).toEqual([order === 'as written' ? second.userId : first.userId]);
+    expect(await changes(site)).toEqual(['user.disable']);
+  });
+
+  it('keeps one while the host disables one Administrator and the page disables the other', async () => {
+    const { site, first, second } = await twoAdministrators();
+    const acts = ordered(order, [atTheHost(site, 'disable', site.people.first), await statusChange(site, second, second.userId, 'disable')]);
+
+    const answers = await inTurn(site, ADMINISTRATORS_LOCK, acts);
+
+    expect(answers).toMatchObject(order === 'as written' ? [{ code: 0 }, { status: 409, reason: 'last-administrator' }] : [{ status: 200 }, { code: 1, stderr: LAST_KEPT }]);
+    expect(await administratorsLeft(site)).toEqual([order === 'as written' ? second.userId : first.userId]);
+    expect(await changes(site)).toEqual(['user.disable']);
+  });
+});
+
 describe('the host disable in user-based mode', () => {
   it('keeps the last local Administrator, beside whom a leftover emergency or provider account does not count', async () => {
     const { site, second } = await twoAdministrators();
@@ -155,7 +195,7 @@ const OTHERS = {
 
 type Other = keyof typeof OTHERS;
 const TOGETHER: readonly (readonly [string, Other])[] = [
-  ...['a role change', 'a disable'].flatMap((change) => (Object.keys(OTHERS) as Other[]).map((other) => [change, other] as const)),
+  ...['a role change', 'a disable', 'a disable on the page'].flatMap((change) => (Object.keys(OTHERS) as Other[]).map((other) => [change, other] as const)),
   // a disabled person has no session, invite or link to work with, and a recovery link for them is refused before anything is held
   ['an enable', 'a save of their grants'],
 ];
@@ -165,7 +205,8 @@ describe.each(ORDERS)('an account change and other work on the same person, serv
     const { site, first: admin, second: person } = await twoAdministrators();
     const work = await OTHERS[other](site, admin, person);
     if (change === 'an enable') expect(await site.command('disable', site.people.second)).toMatchObject({ code: 0 });
-    const account = change === 'a role change' ? await demoting(site, admin, person.userId) : atTheHost(site, change === 'a disable' ? 'disable' : 'enable', site.people.second);
+    const account =
+      change === 'a role change' ? await demoting(site, admin, person.userId) : change === 'a disable on the page' ? await statusChange(site, admin, person.userId, 'disable') : atTheHost(site, change === 'a disable' ? 'disable' : 'enable', site.people.second);
 
     const results = await inTurn(site, rowOf(person.userId), ordered(order, [account, work]));
 
@@ -175,6 +216,6 @@ describe.each(ORDERS)('an account change and other work on the same person, serv
       else expect(result.stderr).not.toMatch(/deadlock|could not/i);
     }
     const [done] = order === 'as written' ? results : [...results].reverse();
-    expect(done).toMatchObject(change === 'a role change' ? { status: 200 } : { code: 0 });
+    expect(done).toMatchObject(change === 'a role change' || change === 'a disable on the page' ? { status: 200 } : { code: 0 });
   });
 });

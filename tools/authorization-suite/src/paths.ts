@@ -110,6 +110,8 @@ export const RELEASING_NOTHING: Readonly<Record<string, string>> = {
   'PUT /v1/admin/policies/limits': 'saves the limits of one source to the application’s own database and answers the version alone; nothing of the source is read',
   'PUT /v1/admin/users/:id/grants': 'writes the grants of a person, and releases only their new version',
   'PUT /v1/admin/users/:id/role': 'changes the role of one account, and releases only its new version',
+  'POST /v1/admin/users/:id/disable': 'disables one account, and releases only its new version',
+  'POST /v1/admin/users/:id/enable': 'enables one account, and releases only its new version',
   'POST /v1/admin/users': 'writes one invite, and releases only its link to the Administrator who made it',
 };
 

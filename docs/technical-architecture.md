@@ -1970,7 +1970,7 @@ Accounts are managed from the host, with the stack up. In the container the comm
 
 There is no command that changes a role. In user-based mode an Administrator changes it on the Users page, which ends the person's sessions and keeps the account; with single sign-on, change the person's groups at the provider.
 
-No page and no HTTP request of an administrator invites, disables or changes an account. A person changes only their own password and recovers their own account through a link.
+In user-based mode an Administrator invites an account, revokes an open invite, changes a role and disables or enables an account on the Users page; with single sign-on no page or request does. A person changes only their own password and recovers their own account through a link.
 
 ### What each role may do
 

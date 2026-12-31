@@ -118,6 +118,8 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'GET /v1/admin/users/:id/grants': 'answers the grants of one account and the names of configured sources, not an element of a source',
   'PUT /v1/admin/users/:id/grants': 'answers the new version of the grants, not an element of a source',
   'PUT /v1/admin/users/:id/role': 'answers the new version of the account, not an element of a source',
+  'POST /v1/admin/users/:id/disable': 'answers the new version of the account, not an element of a source',
+  'POST /v1/admin/users/:id/enable': 'answers the new version of the account, not an element of a source',
   'POST /v1/admin/users': 'answers one invite and its link, not an element of a source',
   'GET /v1/admin/sources': 'answers the configuration, stored check and limits of each source, not an element of the source',
   'GET /v1/admin/ai-data': 'answers what the AI features are configured to use, not an element of the source',

@@ -18,7 +18,9 @@ import { InviteUserDialog } from './invite-user.js';
 import { INVITE_COPY } from './invites-copy.js';
 import { ROLE_COPY } from './role-copy.js';
 import { ChangedElsewhere } from './changed-elsewhere.js';
-import { RoleDialog, RoleSelect, type Role, type RoleNotice } from './role-change.js';
+import { RoleDialog, RoleSelect, type Role } from './role-change.js';
+import type { AccountNotice } from './account-dialog.js';
+import { AccountMenu, StatusDialog, type StatusVerb } from './status-change.js';
 import { GRANTS_COPY } from './grants-copy.js';
 import { PAGE_LINES, USERS_COPY, roleName, shownStatus, statusName } from './users-copy.js';
 import { RolePermissions } from './role-permissions.js';
@@ -44,9 +46,10 @@ interface RowProps {
   readonly refused: boolean;
   readonly onView: (opener: HTMLButtonElement) => void;
   readonly onRole: (role: Role, control: HTMLSelectElement) => void;
+  readonly onStatus: (verb: StatusVerb, button: HTMLButtonElement) => void;
 }
 
-function Row({ user, userBased, viewed, refused, onView, onRole }: RowProps) {
+function Row({ user, userBased, viewed, refused, onView, onRole, onStatus }: RowProps) {
   const status = shownStatus(user);
   return (
     <tr className={viewed ? 'admin-user-viewed' : undefined}>
@@ -64,9 +67,12 @@ function Row({ user, userBased, viewed, refused, onView, onRole }: RowProps) {
         {user.breakGlass ? (
           <span className="admin-user-email">{USERS_COPY.notEditable}</span>
         ) : (
-          <button type="button" className="admin-user-view" aria-label={`${USERS_COPY.viewAccess} of ${user.name}`} onClick={(event) => onView(event.currentTarget)}>
-            {USERS_COPY.viewAccess}
-          </button>
+          <div className="admin-user-actions">
+            <button type="button" className="admin-user-view" aria-label={`${USERS_COPY.viewAccess} of ${user.name}`} onClick={(event) => onView(event.currentTarget)}>
+              {USERS_COPY.viewAccess}
+            </button>
+            {userBased ? <AccountMenu user={user} onPick={onStatus} /> : null}
+          </div>
         )}
       </td>
     </tr>
@@ -95,9 +101,9 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
   const { reloadMe, refuseAdminRead } = useShellData();
   const [viewed, setViewed] = useState<string>();
   const opener = useRef<HTMLButtonElement | null>(null);
-  const [picked, setPicked] = useState<{ readonly user: DirectoryUser; readonly role: Role }>();
-  const [said, setSaid] = useState<RoleNotice>();
-  const control = useRef<HTMLSelectElement | null>(null);
+  const [picked, setPicked] = useState<{ readonly user: DirectoryUser } & ({ readonly role: Role } | { readonly verb: StatusVerb })>();
+  const [said, setSaid] = useState<AccountNotice>();
+  const control = useRef<HTMLElement | null>(null);
   const controls = useRef<HTMLDivElement>(null);
   const answer = answeredData(state);
   const failure = retainedFailure(state);
@@ -119,6 +125,16 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
     focused.current = true;
     controls.current?.querySelector<HTMLElement>('tbody button, .admin-users-pages button')?.focus();
   }, [paged, answer]);
+  const dismissPicked = () => {
+    setPicked(undefined);
+    control.current?.focus();
+  };
+  const settlePicked = (notice: AccountNotice) => {
+    dismissPicked();
+    setSaid(notice);
+    // a refusal leaves the list as it is; everything else may have changed it
+    if (notice.kind !== 'last-administrator' && notice.kind !== 'elsewhere' && notice.kind !== 'refused') reload();
+  };
   const close = () => {
     setViewed(undefined);
     opener.current?.focus();
@@ -197,7 +213,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
             reload();
           }}
         />
-      ) : said.kind === 'last-administrator' ? (
+      ) : said.kind === 'last-administrator' || said.kind === 'refused' ? (
         <p role="alert" className="admin-role-refused">{said.text}</p>
       ) : state.phase !== 'ready' || failure !== undefined ? null : (
         // these lines speak of what is stored, so they wait for it to be read
@@ -231,6 +247,13 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
                   onOwnAccess(undefined);
                   setPicked({ user, role });
                 }}
+                onStatus={(verb, button) => {
+                  control.current = button;
+                  setSaid(undefined);
+                  setViewed(undefined);
+                  onOwnAccess(undefined);
+                  setPicked({ user, verb });
+                }}
                 onView={(button) => {
                   opener.current = button;
                   onOwnAccess(undefined);
@@ -256,22 +279,10 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
         </nav>
       )}
       <RolePermissions />
-      {picked === undefined || !userBased ? null : (
-        <RoleDialog
-          user={picked.user}
-          role={picked.role}
-          onClose={() => {
-            setPicked(undefined);
-            control.current?.focus();
-          }}
-          onSettled={(notice) => {
-            setPicked(undefined);
-            setSaid(notice);
-            control.current?.focus();
-            // a refusal leaves the list as it is; everything else may have changed it
-            if (notice.kind !== 'last-administrator' && notice.kind !== 'elsewhere') reload();
-          }}
-        />
+      {picked === undefined || !userBased ? null : 'role' in picked ? (
+        <RoleDialog user={picked.user} role={picked.role} onClose={dismissPicked} onSettled={settlePicked} />
+      ) : (
+        <StatusDialog user={picked.user} verb={picked.verb} onClose={dismissPicked} onSettled={settlePicked} />
       )}
       {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} onSaved={reload} onOwnAccess={onOwnAccess} />}
     </div>

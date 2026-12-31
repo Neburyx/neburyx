@@ -65,7 +65,7 @@ The link opens a page where the person chooses a new password, with a code from 
 
 ### Disable and enable an account
 
-Where `auth.mode` is set, a person is shut out, or let back in, from the host:
+Where `auth.mode` is set, a person is shut out, or let back in, from the host; in user-based mode an Administrator can also do it on the Users page:
 
 ```bash
 neburyx admin disable jordan.example

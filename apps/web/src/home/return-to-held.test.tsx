@@ -34,6 +34,8 @@ function recording(client: ApiClient) {
     getAdminUserGrants: (id, signal) => client.getAdminUserGrants(id, signal),
     putAdminUserGrants: (id, body, signal) => client.putAdminUserGrants(id, body, signal),
     putAdminUserRole: (id, body, signal) => client.putAdminUserRole(id, body, signal),
+    postAdminUserDisable: (id, body, signal) => client.postAdminUserDisable(id, body, signal),
+    postAdminUserEnable: (id, body, signal) => client.postAdminUserEnable(id, body, signal),
     putAuditRetention: (body, signal) => client.putAuditRetention(body, signal),
     putDayRetention: (key, body, signal) => client.putDayRetention(key, body, signal),
     postAdminInvite: (body, signal) => client.postAdminInvite(body, signal),

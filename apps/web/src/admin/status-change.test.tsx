@@ -1,0 +1,155 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AdminStatusRequest, AdminUsersResponse, DirectoryUser } from '@neburyx/contracts';
+import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
+import { clientWith, me, renderApp, source } from '../test-utils.js';
+import { ROLE_COPY } from './role-copy.js';
+import { STATUS_COPY } from './status-copy.js';
+
+const admin = me({ identityMode: 'user_based' });
+const user = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => ({ id, name: `Person ${id}`, email: `${id}@example.test`, role: 'investigator', status: 'active', lastActiveAt: null, signInName: `person.${id}`, locked: false, breakGlass: false, version: 3, sources: [], ...over });
+const list = (mode: AdminUsersResponse['mode'], items: DirectoryUser[]): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode, items, total: { value: items.length, quality: 'exact', scope: 'users' }, nextCursor: null } });
+const saved: ApiResult<{ version: number }> = { ok: true, value: { version: 4 } };
+const failed = (code: ApiFailure['code'], reason?: string): ApiResult<never> => ({ ok: false, failure: { code, message: `the server says ${code} ${reason ?? ''}`, retryable: false, traceId: 't', ...(reason === undefined ? {} : { details: { reason } }) } as ApiFailure });
+
+function open({ people = [user('1')], mode = 'user_based', answers = [saved] }: { people?: DirectoryUser[]; mode?: AdminUsersResponse['mode']; answers?: ApiResult<{ version: number }>[] } = {}) {
+  const sent: { verb: 'disable' | 'enable'; userId: string; body: AdminStatusRequest }[] = [];
+  let stored = people;
+  let reads = 0;
+  const change = (verb: 'disable' | 'enable') => async (userId: string, body: AdminStatusRequest) => {
+    sent.push({ verb, userId, body });
+    const answer = answers[Math.min(sent.length - 1, answers.length - 1)] as ApiResult<{ version: number }>;
+    if (answer.ok) stored = stored.map((item) => (item.id === userId ? { ...item, status: verb === 'disable' ? 'disabled' : 'active', version: answer.value.version } : item));
+    return answer;
+  };
+  const client: ApiClient = {
+    ...clientWith({ me: mode === 'sso' ? me({ identityMode: 'sso' }) : admin, sources: [source('demo')] }),
+    getAdminUsers: async () => {
+      reads += 1;
+      return list(mode, stored);
+    },
+    postAdminUserDisable: change('disable'),
+    postAdminUserEnable: change('enable'),
+  };
+  renderApp('/admin/users', client);
+  return { sent, reads: () => reads };
+}
+
+const menu = async (name = 'Person 1') => screen.findByRole('button', { name: `Actions for ${name}` });
+const choose = async (item: 'Disable' | 'Enable', name?: string) => {
+  await userEvent.click(await menu(name));
+  await userEvent.click(screen.getByRole('menuitem', { name: item }));
+};
+const dialog = () => screen.getByRole('dialog');
+const confirm = (label: string) => userEvent.click(within(dialog()).getByRole('button', { name: label }));
+
+describe('disabling and enabling on the Users page', () => {
+  afterEach(() => {
+    document.body.hidden = false;
+  });
+
+  it('offers Disable for an active or locked account and Enable for a disabled one, and no menu for the emergency row', async () => {
+    open({ people: [user('1'), user('2', { status: 'disabled' }), user('3', { locked: true }), user('4', { breakGlass: true })] });
+    for (const [name, item] of [['Person 1', 'Disable'], ['Person 2', 'Enable'], ['Person 3', 'Disable']] as const) {
+      await userEvent.click(await menu(name));
+      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual([item]);
+      await userEvent.keyboard('{Escape}');
+    }
+    expect(screen.queryByRole('button', { name: 'Actions for Person 4' })).toBeNull();
+  });
+
+  it('has no menu under SSO', async () => {
+    open({ mode: 'sso' });
+    await screen.findByRole('table', { name: 'Users' });
+    expect(screen.queryByRole('button', { name: /^Actions for/u })).toBeNull();
+  });
+
+  it.each(['Cancel', 'Escape'] as const)('says what a disable does, sends nothing on %s and returns to the menu button', async (way) => {
+    const { sent } = open();
+    await choose('Disable');
+    expect(screen.getByRole('dialog', { name: 'Disable Person 1?' }).textContent).toContain(STATUS_COPY.disable.lines.join(''));
+    expect(dialog().textContent).toContain(ROLE_COPY.recorded);
+    expect(document.activeElement).toBe(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    if (way === 'Cancel') await confirm('Cancel');
+    else await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toEqual([]);
+    expect(document.activeElement).toBe(await menu());
+  });
+
+  it('works from the keyboard alone', async () => {
+    const { sent } = open();
+    (await menu()).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Disable' }));
+    await userEvent.keyboard('{Enter}');
+    await userEvent.tab();
+    expect(document.activeElement).toBe(within(dialog()).getByRole('button', { name: 'Disable' }));
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByText('Person 1 is disabled.')).toBeTruthy();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('disables at the version read, shows the stored status, then enables', async () => {
+    const { sent, reads } = open({ answers: [saved, { ok: true, value: { version: 5 } }] });
+    await choose('Disable');
+    await confirm('Disable');
+    expect((await screen.findByText('Person 1 is disabled.')).getAttribute('role')).toBe('status');
+    expect(reads()).toBe(2);
+    await choose('Enable');
+    expect(screen.getByRole('dialog', { name: 'Enable Person 1?' }).textContent).toContain(STATUS_COPY.enable.lines.join(''));
+    await confirm('Enable');
+    expect(await screen.findByText('Person 1 is enabled.')).toBeTruthy();
+    expect(sent).toEqual([{ verb: 'disable', userId: '1', body: { expectedVersion: 3 } }, { verb: 'enable', userId: '1', body: { expectedVersion: 4 } }]);
+  });
+
+  it('tells an Administrator disabling themself that they will be signed out', async () => {
+    open({ people: [user(admin.principal.id, { name: 'Person 1', role: 'administrator' })] });
+    await choose('Disable');
+    expect(dialog().textContent).toContain('You will be signed out');
+  });
+
+  it('says why when the last Administrator would be lost and reads nothing again', async () => {
+    const { reads } = open({ answers: [failed('CONFLICT', 'last-administrator')] });
+    await choose('Disable');
+    await confirm('Disable');
+    expect(screen.getByRole('alert').textContent).toBe(ROLE_COPY.lastAdministrator('Person 1'));
+    expect(reads()).toBe(1);
+  });
+
+  it.each(['sign-in-name-in-use', 'invite-open'])('says why an enable is refused for %s', async (reason) => {
+    const { reads } = open({ people: [user('1', { status: 'disabled' })], answers: [failed('CONFLICT', reason)] });
+    await choose('Enable');
+    await confirm('Enable');
+    expect(screen.getByRole('alert').textContent).toBe(`the server says CONFLICT ${reason}`);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(reads()).toBe(1);
+  });
+
+  it('offers Reload as Changed elsewhere for an older version', async () => {
+    const { reads } = open({ answers: [failed('CONFLICT', 'stale-version')] });
+    await choose('Disable');
+    await confirm('Disable');
+    expect(screen.getByRole('alert').textContent).toContain('Changed elsewhere');
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reads()).toBe(2);
+  });
+
+  it('stays in the dialog with Retry when nothing was stored', async () => {
+    const { sent } = open({ answers: [failed('AUDIT_UNAVAILABLE'), saved] });
+    await choose('Disable');
+    await confirm('Disable');
+    await confirm('Retry');
+    expect(await screen.findByText('Person 1 is disabled.')).toBeTruthy();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('cannot tell after a lost answer, and reads the list again', async () => {
+    const { reads } = open({ answers: [failed('NETWORK_UNAVAILABLE')] });
+    await choose('Disable');
+    await confirm('Disable');
+    expect(await screen.findByText(STATUS_COPY.disable.unknown('Person 1'))).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+});

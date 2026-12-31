@@ -90,3 +90,59 @@ test('signs an Administrator who demotes themself out, with no error page', asyn
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
 });
+
+test('asks before an account is disabled or enabled, and shows what is stored, by keyboard', async ({ context, page }, info) => {
+  await signedInForInvites(context);
+  let status: 'active' | 'disabled' = 'active';
+  const sent: unknown[] = [];
+  await context.route((url) => /\/(?:disable|enable)$/u.test(url.pathname), (route) => {
+    status = route.request().url().endsWith('/disable') ? 'disabled' : 'active';
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ headers: HEADERS, json: { version: sent.length + 1 } });
+  });
+  await context.route((url) => url.pathname === '/v1/admin/users', (route) => route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [{ id: '0198c0de-0000-7000-8000-00000000000b', name: 'Jordan Pike', email: 'jordan.pike@example.test', role: 'investigator', status, lastActiveAt: null, signInName: 'jordan.pike', locked: false, breakGlass: false, version: sent.length + 1, sources: [] }], total: { value: 1, quality: 'exact', scope: 'users' }, openInvites: 0, nextCursor: null } }));
+  await page.goto('/admin/users');
+  const shot = async (name: string) => {
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${page.viewportSize()?.width}.png` });
+  };
+  const button = page.getByRole('button', { name: 'Actions for Jordan Pike' });
+  await button.focus();
+  await expectFocusVisible(page);
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Actions for Jordan Pike' });
+  await expect(menu.getByRole('menuitem', { name: 'Disable' })).toBeFocused();
+  await expectInsideViewport(page, { menu });
+  // inside the window is not enough: the table's box must not cut the item off
+  const item = menu.getByRole('menuitem', { name: 'Disable' });
+  expect(await item.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(box.left + box.width / 2, box.bottom - 2));
+  })).toBe(true);
+  expect(await page.locator('.admin-user-list').evaluate((list) => list.scrollTop)).toBe(0);
+  await shot('46-menu');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Disable Jordan Pike?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectInsideViewport(page, { dialog });
+  await shot('50-disable');
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+  expect(sent).toEqual([]);
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Jordan Pike is disabled.' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Disabled', exact: true })).toBeVisible();
+  await expect(button).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  const enabling = page.getByRole('dialog', { name: 'Enable Jordan Pike?' });
+  await shot('enable');
+  await enabling.getByRole('button', { name: 'Enable' }).press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Jordan Pike is enabled.' })).toBeVisible();
+  expect(sent).toEqual([{ expectedVersion: 1 }, { expectedVersion: 2 }]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});

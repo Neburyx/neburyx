@@ -1,0 +1,86 @@
+import { useState, type ReactNode } from 'react';
+import type { AdminAccountSaved, DirectoryUser } from '@neburyx/contracts';
+import type { ApiFailure, ApiResult } from '../api/client.js';
+import { boundedRead } from '../api/read-wait.js';
+import { UNEXPECTED } from '../api/use-request.js';
+import { ConfirmDialog } from '../lifecycle/confirm-dialog.js';
+import { messageOf } from '../lifecycle/status-flow.js';
+import { useShellData } from '../shell/shell-data.js';
+import { ROLE_COPY } from './role-copy.js';
+
+/** What a change of an account came to, as the page says it once the dialog is gone. */
+export type AccountNotice =
+  | { readonly kind: 'saved' | 'gone' | 'unknown'; readonly text: string }
+  | { readonly kind: 'elsewhere' }
+  | { readonly kind: 'refused'; readonly text: string }
+  | { readonly kind: 'last-administrator'; readonly userId: string; readonly text: string };
+
+/** The answers that say for certain that nothing was stored: the dialog stays and offers the same change again. */
+const NOT_STORED: ReadonlySet<ApiFailure['code']> = new Set<ApiFailure['code']>(['AUDIT_UNAVAILABLE', 'RATE_LIMITED', 'INVALID_REQUEST']);
+
+interface Props {
+  readonly user: DirectoryUser;
+  readonly title: string;
+  readonly confirmLabel: string;
+  readonly busyLabel: string;
+  readonly tone?: 'primary';
+  readonly send: (signal: AbortSignal) => Promise<ApiResult<AdminAccountSaved>>;
+  /** What the page says once the change is stored. */
+  readonly saved: string;
+  /** What the page says where no answer told whether it was. */
+  readonly unknown: string;
+  readonly onClose: () => void;
+  readonly onSettled: (notice: AccountNotice) => void;
+  readonly children: ReactNode;
+}
+
+/** Asks before a change of one account, sends it and says what came of it. */
+export function AccountDialog({ user, title, confirmLabel, busyLabel, tone, send, saved, unknown, onClose, onSettled, children }: Props) {
+  const { reloadMe, refuseAdminRead } = useShellData();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const confirm = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    const result = await boundedRead(send).catch(() => UNEXPECTED);
+    setBusy(false);
+    // of the caller's own account too: their sessions have ended, so the list read that follows is refused and signs the page out
+    if (result.ok) return onSettled({ kind: 'saved', text: saved });
+    const { failure } = result;
+    if (failure.code === 'ACCESS_DENIED' || failure.code === 'UNAUTHENTICATED') {
+      refuseAdminRead?.(failure);
+      return;
+    }
+    if (failure.code === 'CONFLICT') {
+      const reason = 'details' in failure ? failure.details?.reason : undefined;
+      if (reason === 'read-access-changed') {
+        onClose();
+        reloadMe();
+        return;
+      }
+      if (reason === 'last-administrator') return onSettled({ kind: 'last-administrator', userId: user.id, text: ROLE_COPY.lastAdministrator(user.name) });
+      return onSettled(reason === 'sign-in-name-in-use' || reason === 'invite-open' ? { kind: 'refused', text: messageOf(failure) } : { kind: 'elsewhere' });
+    }
+    if (failure.code === 'NOT_FOUND') return onSettled({ kind: 'gone', text: ROLE_COPY.gone(user.name) });
+    if (NOT_STORED.has(failure.code)) return setProblem(messageOf(failure));
+    onSettled({ kind: 'unknown', text: unknown });
+  };
+  return (
+    <ConfirmDialog
+      title={title}
+      confirmLabel={problem === undefined ? confirmLabel : ROLE_COPY.retry}
+      busyLabel={busyLabel}
+      busy={busy}
+      canConfirm
+      initialFocus="cancel"
+      lockWhileBusy
+      onConfirm={() => void confirm()}
+      onClose={onClose}
+      {...(tone === undefined ? {} : { tone })}
+      {...(problem === undefined ? {} : { message: problem })}
+    >
+      {children}
+      <p className="admin-dialog-recorded">{ROLE_COPY.recorded}</p>
+    </ConfirmDialog>
+  );
+}

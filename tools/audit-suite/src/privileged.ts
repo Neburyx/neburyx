@@ -132,6 +132,8 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
   },
   'PUT /v1/admin/users/:id/grants': { 'admin.grants.update': [identity('person-grants', 'gives nothing and changes nothing when the event cannot be stored')] },
   'PUT /v1/admin/users/:id/role': { 'user.role.changed': [identity('admin-roles', 'changes nothing and ends no session when the event cannot be stored')] },
+  'POST /v1/admin/users/:id/disable': { 'user.disable': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")], 'user.invite.revoke': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")] },
+  'POST /v1/admin/users/:id/enable': { 'user.enable': [identity('admin-status', 'leaves the account disabled when the event cannot be stored')] },
   'DELETE /v1/admin/invites/:id': { 'user.invite.revoke': [identity('user-invites', 'keeps an invite open when its revocation cannot be written')] },
   'POST /v1/admin/users': { 'user.invite': [identity('user-invites', 'stores nothing and gives no link when its event cannot be written')] },
   'source rebind': { 'source.rebind': [{ file: 'services/api/src/source-rebind/rebind.integration.test.ts', title: 'changes no investigation and exits 1 when the event cannot be written' }] },

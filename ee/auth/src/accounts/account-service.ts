@@ -50,6 +50,22 @@ interface AccountRow {
   readonly updated_at: Date;
 }
 
+/** What disabling an account ends beside its status, as the command and the console both do it: the ids of the invites it revoked. */
+export async function endOnDisable(client: pg.PoolClient, account: { readonly id: string; readonly issuer: string; readonly login_name: string | null }): Promise<{ readonly issued: readonly string[]; readonly ofName: string | undefined }> {
+  await endAccess(client, account.id);
+  const ofName = account.issuer === 'local' && account.login_name !== null ? await revokeInvite(client, account.login_name) : undefined;
+  return { ofName, issued: await revokeIssuedInvites(client, account.id) };
+}
+
+/** Why a local account's sign-in name keeps it disabled, or nothing. */
+export async function enableBlock(client: pg.PoolClient, account: { readonly id: string; readonly issuer: string; readonly login_name: string | null }): Promise<'name-taken' | 'name-invited' | undefined> {
+  if (account.issuer !== 'local' || account.login_name === null) return undefined;
+  const holder = await client.query(`SELECT 1 FROM users WHERE issuer = 'local' AND status = 'active' AND login_name = $1 AND id <> $2`, [account.login_name, account.id]);
+  if (holder.rows.length > 0) return 'name-taken';
+  const invited = await client.query(`SELECT 1 FROM user_invites WHERE purpose = 'invite' AND login_name = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp()`, [account.login_name]);
+  return invited.rows.length > 0 ? 'name-invited' : undefined;
+}
+
 const ACCOUNT = 'SELECT id, issuer, subject, login_name, break_glass, display_name, role, status, updated_at FROM users';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // in user-based mode the count is the Users page's own; with single sign-on the emergency account counts too
@@ -145,11 +161,9 @@ export function createAccountService({ pool, writer, newId, mode }: AccountServi
     // an account of the other mode is no Administrator of this one, so disabling it cannot leave none
     const counted = account.role === 'administrator' && (mode === 'sso' || account.issuer === 'local');
     if (to === 'disabled' && counted && (await client.query(OTHER_ADMINISTRATORS, [account.id, mode])).rows.length === 0) return { kind: 'last-administrator' };
-    if (to === 'active' && account.issuer === 'local' && account.login_name !== null) {
-      const holder = await client.query(`SELECT 1 FROM users WHERE issuer = 'local' AND status = 'active' AND login_name = $1 AND id <> $2`, [account.login_name, account.id]);
-      if (holder.rows.length > 0) return { kind: 'name-taken' };
-      const invited = await client.query(`SELECT 1 FROM user_invites WHERE purpose = 'invite' AND login_name = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp()`, [account.login_name]);
-      if (invited.rows.length > 0) return { kind: 'name-invited' };
+    if (to === 'active') {
+      const blocked = await enableBlock(client, account);
+      if (blocked !== undefined) return { kind: blocked };
     }
 
     // the time of the update and not of the transaction's start, which may be long before the locks were had
@@ -159,10 +173,9 @@ export function createAccountService({ pool, writer, newId, mode }: AccountServi
       await record(transaction, { action: 'user.enable', resourceType: 'user', resourceRef: account.id });
       return { kind: 'done', id: account.id };
     }
-    await endAccess(client, account.id);
-    const inviteId = account.issuer === 'local' && account.login_name !== null ? await revokeInvite(client, account.login_name) : undefined;
+    const { ofName: inviteId, issued } = await endOnDisable(client, account);
     await record(transaction, { action: 'user.disable', resourceType: 'user', resourceRef: account.id });
-    for (const issued of await revokeIssuedInvites(client, account.id)) await inviteRevoked(transaction, issued);
+    for (const id of issued) await inviteRevoked(transaction, id);
     if (inviteId === undefined) return { kind: 'done', id: account.id };
     await inviteRevoked(transaction, inviteId);
     return { kind: 'done', id: account.id, inviteId };

@@ -26,6 +26,8 @@ export interface ConfirmDialogProps {
   readonly lockWhileBusy?: boolean;
   /** A click on the scrim outside the dialog dismisses it (unless it is locked). */
   readonly closeOnScrim?: boolean;
+  /** A confirm that takes nothing away is not drawn as a dangerous one. */
+  readonly tone?: 'primary';
   /** No close button in the heading: Cancel and Esc dismiss it. */
   readonly hideClose?: boolean;
   /** Replace the classes of the scrim and of the dialog, for a dialog that has a frame of its own. */
@@ -34,7 +36,7 @@ export interface ConfirmDialogProps {
 }
 
 /** A modal that asks before something is deleted: the page behind it is inert, Tab stays inside, Esc and Cancel close it, and a call that is going on is not sent twice. */
-export function ConfirmDialog({ title, confirmLabel, busyLabel, busy, canConfirm, initialFocus, onConfirm, onClose, message, children, lockWhileBusy = false, closeOnScrim = false, hideClose = false, scrimClassName = 'sheet-scrim rename-scrim', dialogClassName = 'sheet rename-dialog confirm-dialog' }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, confirmLabel, busyLabel, busy, canConfirm, initialFocus, onConfirm, onClose, message, children, lockWhileBusy = false, closeOnScrim = false, hideClose = false, tone, scrimClassName = 'sheet-scrim rename-scrim', dialogClassName = 'sheet rename-dialog confirm-dialog' }: ConfirmDialogProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const headingId = useId();
@@ -99,7 +101,7 @@ export function ConfirmDialog({ title, confirmLabel, busyLabel, busy, canConfirm
               <button ref={cancel} type="button" className="secondary" disabled={locked} onClick={onClose}>
                 {CANCEL}
               </button>
-              <button type="button" className="primary confirm-danger" disabled={!canConfirm || busy} aria-busy={busy ? true : undefined} onClick={onConfirm}>
+              <button type="button" className={tone === 'primary' ? 'primary' : 'primary confirm-danger'} disabled={!canConfirm || busy} aria-busy={busy ? true : undefined} onClick={onConfirm}>
                 {busy ? busyLabel : confirmLabel}
               </button>
             </div>

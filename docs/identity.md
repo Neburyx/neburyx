@@ -289,7 +289,7 @@ A change to the mapping file applies after `docker compose restart api`. Then ch
 
 ## Manage accounts
 
-Accounts are managed from the host, from the Compose folder with the stack up. No page of the application and no HTTP request manages them; a person changes only [their own password](#change-your-own-password) or recovers their own account. If a sign-in name starts with `-`, write `--` before it in these commands.
+Accounts are managed from the host, from the Compose folder with the stack up. In user-based mode an Administrator also invites, changes roles, and [disables and enables](#disable-or-let-a-person-back-in) accounts on the Users page; a person changes [their own password](#change-your-own-password) or recovers their own account. If a sign-in name starts with `-`, write `--` before it in these commands.
 
 With [single sign-on](#single-sign-on), people and roles are managed at the provider. Of the commands here only `disable` and `enable` apply, naming the account with `--id <account id>` or `--email <address>`; `invite` and `recovery-link` are refused. `--email` matches the address the provider gave at the person's last sign-in, so use `--id` where an address is missing, has changed or has passed to someone else. For example, `docker compose run --rm --no-deps api admin disable --email ada.example@example.test`, and `enable` the same way; the answer names the account's ID, which `--id` takes in later commands. The last active Administrator cannot be disabled here either, and that count includes the [break-glass account](#break-glass-account). Neither `disable` nor `enable` acts on that account, and a recovery link does not recover it.
 
@@ -297,7 +297,9 @@ With [single sign-on](#single-sign-on), people and roles are managed at the prov
 
 ### Disable, or let a person back in
 
-To shut a person out, run this with their sign-in name:
+In user-based mode an Administrator does this on the Users page: each local account's menu has **Disable** or **Enable**, and either asks first. Disabling there ends what the command below ends, and both are in the audit log under that Administrator. The same holds there as for the command: the last active local Administrator stays active, and an account is not enabled while another active account or an open invite holds its sign-in name. An Administrator who disables their own account is signed out.
+
+From the host, to shut a person out, run this with their sign-in name:
 
 <!-- identity:disable -->
 ```bash
@@ -574,6 +576,6 @@ What sign-in does not do, in one place. Each is also said where it applies.
 | The break-glass password or authenticator | `admin break-glass create --replace`; a recovery link does not apply. |
 | The authenticator key | [Put the original back, or make a new one](#if-the-key-is-lost-or-changed) and recover each account. With single sign-on only the break-glass account uses the key: after a new key is set, `admin break-glass create --replace` (see [Before you make it](#before-you-make-it)). |
 
-- **Accounts are disabled from the host.** In user-based mode an Administrator invites a person, revokes an open invite and changes a local account's role on the Users page, and the person's own invite link makes the account; no page or request of an administrator disables an account. With single sign-on the first sign-in makes it and the provider's groups set the role. No command changes a role: in user-based mode use the Users page, and with single sign-on change the person's groups at the provider.
+- **What a page changes.** In user-based mode an Administrator invites a person, revokes an open invite, changes a local account's role, and disables or enables it on the Users page, and the person's own invite link makes the account. With single sign-on the first sign-in makes it, the provider's groups set the role, and accounts are disabled from the host. No command changes a role: in user-based mode use the Users page, and with single sign-on change the person's groups at the provider.
 - **Single sign-on follows the provider.** A change of groups applies at the person's next sign-in, a sign-in that ends by itself leaves the person signed in at the provider, and there are two [known limits](#known-limits) when one browser starts a sign-in twice.
 - **The break-glass account is one account on one page.** It needs the key. `allowed_cidrs` is optional and closes the sign-in to other addresses, so set it. The account shares the overall request limit with everyone, and its sign-ins are in the audit log, which no page or route of the application shows; read it from the database. A deployment that cannot reach its provider and has not made the account has no way in until you make it from the host, so make it before you need it.

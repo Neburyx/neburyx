@@ -177,6 +177,8 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/admin/users/:id/grants': 'an Administrator names every configured source there to assign it, holding no grant of it, and no source is read; who is refused is proved in `identity/person-grants.integration.test.ts`',
   'PUT /v1/admin/users/:id/grants': 'changes who holds a grant and reads no source; who is refused, and that nothing is then written, is proved in `identity/person-grants.integration.test.ts`',
   'PUT /v1/admin/users/:id/role': 'changes the role of an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-roles.integration.test.ts`',
+  'POST /v1/admin/users/:id/disable': 'disables an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-status.integration.test.ts`',
+  'POST /v1/admin/users/:id/enable': 'enables an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-status.integration.test.ts`',
   'POST /v1/admin/users': 'makes an invite and reads no source; who is refused, and that nothing is then written, is proved in `identity/user-invites.integration.test.ts`',
 };
 

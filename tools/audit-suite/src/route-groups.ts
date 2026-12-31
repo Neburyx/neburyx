@@ -48,6 +48,8 @@ export const ROUTE_GROUPS = {
       'GET /v1/admin/users/:id/grants',
       'PUT /v1/admin/users/:id/grants',
       'PUT /v1/admin/users/:id/role',
+      'POST /v1/admin/users/:id/disable',
+      'POST /v1/admin/users/:id/enable',
       'POST /v1/admin/users',
       'GET /v1/sources',
       'GET /v1/sources/:id/profile',

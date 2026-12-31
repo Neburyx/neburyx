@@ -27,6 +27,8 @@ const RULES_PROVED = [
   'POST /v1/me/password',
   'PUT /v1/admin/users/:id/grants',
   'PUT /v1/admin/users/:id/role',
+  'POST /v1/admin/users/:id/disable',
+  'POST /v1/admin/users/:id/enable',
   'POST /v1/admin/users',
   'GET /v1/admin/invites',
   'DELETE /v1/admin/invites/:id',
@@ -183,6 +185,17 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const saved = await send(`/v1/admin/users/${colleague}/role`, { role: 'investigator', expectedVersion: Number(held?.['account_version']) }, 'PUT');
     expect(saved.statusCode, saved.body).toBe(200);
   });
+  for (const [verb, actions] of [['disable', ['user.disable', 'user.invite.revoke']], ['enable', ['user.enable']]] as const) {
+    await record(`POST /v1/admin/users/:id/${verb}`, actions, async () => {
+      const colleague = '0192f000-0000-7000-8000-0000000000c1';
+      // an invite the colleague issued, which the disable takes back
+      if (verb === 'disable') await api.sql("INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'invite', 'issued.colleague', $2, 'viewer', sha256(gen_random_uuid()::text::bytea), $1, now(), now() + interval '1 day')", [colleague, marked('issued')]);
+      const send = await signedIn(PASSWORDS.reset);
+      const [held] = await api.sql('SELECT account_version FROM users WHERE id = $1', [colleague]);
+      const saved = await send(`/v1/admin/users/${colleague}/${verb}`, { expectedVersion: Number(held?.['account_version']) });
+      expect(saved.statusCode, saved.body).toBe(200);
+    });
+  }
   await record('POST /v1/admin/users', ['user.invite'], async () => {
     const send = await signedIn(PASSWORDS.reset);
     const invited = await send('/v1/admin/users', { name: marked('console name'), email: EMAIL, signInName: marked('console'), role: 'investigator' });

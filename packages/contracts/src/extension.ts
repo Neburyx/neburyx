@@ -894,9 +894,24 @@ export type RoleChanged =
   | { readonly outcome: 'saved' | 'unchanged'; readonly version: number }
   | { readonly outcome: 'refused'; readonly refusal: 'unknown-person' | 'account-disabled' | 'stale-version' | 'last-administrator' | 'not-allowed' | 'not-recorded' };
 
+export interface StatusChange {
+  readonly personId: string;
+  readonly actorId: string;
+  readonly traceId: string;
+  readonly status: 'active' | 'disabled';
+  readonly expectedVersion: number;
+  /** The look at the caller, taken while their account is held. */
+  readonly confirm: () => Promise<void>;
+}
+
+export type StatusChanged =
+  | { readonly outcome: 'saved' | 'unchanged'; readonly version: number }
+  | { readonly outcome: 'refused'; readonly refusal: 'unknown-person' | 'stale-version' | 'last-administrator' | 'sign-in-name-in-use' | 'invite-open' | 'not-allowed' | 'not-recorded' };
+
 /** The changes an Administrator makes to the accounts of a user-based deployment; each and its audit event are stored in one transaction. */
 export interface AccountChangesStore {
   setRole(change: RoleChange): Promise<RoleChanged>;
+  setStatus(change: StatusChange): Promise<StatusChanged>;
 }
 
 export interface DirectoryRequest {

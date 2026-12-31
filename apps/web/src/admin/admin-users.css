@@ -17,6 +17,11 @@
   background: var(--color-surface);
 }
 
+/* a box that scrolls sideways clips downwards too, which would cut off the menu of a row */
+.admin-user-list:has([role='menu']) {
+  overflow: visible;
+}
+
 .admin-user-list table {
   width: 100%;
   border-collapse: collapse;
@@ -108,6 +113,13 @@
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.admin-user-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .admin-user-view:hover {
