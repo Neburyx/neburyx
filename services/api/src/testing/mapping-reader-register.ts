@@ -33,6 +33,7 @@ const stored = (reads: number, why: string): ReaderRow => ({ reads, served: 'sto
 const SWEEP = api('registry/hidden-sweep.test.ts', 'holds what they may see and no name of a hidden type');
 const PROFILE = api('registry/hidden-profile.test.ts', 'names no hidden type, row, rule, preset, style rule or excerpt line, and keeps the rest');
 const SOURCE_LIST = api('registry/hidden-source-list.test.ts', 'counts what they may see and names no demo case of a hidden type');
+const ADMIN_TABLE = api('registry/admin-sources.test.ts', 'counts the permitted mapping only and records a single list delivery');
 const SOURCE_TEST = api('registry/hidden-source-list.test.ts', 'leaves out every finding, verdict and count of what they may not see, and stores all of it');
 const HEALTH = api('registry/hidden-health.test.ts', 'is what a source without the hidden entity type would give');
 const PATTERN_CHECKS = api('patterns/hidden-pattern-checks.test.ts', 'judges %s as one to a type the source does not declare');
@@ -51,7 +52,7 @@ const PROGRESS = ee('assistant/step-events.test.ts', 'tells no value of a read t
 const TYPOLOGY = ee('assistant/agent-turn.test.ts', 'asks for its instructions and the typology without what is hidden from the person');
 
 export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
-  'services/api/src/app.ts': view(30, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST),
+  'services/api/src/app.ts': view(31, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST, ADMIN_TABLE),
   'services/api/src/app-store.ts': operator(2, 'hands the stored check reports to the store, whose rows are judged where they are listed'),
   'services/api/src/ask/ask-runner.ts': view(7, api('ask/ask-runner.hidden-types.test.ts', 'answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not'), api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),
   'services/api/src/ask/patterns-lister.ts': view(1, api('ask/patterns-lister.test.ts', 'holds none that names a type the person may not see, in the list and by id')),
@@ -117,6 +118,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/profile/command-deployment.ts': operator(2, 'gives a command of the command line the sources with their types; it runs on the host and no route answers with them'),
   'services/api/src/profile/switch.ts': operator(0, 'reads the preview switch at start-up'),
   'services/api/src/reference/resolve.ts': view(2, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for a hidden type keyed by a personal value, by its token or by the value')),
+  'services/api/src/registry/admin-projection.ts': identity(0, 'reads where a source is, its limits and the name of its password variable for its Administrator: no name of a type'),
   'services/api/src/registry/etag.ts': view(1, api('registry/hidden-profile.test.ts', 'keeps its bytes and its tag when only a hidden declaration changes')),
   'services/api/src/registry/excerpt.ts': view(4, PROFILE),
   'services/api/src/registry/identity-hash.ts': identity(1, 'a hash of where a source is, which names nothing'),

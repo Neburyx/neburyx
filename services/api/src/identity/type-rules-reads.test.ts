@@ -47,7 +47,7 @@ afterAll(() => {
   removeLookupFolders();
 });
 
-function written(name: string, rule: typeof RULE | undefined, over: Readonly<Record<string, unknown>> = {}): string {
+function written(name: string, rule: Readonly<Record<string, typeof RULE.investigator>> | undefined, over: Readonly<Record<string, unknown>> = {}): string {
   const file = join(folder, `${name}.yaml`);
   const source = { ...RULED_SOURCE, ...over, ...(rule === undefined ? {} : { hidden_types: rule }) };
   writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: `http://${HOST}` }, sources: [source] }, { aliasDuplicateObjects: false, blockQuote: false }));
@@ -408,6 +408,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'POST /v1/auth/local/mfa': 'sign-in: reads no source',
   'POST /v1/me/password': 'sign-in: reads no source',
   'POST /v1/auth/links/verify': 'sign-in: reads no source',
+  'GET /v1/admin/sources': 'only an Administrator is answered, so the rule of this file hides nothing from whoever asks: its counts under a rule on the Administrator role are proved below',
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
   'GET /v1/me/preferences': 'display preferences: hold no type name',
   'PUT /v1/me/preferences': 'display preferences: hold no type name',
@@ -562,6 +563,33 @@ describe('the register of every read of the gate', () => {
     expect(asked.map(([id]) => id).filter((id) => !named.includes(id))).toEqual(Object.keys(NOT_SENT));
     expect(Object.keys(NOT_SENT).filter((id) => sent.has(id))).toEqual([]);
   }, 60_000);
+});
+
+describe('the Administrator’s table of sources under a rule on the Administrator role', () => {
+  const counted = z.object({ items: z.tuple([z.object({ mappingSummary: z.object({ entityTypes: z.number(), relationshipTypes: z.number(), derivedRules: z.number(), keyedEntityTypes: z.number().optional() }) })]) });
+  const summaryOf = (body: string) => counted.parse(JSON.parse(body)).items[0].mappingSummary;
+
+  it('counts no type that is hidden from the Administrator, as their source list counts none', async () => {
+    // a keyed type that stays visible and one that the rule hides, by the label it shares, so the count of keyed types is compared too
+    const entities = RULED_SOURCE['entities'];
+    const members = (Array.isArray(entities) ? entities : []).map((entity: Readonly<Record<string, unknown>>) => (entity['type'] === 'member' ? { ...entity, pii: ['memberId'] } : entity));
+    const keyed = { entities: [...members, { ...SHARING, pii: ['stashId'] }] };
+    const file = written('ruled-administrator', { administrator: RULE.investigator }, keyed);
+    const openFile = written('open-administrator', undefined, keyed);
+    const rules = { file, held: await recorded(file) };
+    const openRules = { file: openFile, held: await recorded(openFile) };
+    const table = await answered('administrator', get('/v1/admin/sources'), { rules });
+    const listed = await answered('administrator', get('/v1/sources'), { rules });
+    const open = await answered('administrator', get('/v1/admin/sources'), { rules: openRules });
+    expect([table.status, listed.status, open.status], table.body).toEqual([200, 200, 200]);
+    expect(summaryOf(table.body)).toEqual(summaryOf(listed.body));
+    expect(summaryOf(table.body).entityTypes).toBeLessThan(summaryOf(open.body).entityTypes);
+    expect(summaryOf(table.body).relationshipTypes).toBeLessThan(summaryOf(open.body).relationshipTypes);
+    expect(summaryOf(table.body).derivedRules).toBeLessThan(summaryOf(open.body).derivedRules);
+    expect([summaryOf(table.body).keyedEntityTypes, summaryOf(open.body).keyedEntityTypes]).toEqual([1, 2]);
+    // the name of the field that holds the password variable is not a value of the source
+    expect(table.body.replace('"secretReference"', '')).not.toMatch(HIDDEN);
+  });
 });
 
 describe('a type that only shares the label of a hidden one', () => {

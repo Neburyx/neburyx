@@ -116,7 +116,7 @@ test('signs in with the keyboard and opens the address that was asked for, keepi
   for (const secret of [PASSWORD, CHALLENGE]) expect(await seen()).not.toContain(secret);
   await typeCode(page, '123456');
   await expect(page).toHaveURL(/\/sources$/);
-  await expect(page.getByRole('navigation')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   for (const secret of [PASSWORD, CHALLENGE, '123456']) expect(await seen()).not.toContain(secret);
 });
 

@@ -110,6 +110,7 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'POST /v1/search/entities/more': 'the next pages of the search are swept in the describe of the evidence group below',
   'GET /v1/auth/sign-in': 'answers the identity mode and the organization name from the mapping, not an element of the source',
   'GET /v1/me': 'answers the person, not an element of the source',
+  'GET /v1/admin/sources': 'answers the configuration, stored check and limits of each source, not an element of the source',
   'GET /v1/me/preferences': 'answers the person\'s display settings, not an element of the source',
   'PUT /v1/me/preferences': 'stores the person\'s display settings, not an element of the source',
   'GET /v1/ai/status': 'answers which AI features are available, not an element of the source',

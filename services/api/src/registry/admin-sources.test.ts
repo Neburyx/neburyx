@@ -43,7 +43,7 @@ const actor = {
 };
 const withheld = /vault|KEPT_IN|OPENS|outside-projection|7012|SECRET_SENTINEL/i;
 
-async function signedRead(behavior: 'narrowed' | 'unserved' | 'policy offline' | 'audit offline') {
+async function signedRead(behavior: 'narrowed' | 'unserved' | 'policy offline' | 'audit offline', query = '') {
   const webRoot = makeWebRoot();
   const mapping = hiddenMapping({ uri: 'neo4j+s://graph.example.test:7012', auth: { kind: 'basic', username_env: 'DEMO_USER', password_env: 'SECRET_SENTINEL' } }, mode);
   const store = memoryStoreWith({ sources: [] });
@@ -85,7 +85,7 @@ async function signedRead(behavior: 'narrowed' | 'unserved' | 'policy offline' |
     },
   });
   try {
-    const result = await app.inject({ method: 'GET', url: '/v1/admin/sources', headers: { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' } });
+    const result = await app.inject({ method: 'GET', url: `/v1/admin/sources${query}`, headers: { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' } });
     expect(result.headers['cache-control']).toBe('no-store');
     expect(JSON.stringify({ lines, events, headers: result.headers })).not.toMatch(withheld);
     expect(result.body).not.toMatch(/vault|KEPT_IN|OPENS|outside-projection/i);
@@ -113,13 +113,18 @@ it('omits all connection and check details when the rules are unrecorded', async
   ]);
 });
 
-it.each([['policy offline', 500, 'INTERNAL_ERROR'], ['audit offline', 503, 'AUDIT_UNAVAILABLE']] as const)(
-  'withholds every source and detail with %s', async (behavior, code, reason) => {
-    const { result, events } = await signedRead(behavior);
-    expect(result.statusCode, result.body).toBe(code);
-    expect(result.json()).toMatchObject({ error: { code: reason } });
-    expect(result.body).not.toMatch(withheld);
-    expect(result.body).not.toMatch(/demo|graph\.example|items|mappingSummary/);
-    expect(events).toHaveLength(behavior === 'audit offline' ? 1 : 0);
-  },
-);
+it.each([['policy offline', 500, 'INTERNAL_ERROR'], ['audit offline', 503, 'AUDIT_UNAVAILABLE']] as const)('withholds every source and detail with %s', async (behavior, code, reason) => {
+  const { result, events } = await signedRead(behavior);
+  expect(result.statusCode, result.body).toBe(code);
+  expect(result.json()).toMatchObject({ error: { code: reason } });
+  expect(result.body).not.toMatch(withheld);
+  expect(result.body).not.toMatch(/demo|graph\.example|items|mappingSummary/);
+  expect(events).toHaveLength(behavior === 'audit offline' ? 1 : 0);
+});
+
+it.each(['sourceId=outside-projection', 'cursor=a&cursor=b', `cursor=${'x'.repeat(5000)}`, '__proto__=outside-projection'])('refuses the query %s without echoing it or recording a delivery', async (query) => {
+  const { result, events } = await signedRead('narrowed', `?${query}`);
+  expect(result.statusCode, result.body).toBe(400);
+  expect(result.body).not.toMatch(/outside-projection|xxxx|items/);
+  expect(events).toEqual([]);
+});

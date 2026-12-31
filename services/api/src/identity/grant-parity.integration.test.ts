@@ -1,4 +1,4 @@
-import { edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf, sourcesResponseSchema } from '@neburyx/contracts';
+import { adminSourcesResponseSchema, edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf, sourcesResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
@@ -116,6 +116,7 @@ const REACHES_SOURCE = 'reaches the source through the check of the host (`acces
 const RUN_BELOW: Readonly<Record<string, string>> = {
   'POST /v1/patterns/:id/run': 'a saved pattern of a source with no grant answers as a pattern that does not exist',
   'GET /v1/investigations/:id/oversight': 'an administrator without the grant of another person’s investigation is answered as for one that does not exist',
+  'GET /v1/admin/sources': 'an Administrator’s table holds a source only while they hold its grant, and reads no source',
 };
 
 /** Routes that reach a source and have no case in this file, with the reason; each is listed so that a new route cannot go unnoticed. */
@@ -309,6 +310,22 @@ describe('what describes a source with no grant', () => {
     expect(await listed()).toEqual([KNOWN]);
     await revoke();
     expect(await listed()).toEqual([]);
+  });
+});
+
+describe('the Administrator’s table of sources', () => {
+  it('leaves a source out while there is no grant, and reads no source', async () => {
+    const { installation, person, grant, revoke } = await setUp();
+    await installation.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    const reads = installation.executor.calls.length;
+    const listed = async () => adminSourcesResponseSchema.parse((await installation.call(person, { method: 'GET', url: '/v1/admin/sources' })).json()).items.map((source) => source.id);
+    await revoke();
+    expect(await listed()).toEqual([]);
+    await grant();
+    expect(await listed()).toEqual([KNOWN]);
+    await revoke();
+    expect(await listed()).toEqual([]);
+    expect(installation.executor.calls.length).toBe(reads);
   });
 });
 

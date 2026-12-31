@@ -308,6 +308,7 @@ const ROUTES_WITHOUT_A_CALL: Readonly<Record<string, string>> = {
   'POST /v1/auth/local/mfa': NO_ID,
   'POST /v1/auth/links/verify': NO_ID,
   'GET /v1/sources': NO_ID,
+  'GET /v1/admin/sources': NO_ID,
   'GET /v1/sources/:id/profile': NO_ID,
   'POST /v1/sources/:id/test': NO_ID,
   'GET /v1/entities/:sourceId/:entityType/:stableId': NO_ID,

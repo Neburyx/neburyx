@@ -132,6 +132,7 @@ const APP = [
   'clearAssistantThread',
   'lookupAssistantChats',
   'testSource',
+  'getAdminSources',
   'lookupDeny',
   'getAgentPlan',
   'startAgentRun',

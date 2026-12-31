@@ -27,6 +27,7 @@ export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'GET /v1/me/preferences': 'reads no source',
   'PUT /v1/me/preferences': 'reads no source',
   'GET /v1/sources': 'reads no source: the registry',
+  'GET /v1/admin/sources': 'reads no source: the registry and the configuration',
   'GET /v1/sources/:id/profile': 'reads no source: the stored profile',
   'POST /v1/sources/:id/test': 'runs the source tester, which does not go through the gate templates',
   'POST /v1/graph/coverage': 'reads no source: it answers from the references it is given',

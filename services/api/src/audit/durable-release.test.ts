@@ -166,6 +166,7 @@ const AI: Readonly<Record<string, () => Promise<void>>> = {
 /* The routes that need a rig of their own, each proved where that rig is: the test that refuses its answer when the writer does. */
 
 const ELSEWHERE: Readonly<Record<string, { readonly file: string; readonly title: string }>> = {
+  'GET /v1/admin/sources': { file: '../registry/admin-sources.test.ts', title: 'withholds every source and detail with %s' },
   'POST /v1/sources/:id/test': { file: '../source-test/route.test.ts', title: 'answers AUDIT_UNAVAILABLE, with no report and no stored check, when the event of a read of the test cannot be stored' },
   'POST /v1/investigations/:id/restore': { file: '../investigations/hidden-types-reopen.test.ts', title: 'restores no deleted investigation when the event of its read cannot be stored' },
   'POST /v1/investigations/:id/views/:viewId/restore': { file: '../investigations/hidden-types-reopen.test.ts', title: 'sends nothing and writes nothing when a read cannot be recorded' },
