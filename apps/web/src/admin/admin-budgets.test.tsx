@@ -81,10 +81,9 @@ describe('the Query budgets page', () => {
     await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
     expect(screen.getAllByRole('option').map((each) => each.textContent)).toEqual(['Source demo', 'Source other']);
     expect(read).toHaveBeenLastCalledWith('demo', expect.anything());
-    const picker = screen.getByRole('combobox', { name: 'Limits for' });
-    await userEvent.selectOptions(picker, 'other');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Limits for' }), 'other');
     await waitFor(() => expect(read).toHaveBeenLastCalledWith('other', expect.anything()));
-    expect(document.activeElement).toBe(picker);
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Limits for' }));
   });
 
   it('opens on the source a link names, and on the first one for a source that is not granted', async () => {
@@ -129,6 +128,100 @@ describe('the Query budgets page', () => {
     await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
     expect(screen.queryByText('Request timeout', { exact: false, selector: 'dt' })).toBeNull();
     expect(screen.queryByText('Source demo')).toBeNull();
+  });
+
+  const two_pages = async (older: ApiResult<AdminLimitsResponse>, person: MeResponse = admin) => {
+    const read = vi.fn(async (id: string, _signal?: AbortSignal, cursor?: string) => (cursor === undefined ? answer(id, { items: [saved(2, 6000, 8000)], nextCursor: 'older' }) : older));
+    open(person, read);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+    return read;
+  };
+  const failureOf = (code: 'NETWORK_UNAVAILABLE'): ApiResult<AdminLimitsResponse> => ({ ok: false, failure: { code } });
+  const refusal = (code: 'ACCESS_DENIED' | 'UNAUTHENTICATED' | 'NOT_FOUND' | 'CURSOR_INVALIDATED'): ApiResult<AdminLimitsResponse> => ({ ok: false, failure: { code, message: 'refused', retryable: false, traceId: 't' } });
+
+  it('moves focus to the first version Show older adds', async () => {
+    await two_pages(answer('demo', { items: [saved(1, null, 6000)], nextCursor: null }));
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    expect(document.activeElement?.textContent).toMatch(/^v1/);
+  });
+
+  it('keeps what was read when Show older fails, says so and retries', async () => {
+    const read = await two_pages(failureOf('NETWORK_UNAVAILABLE'));
+    const retry = await screen.findByRole('button', { name: 'Try again to read older changes' });
+    expect(screen.getByRole('alert').textContent).toMatch(/^Showing the last answer\./);
+    expect(lines()).toHaveLength(1);
+    await userEvent.click(retry);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('says the history must be reloaded when its place is no longer good, and reads the newest again', async () => {
+    const read = await two_pages(refusal('CURSOR_INVALIDATED'));
+    const again = await screen.findByRole('button', { name: 'Reload history' });
+    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+    await userEvent.click(again);
+    expect(await screen.findByRole('button', { name: 'Show older' })).toBeTruthy();
+    expect(read.mock.calls.at(-1)?.[2]).toBeUndefined();
+    expect(screen.queryByText('The history must be reloaded.')).toBeNull();
+  });
+
+  it.each(['ACCESS_DENIED', 'UNAUTHENTICATED'] as const)('removes the history read before when Show older answers %s', async (code) => {
+    await two_pages(refusal(code), two);
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+    expect(lines()).toEqual([]);
+    expect(screen.queryByText('Source demo')).toBeNull();
+  });
+
+  it('takes a source that is gone out of the picker and keeps the others', async () => {
+    const read = vi.fn(async (id: string) => (id === 'demo' ? refusal('NOT_FOUND') : answer(id)));
+    open(two, read);
+    await screen.findByText('A source is no longer available to you.');
+    await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
+    expect(screen.getAllByRole('option').map((each) => each.textContent)).toEqual(['Source other']);
+    expect(screen.queryByText('Source demo')).toBeNull();
+    expect(read.mock.calls.map(([id]) => id)).toEqual(['demo', 'other']);
+  });
+
+  it('says no source is granted when the last one is gone', async () => {
+    open(admin, async () => refusal('NOT_FOUND'));
+    expect(await screen.findByText('No sources granted')).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('drops a source that is gone from the rest of the app too, by reading the person and their sources again', async () => {
+    let reads = 0;
+    const client = clientWith({ me: two });
+    const getSources: ApiClient['getSources'] = async () => ({ ok: true, value: { items: (reads++ === 0 ? ['demo', 'other'] : ['other']).map((id) => source(id)), nextCursor: null } });
+    renderApp({ pathname: '/admin/query-budgets' }, { ...client, getSources, getAdminLimits: async (id) => (id === 'demo' ? refusal('NOT_FOUND') : answer(id)) });
+    await screen.findByText('A source is no longer available to you.');
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    const sidebar = screen.getByRole('region', { name: 'Source' });
+    await waitFor(() => expect(sidebar.textContent).toContain('Source other'));
+    expect(document.body.textContent).not.toContain('Source demo');
+  });
+
+  it('moves focus to Reload history, then to the history heading once it is read again', async () => {
+    await two_pages(refusal('CURSOR_INVALIDATED'));
+    const again = await screen.findByRole('button', { name: 'Reload history' });
+    expect(document.activeElement).toBe(again);
+    await userEvent.click(again);
+    await screen.findByRole('button', { name: 'Show older' });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Change history' }));
+  });
+
+  it('keeps the limits and history read before when reading them again fails, and says so', async () => {
+    let reads = 0;
+    open(admin, async (id, _signal, cursor) => {
+      if (cursor !== undefined) return refusal('CURSOR_INVALIDATED');
+      reads += 1;
+      return reads === 1 ? answer(id, { items: [saved(2, 6000, 8000)], nextCursor: 'older' }) : failureOf('NETWORK_UNAVAILABLE');
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload history' }));
+    const retry = await screen.findByRole('button', { name: 'Try again to read the limits' });
+    expect(screen.getByRole('alert').textContent).toMatch(/^Showing the last answer\./);
+    expect(row('Request timeout').textContent).toContain('8 s');
+    expect(lines()).toHaveLength(1);
+    expect(retry).toBeTruthy();
   });
 
   it('says when no source is granted and reads none', async () => {

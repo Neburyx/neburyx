@@ -1,3 +1,4 @@
+import { ERROR_TABLE } from '@neburyx/contracts';
 import { expect, test } from '@playwright/test';
 import { signedInForAdminSources, signedInForQueryBudgets } from './support/console-overview.ts';
 import { expectFocusVisible } from './support/controls.ts';
@@ -29,6 +30,7 @@ test('opens Query budgets by keyboard and reads the limits with no way to change
   await page.keyboard.press('Enter');
   await expect(history).toContainText('First saved version');
   await expect(older).toHaveCount(0);
+  await expect(history.getByRole('listitem').filter({ hasText: 'First saved version' }).first()).toBeFocused();
   await expectInsideViewport(page, { title, card });
 });
 
@@ -39,4 +41,26 @@ test('reaches the limits of the source selected in Sources', async ({ context, p
   await page.locator('.source-inspector').getByRole('link', { name: 'Query budgets' }).click();
   await expect(page).toHaveURL(/\/admin\/query-budgets$/);
   await expect(page.getByRole('combobox', { name: 'Limits for' })).toBeVisible();
+});
+
+test('recovers by keyboard from an expired history and from a source that is gone', async ({ context, page }) => {
+  await signedInForQueryBudgets(context);
+  let gone = false;
+  const refusal = (code: 'NOT_FOUND' | 'CURSOR_INVALIDATED') => ({ status: ERROR_TABLE[code].status, json: { error: { code, message: ERROR_TABLE[code].message, retryable: ERROR_TABLE[code].retryable, traceId: 'tr-ux' } } });
+  await context.route((url) => url.pathname === '/v1/admin/policies/limits', (route) => {
+    if (gone) return route.fulfill(refusal('NOT_FOUND'));
+    return new URL(route.request().url()).searchParams.has('cursor') ? route.fulfill(refusal('CURSOR_INVALIDATED')) : route.fallback();
+  });
+  await page.goto('/admin/query-budgets');
+  const history = page.getByRole('region', { name: 'Change history' });
+  await history.getByRole('button', { name: 'Show older' }).focus();
+  await page.keyboard.press('Enter');
+  const reload = history.getByRole('button', { name: 'Reload history' });
+  await expect(history).toContainText('The history must be reloaded.');
+  await expect(reload).toBeFocused();
+  await expectFocusVisible(page);
+  gone = true;
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('No sources granted')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Limits for' })).toHaveCount(0);
 });
