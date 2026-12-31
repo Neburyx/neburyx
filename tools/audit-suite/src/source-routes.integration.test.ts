@@ -445,6 +445,13 @@ const CALLS: Calls = {
         await world.app.sql("INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, 'local', $2, 'Morgan Example', 'viewer', 'active')", [id, `morgan.${id}`]);
         return { method: 'POST', url: `/v1/admin/users/${id}/disable`, payload: { expectedVersion: 1 } };
       }),
+      signed('of a person with an open invite they issued', 200, [privileged('user.disable'), privileged('user.invite.revoke')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql("INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, 'local', $2, 'Morgan Example', 'administrator', 'active')", [id, `morgan.${id}`]);
+        await world.app.sql(`INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'invite', 'issued.invite', 'Morgan Example', 'viewer', sha256(gen_random_uuid()::text::bytea), $1, now(), now() + interval '1 hour')`, [id]);
+        return { method: 'POST', url: `/v1/admin/users/${id}/disable`, payload: { expectedVersion: 1 } };
+      }),
     ],
     refusal: [unsigned('POST', `/v1/admin/users/${NO_ID}/disable`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: `/v1/admin/users/${NO_ID}/disable`, payload: {} }))],
   },
