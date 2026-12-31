@@ -59,7 +59,7 @@ describe('the labels of the investigations a list of records names', () => {
     store.investigations.push(open, closed, archived, row({ ownerId: OTHER }), row({ sourceId: 'secret', sourceIdentityHash: identityOf('secret') }), row({ sourceIdentityHash: 'another-identity' }), row({ sourceId: 'gone', sourceIdentityHash: 'retired' }));
     const deleted = row();
     store.investigations.push(deleted);
-    await store.deleteInvestigation({ investigationId: deleted.id, ownerId: ME, expectedVersion: 1, retentionDays: 30, beforeCommit: async () => undefined });
+    await store.deleteInvestigation({ investigationId: deleted.id, ownerId: ME, expectedVersion: 1, retentionDays: async () => 30, beforeCommit: async () => undefined });
     const run = await labelled(store, (all) => [...idsOf(all), '0192f000-0000-7000-8000-0000000fffff', 'not-an-id']);
     expect(run.status).toBe(200);
     expect(run.labels.map((label) => label.id).sort()).toEqual([open.id, closed.id, archived.id].sort());

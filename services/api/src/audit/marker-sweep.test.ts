@@ -871,7 +871,7 @@ async function sweepRemovals(): Promise<void> {
   const store = memoryAppStore();
   const id = '0192f000-0000-7000-8000-0000000000c9';
   store.investigations.push({ id, sourceId: 'demo', sourceIdentityHash: 'identity', ownerId: person.id, title: marked('title'), caseRef: marked('case'), startingEntityType: 'widget', startingStableId: marked('W-1'), status: 'open', createdAt: '2026-10-01T10:00:00.000Z', lastEditedAt: '2026-10-01T10:00:00.000Z', closedAt: null, archivedAt: null, version: 1 });
-  await store.deleteInvestigation({ investigationId: id, ownerId: person.id, expectedVersion: 1, retentionDays: -1, beforeCommit: () => Promise.resolve() });
+  await store.deleteInvestigation({ investigationId: id, ownerId: person.id, expectedVersion: 1, retentionDays: async () => -1, beforeCommit: () => Promise.resolve() });
   const deps = { ...idleExportDeps(), audit: log.sink, logger: createLogger({ write: () => undefined }) };
   const directory = mkdtempSync(join(tmpdir(), 'nbx-marker-packs-'));
   const packId = 'pack-0001';

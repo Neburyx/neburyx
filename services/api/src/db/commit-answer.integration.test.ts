@@ -37,7 +37,7 @@ describe('a change whose COMMIT answers ROLLBACK', () => {
     const id = await investigation();
     const pool = testPool(database.appUrl);
     try {
-      await expect(deleteInvestigation(pool, { investigationId: id, ownerId: OWNER, expectedVersion: 1, retentionDays: 30, beforeCommit: abort })).rejects.toThrow('the transaction was not committed');
+      await expect(deleteInvestigation(pool, { investigationId: id, ownerId: OWNER, expectedVersion: 1, retentionDays: async () => 30, beforeCommit: abort })).rejects.toThrow('the transaction was not committed');
     } finally {
       await pool.end();
     }

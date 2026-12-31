@@ -65,7 +65,7 @@ async function deleting({ writer, writerDeadlineMs, connectionQueryTimeoutMs, ca
       investigationId: id,
       ownerId: OWNER,
       expectedVersion: 1,
-      retentionDays: 30,
+      retentionDays: async () => 30,
       beforeCommit: (_row, transaction) => chosen.record({ actorId: 'system', actorRole: 'system', action: 'investigation.delete', result: 'success', traceId }, { transaction: slowed(transaction), signal: cancel.signal }),
     }).catch(() => {
       failed = true;

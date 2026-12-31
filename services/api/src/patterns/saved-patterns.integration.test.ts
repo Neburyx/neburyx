@@ -147,7 +147,7 @@ describe('saving a pattern in Postgres', () => {
     const stranger = randomUUID();
     expect(await store.readPattern(saved.row.id, stranger)).toBeUndefined();
     expect(await store.changePattern({ id: saved.row.id, ownerId: stranger, expectedVersion: 1, name: 'x' }, { principal, traceId: 't', audit })).toEqual({ outcome: 'not-found' });
-    expect(await store.deletePattern({ id: saved.row.id, ownerId: stranger, expectedVersion: 1, retentionDays: 30 }, { principal, traceId: 't', audit })).toEqual({ outcome: 'not-found' });
+    expect(await store.deletePattern({ id: saved.row.id, ownerId: stranger, expectedVersion: 1, retentionDays: async () => 30 }, { principal, traceId: 't', audit })).toEqual({ outcome: 'not-found' });
     expect(await store.readPattern(saved.row.id, principal.id)).toMatchObject({ name: 'My ring', version: 1 });
   });
 
@@ -155,13 +155,13 @@ describe('saving a pattern in Postgres', () => {
     const { seeded, store, pool, principal, audit } = await started();
     const saved = await store.savePattern(definitionPattern(seeded.sourceId), { principal, traceId: 't', audit });
     if (saved.outcome !== 'saved') throw new Error('not saved');
-    const result = await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 1, retentionDays: 14 }, { principal, traceId: 't', audit });
+    const result = await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 1, retentionDays: async () => 14 }, { principal, traceId: 't', audit });
     if (result.outcome !== 'deleted') throw new Error('not deleted');
     expect(Date.parse(result.purgeAfter) - Date.parse(result.deletedAt)).toBe(14 * 86_400_000);
     expect(result.row.version).toBe(2);
     expect(await store.readPattern(saved.row.id, principal.id)).toBeUndefined();
     expect((await store.listPatterns({ ownerId: principal.id, sourceId: seeded.sourceId, limit: 10, after: undefined })).rows).toEqual([]);
-    expect(await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 2, retentionDays: 14 }, { principal, traceId: 't', audit })).toEqual({ outcome: 'not-found' });
+    expect(await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 2, retentionDays: async () => 14 }, { principal, traceId: 't', audit })).toEqual({ outcome: 'not-found' });
     expect(await store.changePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 2, name: 'x' }, { principal, traceId: 't', audit })).toEqual({ outcome: 'not-found' });
     expect((await readPatternEvents(pool, { patternId: saved.row.id })).map((event) => [event.action, event.version])).toEqual([['saved', 1], ['deleted', 2]]);
   });
@@ -173,7 +173,7 @@ describe('saving a pattern in Postgres', () => {
     await rows(seeded.database.ownerUrl, `CREATE FUNCTION refuse_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$`);
     await rows(seeded.database.ownerUrl, `CREATE TRIGGER refuse_event BEFORE INSERT ON pattern_events FOR EACH ROW EXECUTE FUNCTION refuse_event()`);
     expect(await store.changePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 1, name: 'x' }, { principal, traceId: 't', audit })).toMatchObject({ outcome: 'changed' });
-    expect(await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 2, retentionDays: 30 }, { principal, traceId: 't', audit })).toMatchObject({ outcome: 'deleted' });
+    expect(await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 2, retentionDays: async () => 30 }, { principal, traceId: 't', audit })).toMatchObject({ outcome: 'deleted' });
     expect(await store.readPattern(saved.row.id, principal.id)).toBeUndefined();
     expect(await rows(seeded.database.ownerUrl, `SELECT count(*)::int AS n FROM pattern_events`)).toEqual([{ n: 1 }]);
   });
@@ -186,7 +186,7 @@ describe('saving a pattern in Postgres', () => {
       return result.row.id;
     };
     const [due, early, live] = [await save('due'), await save('early'), await save('live')];
-    for (const id of [due, early]) await store.deletePattern({ id, ownerId: principal.id, expectedVersion: 1, retentionDays: 30 }, { principal, traceId: 't', audit });
+    for (const id of [due, early]) await store.deletePattern({ id, ownerId: principal.id, expectedVersion: 1, retentionDays: async () => 30 }, { principal, traceId: 't', audit });
     await rows(seeded.database.ownerUrl, `UPDATE saved_patterns SET purge_after = now() - interval '1 day' WHERE id = $1`, [due]);
     const purged: string[] = [];
     expect(await store.purgeExpiredPatterns(async ({ id, sourceId }) => void purged.push(`${id}@${sourceId}`))).toBe(1);
@@ -201,7 +201,7 @@ describe('saving a pattern in Postgres', () => {
     for (let index = 0; index < 5; index += 1) {
       const saved = await store.savePattern(definitionPattern(seeded.sourceId, `p${index}`), { principal, traceId: 't', audit });
       if (saved.outcome !== 'saved') throw new Error('not saved');
-      await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 1, retentionDays: 30 }, { principal, traceId: 't', audit });
+      await store.deletePattern({ id: saved.row.id, ownerId: principal.id, expectedVersion: 1, retentionDays: async () => 30 }, { principal, traceId: 't', audit });
     }
     await rows(seeded.database.ownerUrl, `UPDATE saved_patterns SET purge_after = now() - interval '1 day'`);
     const counts = await Promise.all([store.purgeExpiredPatterns(async () => undefined), store.purgeExpiredPatterns(async () => undefined)]);

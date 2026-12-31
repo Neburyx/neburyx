@@ -526,8 +526,9 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       if (held.version !== change.expectedVersion) return { outcome: 'conflict' };
       const at = new Date(Date.UTC(2026, 10, 7, 12, 0, deletions++));
       const row = { ...held, version: held.version + 1 };
+      const days = await change.retentionDays(MEMORY_TRANSACTION);
       await change.beforeCommit(row, MEMORY_TRANSACTION);
-      const purgeAfter = new Date(at.getTime() + change.retentionDays * 86_400_000);
+      const purgeAfter = new Date(at.getTime() + days * 86_400_000);
       investigations[investigations.indexOf(held)] = row;
       deletedAt.set(held.id, { deletedAt: at.toISOString(), purgeAfter: purgeAfter.toISOString() });
       return { outcome: 'deleted', row, deletedAt: at.toISOString(), purgeAfter: purgeAfter.toISOString() };

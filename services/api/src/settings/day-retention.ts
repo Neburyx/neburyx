@@ -1,4 +1,4 @@
-import { EXPORT_RETENTION_KEY, type DayRetentionKey, type DayRetentionSetting } from '@neburyx/contracts';
+import { DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY, type AuditTransaction, type DayRetentionKey, type DayRetentionSetting } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SettingsStore } from '../db/settings-repository.js';
 import { AppError } from '../errors.js';
@@ -15,12 +15,12 @@ export interface DayRetentionDeps {
 }
 
 /** The days in force for what is made or deleted now. A saved value that cannot be read is never replaced by another: nothing is made or deleted on a number nobody chose. */
-export async function dayRetentionOf({ mapping, store, logger }: DayRetentionDeps, key: DayRetentionKey): Promise<number> {
+export async function dayRetentionOf({ mapping, store, logger }: DayRetentionDeps, key: DayRetentionKey, on?: AuditTransaction): Promise<number> {
   const retention = retentionOf(mapping);
   const held = key === EXPORT_RETENTION_KEY ? retention.exportsDays : retention.deletedInvestigationsDays;
   if (retention.pinned?.includes(key) === true) return held;
   try {
-    return (await store.readSavedDays(key))?.days ?? held;
+    return (await store.readSavedDays(key, on))?.days ?? held;
   } catch {
     logger.error({ event: 'settings.retention_unreadable', code: FAILURE_CODE, setting: key }, 'the saved retention could not be read, so the request is refused');
     throw new AppError('RETENTION_UNAVAILABLE');
@@ -42,4 +42,19 @@ export async function shownDayRetention({ mapping, store }: Pick<DayRetentionDep
   if (retention.pinned?.includes(key) === true) return { days: held, origin: 'deployment', ...shown };
   if (savedUnreadable) return { days: null, origin: null, ...shown };
   return saved === undefined ? { days: held, origin: 'default', ...shown } : { days: saved.days, origin: 'console', ...shown };
+}
+
+/** How long what a person deletes stays restorable: read by the delete itself, and said on the lists. */
+export interface DeletedRetention {
+  /** The days of a deletion made on this transaction. */
+  days(on: AuditTransaction): Promise<number>;
+  /** The days a list says, or `undefined` while the saved value cannot be read. */
+  shown(): Promise<number | undefined>;
+}
+
+export function deletedRetentionOf(deps: DayRetentionDeps): DeletedRetention {
+  return {
+    days: (on) => dayRetentionOf(deps, DELETED_RETENTION_KEY, on),
+    shown: async () => (await shownDayRetention(deps, DELETED_RETENTION_KEY)).days ?? undefined,
+  };
 }

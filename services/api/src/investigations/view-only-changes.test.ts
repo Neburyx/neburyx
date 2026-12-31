@@ -39,7 +39,7 @@ async function seeded(): Promise<MemoryAppStore> {
   store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d1', version: 1, notes: null, basedOnViewId: null, mappingHash: demo.configHash, layout: documents.layout, queryContext: documents.queryContext, investigationId: ID, contentHash: contentHashOf(documents) });
   store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d2', version: 1, notes: null, basedOnViewId: null, mappingHash: demo.configHash, layout: documents.layout, queryContext: documents.queryContext, investigationId: DELETED, contentHash: contentHashOf(documents) });
   store.namedViews.push({ id: VIEW, investigationId: ID, name: 'Earlier look', notes: null, layout: documents.layout, queryContext: documents.queryContext, contentHash: contentHashOf(documents), mappingHash: demo.configHash, createdAt: '2026-11-05T10:00:00.000Z', version: 1 });
-  await store.deleteInvestigation({ investigationId: DELETED, ownerId: ME, expectedVersion: 1, retentionDays: 36_500, beforeCommit: async () => undefined });
+  await store.deleteInvestigation({ investigationId: DELETED, ownerId: ME, expectedVersion: 1, retentionDays: async () => 36_500, beforeCommit: async () => undefined });
   return store;
 }
 

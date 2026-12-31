@@ -155,7 +155,7 @@ describe('POST /v1/patterns/{id}/run', () => {
       expect({ status: response.statusCode, code: codeOf(response) }).toEqual({ status: 404, code: 'NOT_FOUND' });
     }
     const principal = (await context.store.localPrincipal());
-    await context.store.deletePattern({ id, ownerId: principal.id, expectedVersion: 1, retentionDays: 30 }, { principal, traceId: 't', audit: context.audit.sink });
+    await context.store.deletePattern({ id, ownerId: principal.id, expectedVersion: 1, retentionDays: async () => 30 }, { principal, traceId: 't', audit: context.audit.sink });
     expect(codeOf(await post(context, id, { anchor: ANCHOR }, 'another-key-of-sixteen-chars'))).toBe('NOT_FOUND');
     expect(reads(context)).toHaveLength(0);
     await context.app.close();

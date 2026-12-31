@@ -332,7 +332,7 @@ To run the published image from a clone instead, skip the build and add `NEBURYX
 
 **Run in:** the Compose folder, except where a block says otherwise.
 
-A mapping file that sets a key of the `retention` block keeps deciding it. Before going back to an earlier version, which does not read the values saved in the console, set those you rely on in the mapping file.
+A mapping file that sets a key of the `retention` block keeps deciding it; the key for deleted investigations covers deleted saved patterns too. Before going back to an earlier version, which does not read the values saved in the console, set those you rely on in the mapping file.
 
 *Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.2`; the other files of the folder stay as they are, and the database keeps its data: what is in `initdb` runs only when the database is first made, so an install that has `initdb/10-roles.sh` from an earlier release needs no change there), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
 

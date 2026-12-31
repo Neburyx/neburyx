@@ -102,7 +102,8 @@ export interface PatternDeletion {
   readonly ownerId: string;
   readonly expectedVersion: number;
   /** Days from now to the purge: `retention.deleted_investigations_days`. */
-  readonly retentionDays: number;
+  /** Asked on the delete's own transaction, once the pattern is known to be theirs and unchanged. */
+  readonly retentionDays: (transaction: AuditTransaction) => Promise<number>;
 }
 
 /** The name of a pattern as the store compares it: Unicode form C, then lower case, spaces at its ends left out. The unique index of a person's names on a source is on the same, and where the database lower-cases a letter otherwise than this does, the database decides (through the index) and this only stands in for it in tests. */
@@ -361,9 +362,10 @@ async function deletePattern(pool: pg.Pool, deletion: PatternDeletion, context: 
     const held = await lockPattern(transaction.client, deletion.id, deletion.ownerId);
     if (held === undefined) return { outcome: 'not-found' } as const;
     if (held.version !== deletion.expectedVersion) return { outcome: 'conflict' } as const;
+    const days = await deletion.retentionDays(transaction.client);
     const updated = await transaction.client.query<PatternRecord & { deleted_at: Date; purge_after: Date }>(
       `UPDATE saved_patterns SET deleted_at = now(), purge_after = now() + make_interval(days => $2), version = version + 1, updated_at = clock_timestamp() WHERE id = $1 RETURNING ${PATTERN_COLUMNS}, deleted_at, purge_after`,
-      [deletion.id, deletion.retentionDays],
+      [deletion.id, days],
     );
     const record = updated.rows[0];
     if (record === undefined) throw new Error('the deleted pattern was not returned');

@@ -269,7 +269,7 @@ describe('saves at once, a close or a delete at once, and the replacing of a lis
     try {
       const changes = [
         (pool: pg.Pool, hold: () => Promise<void>) => changeInvestigationStatus(pool, { investigationId: INVESTIGATION, ownerId: OWNER, expectedVersion: 1, status: 'closed', beforeCommit: hold }).then((result) => result.outcome),
-        (pool: pg.Pool, hold: () => Promise<void>) => deleteInvestigation(pool, { investigationId: INVESTIGATION, ownerId: OWNER, expectedVersion: 1, retentionDays: 30, beforeCommit: hold }).then((result) => result.outcome),
+        (pool: pg.Pool, hold: () => Promise<void>) => deleteInvestigation(pool, { investigationId: INVESTIGATION, ownerId: OWNER, expectedVersion: 1, retentionDays: async () => 30, beforeCommit: hold }).then((result) => result.outcome),
       ];
       for (const [index, change] of changes.entries()) {
         // the change first: it holds the row until the save is waiting for it, then commits
@@ -441,7 +441,7 @@ describe('a saved list through the investigation\'s life', () => {
     const saved = await ownList(database);
     const before = await hashOf(database);
     await withPool(database, async (pool) => {
-      const deleted = await deleteInvestigation(pool, { investigationId: INVESTIGATION, ownerId: OWNER, expectedVersion: await versionOf(database), retentionDays: 30, beforeCommit: noop });
+      const deleted = await deleteInvestigation(pool, { investigationId: INVESTIGATION, ownerId: OWNER, expectedVersion: await versionOf(database), retentionDays: async () => 30, beforeCommit: noop });
       expect(deleted.outcome).toBe('deleted');
       expect(await ownList(database)).toBeUndefined();
       const restored = await restoreInvestigation(pool, { investigationId: INVESTIGATION, ownerId: OWNER, expectedVersion: await versionOf(database), beforeCommit: noop });

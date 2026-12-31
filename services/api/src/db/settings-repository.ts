@@ -15,7 +15,7 @@ export interface SettingsStore {
   /** The newest saved audit retention, `undefined` when none was saved. It reads that key alone, and rejects on a value that is not allowed. */
   readSavedRetention(): Promise<{ readonly version: number; readonly days: number } | undefined>;
   /** The newest saved days of an export or deletion retention, `undefined` when none was saved. It rejects on a value that is not allowed. */
-  readSavedDays(key: DayRetentionKey): Promise<{ readonly version: number; readonly days: number } | undefined>;
+  readSavedDays(key: DayRetentionKey, on?: AuditTransaction): Promise<{ readonly version: number; readonly days: number } | undefined>;
   /** The newest changes of all keys, newest first. */
   readSettingChanges(): Promise<readonly SettingChange[]>;
   /** Adds the next version of a key, when `expectedVersion` is its version now and the value differs. One transaction holds the row and what `beforeCommit` writes: if that rejects, no row is kept. */
@@ -114,8 +114,9 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
       const [newest] = result.rows;
       return newest === undefined ? undefined : { version: newest.version, days: auditRetentionValueSchema.parse(newest.value) };
     },
-    async readSavedDays(key) {
-      const result = await pool.query<{ version: number; value: unknown }>('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [key]);
+    async readSavedDays(key, on) {
+      // `on` is the transaction of the write that uses the days, so that write needs no second connection
+      const result = (await (on ?? pool).query('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [key])) as { rows: { version: number; value: unknown }[] };
       const [newest] = result.rows;
       return newest === undefined ? undefined : { version: newest.version, days: dayRetentionValueSchema.parse(newest.value) };
     },

@@ -58,7 +58,7 @@ async function started() {
   store.investigations.push(first, second, deletedOne, deletedTwo);
   store.namedViews.push(view(first, 1), view(first, 2));
   store.drafts.push({ id: nextId(), version: 1, notes: null, basedOnViewId: null, mappingHash: mapping.sources[0]?.configHash ?? '', layout: { schemaVersion: 1, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, investigationId: first.id, contentHash: 'hash' });
-  for (const gone of [deletedOne, deletedTwo]) await store.deleteInvestigation({ investigationId: gone.id, ownerId: gone.ownerId, expectedVersion: 1, retentionDays: 30, beforeCommit: () => Promise.resolve() });
+  for (const gone of [deletedOne, deletedTwo]) await store.deleteInvestigation({ investigationId: gone.id, ownerId: gone.ownerId, expectedVersion: 1, retentionDays: async () => 30, beforeCommit: () => Promise.resolve() });
   const get = (url: string) => app.inject({ method: 'GET', url });
   /** The cursor of the first page of one item, and what asking for the page after it answers. */
   const paged = async (path: string) => {

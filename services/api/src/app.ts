@@ -73,7 +73,7 @@ import { EXPORT_RETENTION_KEY } from '@neburyx/contracts';
 import { adminRow } from './registry/admin-projection.js';
 import { createAuditExport, createAuditFileCheck } from './audit/admin-export.js';
 import { createAuditView } from './audit/admin-view.js';
-import { dayRetentionOf } from './settings/day-retention.js';
+import { dayRetentionOf, deletedRetentionOf } from './settings/day-retention.js';
 import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
@@ -1357,7 +1357,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const storedReferences = createStoredReferences(mapping, referenceKeys);
     const visible = createVisibleItems({ access, readRefs });
     const basis = createDraftBasis(referenceKeys.draftBasis);
-    const investigations = createInvestigationService({ cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, visible, basis, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
+    const deletedRetention = deletedRetentionOf({ mapping, store: options.store, logger: options.logger });
+    const investigations = createInvestigationService({ retention: deletedRetention, cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, visible, basis, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
     const seamsNow = options.seams ?? communitySeams();
     const listOversight = createOversightList({ cursors: listCursors, store: options.store, mapping, access, references: storedReferences, policy: seamsNow.policy, audit: readAuditOf(seamsNow), refusalAudit: seamsNow.audit, logger: options.logger });
     const openOversight = createOversightOpen({ store: options.store, references: storedReferences, access, investigations, policy: seamsNow.policy, audit: readAuditOf(seamsNow), refusalAudit: seamsNow.audit, logger: options.logger });
@@ -1484,7 +1485,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const patternHistory: PatternHistory = options.patternHistory ?? { record: (event) => options.store.insertPatternEvent(event).catch(() => undefined) };
-    const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, deliveryAudit: readAuditOf(options.seams ?? communitySeams()), logger: options.logger, history: patternHistory, cursors: listCursors });
+    const savedPatterns = createSavedPatternService({ retention: deletedRetention, store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, deliveryAudit: readAuditOf(options.seams ?? communitySeams()), logger: options.logger, history: patternHistory, cursors: listCursors });
     // the action is an `auditAction` property at each route, which the check of the audit inventory reads
     const patternWrite = (action: { readonly auditAction: string }, sourceOf: (request: FastifyRequest) => Promise<string | undefined>): RouteCapability => ({
       needs: 'save',

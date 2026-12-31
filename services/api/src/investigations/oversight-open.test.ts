@@ -137,7 +137,7 @@ describe("who may open another person's investigation", () => {
     [() => Promise.resolve(), '0192f000-0000-7000-8000-00000000ffff'],
     [() => Promise.resolve(), 'not-an-id'],
     [(rig) => rig.save({ ownerId: ADMIN }), ID],
-    [async (rig) => { await rig.save(); await rig.store.deleteInvestigation({ investigationId: ID, ownerId: OTHER, expectedVersion: 1, retentionDays: 30, beforeCommit: () => Promise.resolve() }); }, ID],
+    [async (rig) => { await rig.save(); await rig.store.deleteInvestigation({ investigationId: ID, ownerId: OTHER, expectedVersion: 1, retentionDays: async () => 30, beforeCommit: () => Promise.resolve() }); }, ID],
     [(rig) => rig.save({ sourceId: 'secret' }), ID],
   ];
 

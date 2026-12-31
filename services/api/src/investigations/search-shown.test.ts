@@ -78,7 +78,7 @@ describe.each(LISTS)('a search of $name', ({ query, ownerId, deleted }) => {
     // one whose title is withheld, since its source points elsewhere now: it shows the plain title
     const moved = row({ ownerId, sourceIdentityHash: 'another database' });
     const running = await started([...rows, moved]);
-    if (deleted) for (const each of [...rows, moved]) await running.store.deleteInvestigation({ investigationId: each.id, ownerId, expectedVersion: 1, retentionDays: 30, beforeCommit: async () => undefined });
+    if (deleted) for (const each of [...rows, moved]) await running.store.deleteInvestigation({ investigationId: each.id, ownerId, expectedVersion: 1, retentionDays: async () => 30, beforeCommit: async () => undefined });
     return { ...running, rows, moved };
   }
 

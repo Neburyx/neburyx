@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { retentionOf } from '../mapping/retention.js';
 import { DEFAULT_PATTERN_LIST_LIMIT, MAX_PATTERN_LIST_LIMIT, PATTERN_LIMITS, patternDefinitionSchema, type AuditSink, type ChangePatternRequest, type DeletePatternResponse, type ListedPattern, type ExpandFilter, type FilterValue, type PatternAvailability, type PatternDefinition, type PatternListResponse, type SavedPattern, type SavePatternRequest } from '@neburyx/contracts';
 import type { ListedPatternRow, NewPattern, PatternChange, PatternRow, PatternStore } from '../db/patterns-repository.js';
 import type { PatternHistory } from './pattern-events.js';
@@ -18,6 +17,7 @@ import { availabilityOf } from './availability.js';
 import { presetTemplateOf } from './preset-template.js';
 import { namedByPattern } from './named-types.js';
 import { isWithheld, withheldAvailability } from './withheld.js';
+import type { DeletedRetention } from '../settings/day-retention.js';
 
 /** The audit action of a source the person may not read, for a save. */
 const PATTERN_SAVE_AUDIT_ACTION = 'pattern.save';
@@ -175,7 +175,7 @@ function withoutPersonalValues<Row extends PatternRow>(row: Row, source: SourceM
 
 type Asked = Parameters<SourceAccess['noteHidden']>[0];
 
-export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly deliveryAudit: AuditSink; readonly logger: { warn(fields: object, message: string): void }; readonly history: PatternHistory; readonly cursors: CursorCodec }): SavedPatternService {
+export function createSavedPatternService(deps: { readonly store: PatternStore; readonly mapping: MappingModel; readonly retention: DeletedRetention; readonly access: SourceAccess; readonly references: StoredReferences; readonly audit: AuditSink; readonly deliveryAudit: AuditSink; readonly logger: { warn(fields: object, message: string): void }; readonly history: PatternHistory; readonly cursors: CursorCodec }): SavedPatternService {
   /** The held starting entity as it is stored: of the type the pattern starts at, a type the mapping names, and a keyed type's id only as a token of this deployment. */
   function storedAnchor(source: SourceModel, startType: string, anchor: { readonly entityType: string; readonly stableId: string }): { readonly entityType: string; readonly stableId: string } {
     if (anchor.entityType !== startType || !source.entities.some((entity) => entity.type === anchor.entityType)) throw new AppError('INVALID_REQUEST');
@@ -337,7 +337,7 @@ export function createSavedPatternService(deps: { readonly store: PatternStore; 
         if (isWithheld(row, view)) return refuseWithheld(asked, view, row);
         return deps.access.refuseNotOwner(asked);
       }
-      const result = await deps.store.deletePattern({ id, ownerId: principal.id, expectedVersion, retentionDays: retentionOf(deps.mapping).deletedInvestigationsDays }, { principal, traceId, audit: deps.audit, history: deps.history, beforeWrite });
+      const result = await deps.store.deletePattern({ id, ownerId: principal.id, expectedVersion, retentionDays: deps.retention.days }, { principal, traceId, audit: deps.audit, history: deps.history, beforeWrite });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
       return { id: result.row.id, version: result.row.version, deletedAt: result.deletedAt, purgeAfter: result.purgeAfter };

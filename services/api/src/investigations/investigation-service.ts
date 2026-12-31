@@ -32,6 +32,7 @@ import { auditActionOf } from './status-change.js';
 import { retentionOf } from '../mapping/retention.js';
 import { contentHashOf, defaultTitle, initialDraftDocuments } from './draft.js';
 import type { ListPosition } from '../db/investigations-repository.js';
+import type { DeletedRetention } from '../settings/day-retention.js';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -109,6 +110,7 @@ export interface InvestigationServiceDeps {
   readonly store: InvestigationStore & Pick<ViewStore, 'readNamedViewDocuments'>;
   readonly entities: EntityReader;
   readonly mapping: MappingModel;
+  readonly retention: DeletedRetention;
   readonly access: SourceAccess;
   /** Converts the IDs a stored investigation holds to the references the API returns now. */
   readonly references: StoredReferences;
@@ -735,7 +737,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         investigationId: id,
         ownerId: principal.id,
         expectedVersion,
-        retentionDays: retentionOf(deps.mapping).deletedInvestigationsDays,
+        retentionDays: deps.retention.days,
         beforeCommit: async (row, transaction) => {
           await beforeWrite?.();
           await recordInTransaction({ actorId: principal.id, actorRole: principal.role, action: 'investigation.delete', traceId, result: 'success', sourceId: row.sourceId }, transaction);

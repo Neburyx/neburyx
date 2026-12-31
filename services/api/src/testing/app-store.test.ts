@@ -60,7 +60,7 @@ describe('the in-memory export clock', () => {
     const id = '0192f000-0000-7000-8000-0000000000c1';
     store.investigations.push({ id, sourceId: 'alpha', sourceIdentityHash: identityHashOf(alpha), ownerId: owner, title: 't', caseRef: null, startingEntityType: null, startingStableId: null, status: 'open', closedAt: null, archivedAt: null, createdAt: at(0), lastEditedAt: at(0), version: 1 });
     const start = store.exports.clock.now;
-    await store.deleteInvestigation({ investigationId: id, ownerId: owner, expectedVersion: 1, retentionDays: 30, beforeCommit: () => Promise.resolve() });
+    await store.deleteInvestigation({ investigationId: id, ownerId: owner, expectedVersion: 1, retentionDays: async () => 30, beforeCommit: () => Promise.resolve() });
     expect(store.exports.clock.now).toBe(start + 1000);
     store.exports.clock.now += 86_400_000;
     expect(store.exports.clock.now).toBe(start + 1000 + 86_400_000);

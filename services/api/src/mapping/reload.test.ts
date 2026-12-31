@@ -38,6 +38,13 @@ describe('the reload step', () => {
     expect(step).toMatchObject({ kind: 'applied', changed: ['demo'] });
   });
 
+  it('applies a file that starts or stops setting a retention at its default, since it decides who holds the number', () => {
+    const before = held(baseSource());
+    const set = `${fileOf(baseSource())}retention:\n  deleted_investigations_days: 30\n`;
+    expect(reloadStep({ path: fileWith(set), held: before, extensionLoaded: false })).toMatchObject({ kind: 'applied' });
+    expect(reloadStep({ path: fileWith(fileOf(baseSource())), held: parseMapping(set, 'held.yaml'), extensionLoaded: false })).toMatchObject({ kind: 'applied' });
+  });
+
   it('finds a file that gives the same mapping unchanged, whatever its comments and the order of its keys', () => {
     const before = held(baseSource());
     const reordered = `# a note\n${stringify({ sources: [Object.fromEntries(Object.entries(baseSource()).reverse())] })}`;

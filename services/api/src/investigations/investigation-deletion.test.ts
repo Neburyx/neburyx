@@ -150,6 +150,39 @@ describe('DELETE /v1/investigations/{id}', () => {
     await rig.app.close();
   });
 
+  it('uses the saved number of days from the next deletion, without a restart, and the file value over it', async () => {
+    const saved = seeded();
+    saved.readSavedDays = () => Promise.resolve({ version: 2, days: 60 });
+    const rig = await started(saved);
+    const answer = deleteInvestigationResponseSchema.parse((await remove(rig)).json());
+    expect(Date.parse(answer.purgeAfter) - Date.parse(answer.deletedAt)).toBe(60 * 86_400_000);
+    await rig.app.close();
+
+    const pinned = parseMapping(`${fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }], relationships: [] }))}retention:\n  deleted_investigations_days: 30\n`, 'neburyx.yaml');
+    const other = seeded();
+    other.readSavedDays = () => Promise.resolve({ version: 2, days: 60 });
+    const held = await started(other, undefined, pinned);
+    const kept = deleteInvestigationResponseSchema.parse((await remove(held)).json());
+    expect(Date.parse(kept.purgeAfter) - Date.parse(kept.deletedAt)).toBe(30 * 86_400_000);
+    await held.app.close();
+  });
+
+  it('deletes nothing while the saved number of days cannot be read, after the version is checked', async () => {
+    const store = seeded();
+    store.readSavedDays = () => Promise.reject(new Error('unreadable'));
+    const rig = await started(store);
+    const stale = await remove(rig, { 'if-match': '"2"' });
+    expect([stale.statusCode, stale.json().error.code]).toEqual([409, 'CONFLICT']);
+    const refused = await remove(rig);
+    expect([refused.statusCode, refused.json().error.code]).toEqual([503, 'RETENTION_UNAVAILABLE']);
+    expect(first(rig.store)).toMatchObject({ version: 3 });
+    expect((await list(rig)).json().items).toHaveLength(1);
+    expect(rig.audited.filter((event) => event.action === 'investigation.delete')).toEqual([]);
+    store.readSavedDays = () => Promise.resolve(undefined);
+    expect((await remove(rig)).statusCode).toBe(200);
+    await rig.app.close();
+  });
+
   it('records one audit event, inside the write', async () => {
     const rig = await started(seeded());
     await remove(rig);

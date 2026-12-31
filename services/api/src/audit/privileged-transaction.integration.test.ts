@@ -101,7 +101,7 @@ describe('a privileged event and its change against Postgres', () => {
         investigationId: id,
         ownerId: (await rig.store.localPrincipal()).id,
         expectedVersion: opened.investigation.version,
-        retentionDays: 30,
+        retentionDays: async () => 30,
         beforeCommit: async (row, transaction) => {
           await probe.sink.record({ actorId: 'u', actorRole: null, action: 'investigation.delete', result: 'success', traceId: 't', sourceId: row.sourceId }, { transaction });
           throw new Error('the commit did not happen');

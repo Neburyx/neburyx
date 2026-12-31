@@ -138,7 +138,7 @@ describe('a write of the application store whose last look refuses', () => {
     const { id } = saved.row;
     const target = { id, ownerId: principal.id, expectedVersion: 1 };
     await refusesAndKeepsNothing(() => held(PATTERN_ROW, [id]), true, (beforeWrite) => store.changePattern({ ...target, name: 'refused' }, { ...context, beforeWrite }));
-    await refusesAndKeepsNothing(() => held(PATTERN_ROW, [id]), true, (beforeWrite) => store.deletePattern({ ...target, retentionDays: 30 }, { ...context, beforeWrite }));
+    await refusesAndKeepsNothing(() => held(PATTERN_ROW, [id]), true, (beforeWrite) => store.deletePattern({ ...target, retentionDays: async () => 30 }, { ...context, beforeWrite }));
     await refusesAndKeepsNothing(() => held(PATTERN_ROW, [id]), true, (beforeWrite) => store.copyPattern({ originalId: id, nameOf: () => 'refused', accept: () => true }, { ...context, beforeWrite }));
   });
 

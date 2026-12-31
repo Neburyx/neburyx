@@ -25,7 +25,7 @@ describe('the pattern a person may run', () => {
     expect(await patterns.readRunnablePattern(row.id, OTHER.id)).toBeUndefined();
     expect(await patterns.readRunnablePattern('0192f000-0000-7000-8000-0000000000ff', OWNER.id)).toBeUndefined();
     expect(await patterns.readRunnablePattern('not-a-uuid', OWNER.id)).toBeUndefined();
-    await patterns.deletePattern({ id: row.id, ownerId: OWNER.id, expectedVersion: 1, retentionDays: 30 }, { principal: OWNER, traceId: 't', audit: audit.sink });
+    await patterns.deletePattern({ id: row.id, ownerId: OWNER.id, expectedVersion: 1, retentionDays: async () => 30 }, { principal: OWNER, traceId: 't', audit: audit.sink });
     expect(await patterns.readRunnablePattern(row.id, OWNER.id)).toBeUndefined();
   });
 
@@ -57,7 +57,7 @@ describe('the run of a pattern is recorded for its owner only', () => {
     expect(await patterns.recordPatternRun(row.id, OTHER.id)).toBe(false);
     expect(JSON.stringify(await patterns.readPattern(row.id, OWNER.id))).toBe(shared);
     expect(await patterns.recordPatternRun('0192f000-0000-7000-8000-0000000000ff', OWNER.id)).toBe(false);
-    await patterns.deletePattern({ id: row.id, ownerId: OWNER.id, expectedVersion: 1, retentionDays: 30 }, { principal: OWNER, traceId: 't', audit: audit.sink });
+    await patterns.deletePattern({ id: row.id, ownerId: OWNER.id, expectedVersion: 1, retentionDays: async () => 30 }, { principal: OWNER, traceId: 't', audit: audit.sink });
     expect(await patterns.recordPatternRun(row.id, OWNER.id)).toBe(false);
   });
 

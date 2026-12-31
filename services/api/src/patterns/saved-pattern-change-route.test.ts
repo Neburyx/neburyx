@@ -208,6 +208,20 @@ describe('DELETE /v1/patterns/{id}', () => {
     await context.app.close();
   });
 
+  it('deletes by the saved number of days, and not at all while it cannot be read, after the version is checked', async () => {
+    const context = await patternApp();
+    const pattern = await saved(context);
+    const remove = (version: number) => context.app.inject({ method: 'DELETE', url: `/v1/patterns/${pattern.id}`, headers: { 'if-match': `"${version}"` } });
+    context.store.readSavedDays = () => Promise.reject(new Error('unreadable'));
+    expect(codeOf(await remove(2))).toBe('CONFLICT');
+    expect(codeOf(await remove(1))).toBe('RETENTION_UNAVAILABLE');
+    expect(context.store.patternEvents).toHaveLength(1);
+    context.store.readSavedDays = () => Promise.resolve({ version: 2, days: 3 });
+    const answer = (await remove(1)).json() as { deletedAt: string; purgeAfter: string };
+    expect(Date.parse(answer.purgeAfter) - Date.parse(answer.deletedAt)).toBe(3 * 86_400_000);
+    await context.app.close();
+  });
+
   it('answers NOT_FOUND for a second delete, and for another person\'s pattern, an id that is not a uuid and a preset\'s id', async () => {
     const first = await patternApp();
     const pattern = await saved(first);

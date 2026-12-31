@@ -1393,7 +1393,7 @@ export function buildOpenApiDocument(
           operationId: 'deleteInvestigation',
           summary: 'Delete an investigation of the caller, restorable until its purge date',
           description:
-            "Writes Postgres only; no source is read. If-Match carries the investigation's version as a quoted whole number. The investigation leaves every ordinary list and every route except restore and the deleted list: deleted_at is the database time, purge_after is that time plus the configured number of days (retention.deleted_investigations_days, 30 by default) and the version goes up by one. The status, the draft, the named views and the last-edited time are not touched. It works whatever the status. An investigation that is already deleted, another user's or unknown is NOT_FOUND.",
+            "Writes Postgres only; no source is read. If-Match carries the investigation's version as a quoted whole number. The investigation leaves every ordinary list and every route except restore and the deleted list: deleted_at is the database time, purge_after is that time plus the days in force (retention.deleted_investigations_days of the mapping file, else the value an Administrator saved, else 30) and the version goes up by one. The status, the draft, the named views and the last-edited time are not touched. It works whatever the status. An investigation that is already deleted, another user's or unknown is NOT_FOUND.",
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'If-Match', in: 'header', required: true, description: "The investigation's version as a quoted whole number", schema: { type: 'string', pattern: '^\"[1-9][0-9]{0,9}\"$' } },
@@ -1404,7 +1404,7 @@ export function buildOpenApiDocument(
             '404': { description: 'No such investigation of this caller that is not already deleted', content: jsonBody('ErrorResponse') },
             '409': { description: 'CONFLICT: the version sent is stale', content: jsonBody('ErrorResponse') },
             '500': { description: 'The investigation could not be deleted', content: jsonBody('ErrorResponse') },
-            '503': { description: 'The delete could not be recorded, so nothing was deleted (AUDIT_UNAVAILABLE)', content: jsonBody('ErrorResponse') },
+            '503': { description: 'The delete could not be recorded (AUDIT_UNAVAILABLE), or the saved retention could not be read (RETENTION_UNAVAILABLE); nothing was deleted', content: jsonBody('ErrorResponse') },
           },
         },
       },
@@ -1875,7 +1875,7 @@ export function buildOpenApiDocument(
             { name: 'If-Match', in: 'header', required: true, schema: { type: 'string' }, description: 'The pattern\'s version, as `"<version>"`' },
           ],
           description:
-            'Deletes the caller\'s own pattern: it is no longer listed or readable, and it is removed for good after `retention.deleted_investigations_days` (30 by default). The pattern\'s version is the `If-Match` header; a stale one is `CONFLICT`. Only the creator may delete it: another person\'s shared pattern is `ACCESS_DENIED`; a deleted pattern, another person\'s private pattern and an identifier that is not a pattern\'s answer `NOT_FOUND`. The event of the delete is recorded in the same transaction. Reads no source.',
+            'Deletes the caller\'s own pattern: it is no longer listed or readable, and it is removed for good after the days in force at the delete (`retention.deleted_investigations_days`, 30 by default). The pattern\'s version is the `If-Match` header; a stale one is `CONFLICT`. Only the creator may delete it: another person\'s shared pattern is `ACCESS_DENIED`; a deleted pattern, another person\'s private pattern and an identifier that is not a pattern\'s answer `NOT_FOUND`. The event of the delete is recorded in the same transaction. Reads no source.',
           responses: {
             '200': { description: 'The pattern\'s id, its version after the delete, and when it is removed for good; with `ETag`', content: jsonBody('DeletePatternResponse') },
             '400': { description: 'A missing or malformed `If-Match`, a body or a query string', content: jsonBody('ErrorResponse') },
@@ -1884,7 +1884,7 @@ export function buildOpenApiDocument(
             '409': { description: 'CONFLICT: the pattern was changed elsewhere; reload it', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests from this person in the last minute: details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait', content: jsonBody('ErrorResponse') },
             '500': { description: 'The answer could not be built', content: jsonBody('ErrorResponse') },
-            '503': { description: 'The delete could not be recorded, so nothing was deleted (`AUDIT_UNAVAILABLE`)', content: jsonBody('ErrorResponse') },
+            '503': { description: 'The delete could not be recorded (`AUDIT_UNAVAILABLE`), or the saved retention could not be read (`RETENTION_UNAVAILABLE`); nothing was deleted', content: jsonBody('ErrorResponse') },
           },
         },
       },

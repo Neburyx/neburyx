@@ -140,7 +140,8 @@ export type TitleChangeResult = { readonly outcome: 'renamed' | 'unchanged'; rea
 export type StatusChangeResult = { readonly outcome: 'changed' | 'unchanged'; readonly row: InvestigationRow } | { readonly outcome: 'conflict' } | { readonly outcome: 'not-allowed' } | { readonly outcome: 'not-found' };
 
 export interface DeleteChange extends InvestigationChange {
-  readonly retentionDays: number;
+  /** The days the row stays restorable, asked on this transaction once the row is known to be theirs and unchanged. */
+  readonly retentionDays: (transaction: AuditTransaction) => Promise<number>;
   /** Runs inside the transaction before it commits, with the row as deleted; a throw rolls the delete back. */
   readonly beforeCommit: (row: InvestigationRow, transaction: AuditTransaction) => Promise<void>;
 }
@@ -808,17 +809,19 @@ export async function changeInvestigationStatus(pool: pg.Pool, change: StatusCha
 
 export async function deleteInvestigation(pool: pg.Pool, change: DeleteChange): Promise<DeleteResult> {
   return inTransaction(pool, async (client) => {
+    const held = await client.query<{ version: number }>(`SELECT version FROM investigations WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL FOR UPDATE`, [change.investigationId, change.ownerId]);
+    const [current] = held.rows;
+    if (current === undefined) return { outcome: 'not-found' };
+    if (current.version !== change.expectedVersion) return { outcome: 'conflict' };
+    const days = await change.retentionDays(client);
     const updated = await client.query<InvestigationRecord & { deleted_at: Date; purge_after: Date }>(
-      `UPDATE investigations SET deleted_at = now(), purge_after = now() + make_interval(days => $4), deleted_by = $2, version = version + 1
-       WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL AND version = $3
+      `UPDATE investigations SET deleted_at = now(), purge_after = now() + make_interval(days => $3), deleted_by = $2, version = version + 1
+       WHERE id = $1
        RETURNING ${COLUMNS}, deleted_at, purge_after`,
-      [change.investigationId, change.ownerId, change.expectedVersion, change.retentionDays],
+      [change.investigationId, change.ownerId, days],
     );
     const [record] = updated.rows;
-    if (record === undefined) {
-      const live = await client.query(`SELECT 1 FROM investigations WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL`, [change.investigationId, change.ownerId]);
-      return live.rowCount === 0 ? { outcome: 'not-found' } : { outcome: 'conflict' };
-    }
+    if (record === undefined) throw new Error('the deleted investigation was not returned');
     const row = rowOf(record);
     await change.beforeCommit(row, client);
     return { outcome: 'deleted', row, deletedAt: record.deleted_at.toISOString(), purgeAfter: record.purge_after.toISOString() };

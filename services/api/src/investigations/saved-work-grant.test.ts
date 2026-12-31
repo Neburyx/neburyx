@@ -41,7 +41,7 @@ async function seeded(overrides: Partial<InvestigationRow>): Promise<MemoryAppSt
     store.drafts.push({ id: draft, version: 1, notes: 'a private note', basedOnViewId: null, mappingHash: demo?.configHash ?? '', layout: documents.layout, queryContext: documents.queryContext, investigationId, contentHash: contentHashOf(documents) });
   }
   store.namedViews.push({ id: VIEW, investigationId: ID, name: 'Earlier look', notes: null, layout: documents.layout, queryContext: documents.queryContext, contentHash: contentHashOf(documents), mappingHash: demo?.configHash ?? '', createdAt: '2026-11-05T10:00:00.000Z', version: 1 });
-  await store.deleteInvestigation({ investigationId: DELETED, ownerId: ME, expectedVersion: overrides.version ?? 1, retentionDays: 36_500, beforeCommit: async () => undefined });
+  await store.deleteInvestigation({ investigationId: DELETED, ownerId: ME, expectedVersion: overrides.version ?? 1, retentionDays: async () => 36_500, beforeCommit: async () => undefined });
   return store;
 }
 

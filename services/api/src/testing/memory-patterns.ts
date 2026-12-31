@@ -143,7 +143,7 @@ export function memoryPatterns(options: MemoryPatternOptions = {}): MemoryPatter
       if (held.version !== deletion.expectedVersion) return { outcome: 'conflict' };
       const at = stamp();
       const row: PatternRow = { ...held, updatedAt: at, version: held.version + 1 };
-      const purgeAfter = new Date(Date.parse(at) + deletion.retentionDays * 86_400_000).toISOString();
+      const purgeAfter = new Date(Date.parse(at) + (await deletion.retentionDays({ query: () => Promise.resolve({ rows: [] }) })) * 86_400_000).toISOString();
       await commit([{ id: uuidv7(), sourceId: row.sourceId, patternId: row.id, actorId: deletion.ownerId, action: 'deleted', version: row.version }], context, () => {
         replace(row);
         deleted.set(row.id, { deletedAt: at, purgeAfter });

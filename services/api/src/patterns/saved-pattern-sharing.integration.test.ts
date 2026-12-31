@@ -123,7 +123,7 @@ describe('sharing in Postgres', () => {
     if (shared.outcome !== 'changed') throw new Error('not shared');
     expect(await context.store.changePattern({ id: row.id, ownerId: context.b.id, expectedVersion: 2, name: 'Mine' }, context.ctx(context.b))).toEqual({ outcome: 'not-found' });
     expect(await context.store.changePattern({ id: row.id, ownerId: context.b.id, expectedVersion: 2, visibility: 'private', action: 'unshared' }, context.ctx(context.b))).toEqual({ outcome: 'not-found' });
-    expect(await context.store.deletePattern({ id: row.id, ownerId: context.b.id, expectedVersion: 2, retentionDays: 30 }, context.ctx(context.b))).toEqual({ outcome: 'not-found' });
+    expect(await context.store.deletePattern({ id: row.id, ownerId: context.b.id, expectedVersion: 2, retentionDays: async () => 30 }, context.ctx(context.b))).toEqual({ outcome: 'not-found' });
     expect(await rows(context.seeded.database.ownerUrl, `SELECT name, visibility, version, deleted_at FROM saved_patterns WHERE id = $1`, [row.id])).toEqual([{ name: 'My ring', visibility: 'shared', version: 2, deleted_at: null }]);
   });
 
@@ -135,7 +135,7 @@ describe('sharing in Postgres', () => {
     const shared = await shareAs(context, context.a, row, 'shared');
     if (shared.outcome !== 'changed') throw new Error('not shared');
     expect((await context.store.readRunnablePattern(row.id, context.b.id))?.id).toBe(row.id);
-    await context.store.deletePattern({ id: row.id, ownerId: context.a.id, expectedVersion: 2, retentionDays: 30 }, context.ctx(context.a));
+    await context.store.deletePattern({ id: row.id, ownerId: context.a.id, expectedVersion: 2, retentionDays: async () => 30 }, context.ctx(context.a));
     expect(await context.store.readRunnablePattern(row.id, context.b.id)).toBeUndefined();
     expect(await context.store.readRunnablePattern(row.id, context.a.id)).toBeUndefined();
   });
@@ -151,7 +151,7 @@ describe('the list in Postgres with shared patterns', () => {
     const gone = await saveFor(context, context.b, { name: 'B gone' });
     const goneShared = await shareAs(context, context.b, gone, 'shared');
     if (goneShared.outcome !== 'changed') throw new Error('not shared');
-    await context.store.deletePattern({ id: gone.id, ownerId: context.b.id, expectedVersion: 2, retentionDays: 30 }, context.ctx(context.b));
+    await context.store.deletePattern({ id: gone.id, ownerId: context.b.id, expectedVersion: 2, retentionDays: async () => 30 }, context.ctx(context.b));
     const elsewhere = await saveFor(context, context.a, { name: 'A elsewhere', sourceId: context.seeded.otherSourceId });
     await shareAs(context, context.a, elsewhere, 'shared');
     const forB = await context.store.listPatterns({ ownerId: context.b.id, sourceId: context.seeded.sourceId, limit: 10, after: undefined });
@@ -246,6 +246,7 @@ describe('copying in Postgres', () => {
     const service = createSavedPatternService({
       store: { ...context.store, readRunnablePattern },
       mapping,
+      retention: { days: () => Promise.resolve(30), shown: () => Promise.resolve(30) },
       access: communityAccess(mapping),
       references: createStoredReferences(mapping, TEST_KEYS),
       audit: context.audit,
@@ -298,7 +299,7 @@ describe('the two-owner story in Postgres', () => {
     const unshared = await shareAs(context, context.a, changed.row, 'private');
     if (unshared.outcome !== 'changed') throw new Error('not unshared');
     expect((await context.store.listPatterns({ ownerId: context.b.id, sourceId: context.seeded.sourceId, limit: 10, after: undefined })).rows.map((row) => row.name)).toEqual(['Ring (copy)']);
-    const deleted = await context.store.deletePattern({ id: original.id, ownerId: context.a.id, expectedVersion: 4, retentionDays: 30 }, context.ctx(context.a));
+    const deleted = await context.store.deletePattern({ id: original.id, ownerId: context.a.id, expectedVersion: 4, retentionDays: async () => 30 }, context.ctx(context.a));
     expect(deleted.outcome).toBe('deleted');
     await rows(context.seeded.database.ownerUrl, `UPDATE saved_patterns SET purge_after = now() - interval '1 day' WHERE id = $1`, [original.id]);
     expect(await context.store.purgeExpiredPatterns(() => Promise.resolve())).toBe(1);

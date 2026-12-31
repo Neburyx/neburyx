@@ -90,7 +90,7 @@ describe('the names of a person’s patterns in Postgres', () => {
     await saved(context, context.b, 'Ring');
     await saved(context, context.a, 'Ring', context.seeded.otherSourceId);
     expect((await save(context, context.a, 'Ring')).outcome).toBe('name-taken');
-    const deleted = await context.store.deletePattern({ id: first.id, ownerId: context.a.id, expectedVersion: 1, retentionDays: 30 }, context.ctx(context.a));
+    const deleted = await context.store.deletePattern({ id: first.id, ownerId: context.a.id, expectedVersion: 1, retentionDays: async () => 30 }, context.ctx(context.a));
     expect(deleted.outcome).toBe('deleted');
     expect((await save(context, context.a, 'Ring')).outcome).toBe('saved');
   });
