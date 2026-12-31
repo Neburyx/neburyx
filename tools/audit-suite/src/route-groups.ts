@@ -105,6 +105,7 @@ export const ROUTE_GROUPS = {
       'POST /v1/summary',
       'POST /v1/assistant/turns',
       'PUT /v1/admin/settings/:key',
+      'PUT /v1/admin/policies/limits',
       'GET /v1/assistant/investigations/:id/thread',
       'GET /v1/assistant/threads',
       'POST /v1/assistant/threads/lookup',

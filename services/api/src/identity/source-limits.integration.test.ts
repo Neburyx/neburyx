@@ -87,3 +87,50 @@ describe('the saved limits of a source', () => {
     expect(adminSourcesResponseSchema.parse(table.json()).items.map(({ limits }) => limits)).toEqual([null, null]);
   });
 });
+
+const saving = (sourceId: string, limits: object, expectedVersion: number) => ({ method: 'PUT', url: '/v1/admin/policies/limits', payload: { sourceId, limits, expectedVersion } }) as const;
+
+describe('a save of the limits of a source', () => {
+  const stored = (site: Awaited<ReturnType<typeof install>>) => site.sql('SELECT source_id, version, max_hops, max_page, updated_by FROM source_limits ORDER BY source_id, version');
+  const changeEvents = (site: Awaited<ReturnType<typeof install>>) => site.sql("SELECT actor_id, source_id, detail FROM audit_events WHERE action = 'admin.limits.update' AND result = 'success' ORDER BY source_id, detail->'limitsChange'->>'version'");
+
+  it.each(MODES)('commits one version and one event for its source alone, in %s', async (mode) => {
+    const { site, person, read } = await signedInAdministrator(mode);
+    const saved = await site.call(person, saving('demo', { maxHops: 2 }, 0));
+    expect([saved.statusCode, saved.json()], saved.body).toEqual([200, { sourceId: 'demo', version: 1 }]);
+    expect(await stored(site)).toEqual([{ source_id: 'demo', version: 1, max_hops: 2, max_page: 50, updated_by: person.userId }]);
+    expect(await changeEvents(site)).toEqual([{ actor_id: person.userId, source_id: 'demo', detail: { limitsChange: { version: 1, changes: [{ key: 'maxHops', from: 4, to: 2 }] } } }]);
+    expect((await read('demo')).limits.find(({ key }) => key === 'maxHops')).toMatchObject({ value: 2, origin: 'saved' });
+    expect((await read(OTHER)).history.items).toEqual([]);
+
+    const again = await site.call(person, saving('demo', { maxHops: 2 }, 1));
+    expect([again.statusCode, again.json()], again.body).toEqual([200, { sourceId: 'demo', version: 1 }]);
+    expect((await site.call(person, saving(HELD_BACK, { maxHops: 2 }, 0))).statusCode).toBe(404);
+    expect(await stored(site)).toHaveLength(1);
+    expect(await changeEvents(site)).toHaveLength(1);
+  });
+
+  it('stores one of two saves made at once from the same version, the first ones too', async () => {
+    const { site, person } = await signedInAdministrator('user_based');
+    for (const version of [0, 1]) {
+      const answers = await Promise.all([site.call(person, saving('demo', { maxHops: 2 + version }, version)), site.call(person, saving('demo', { maxPage: 20 + version }, version))]);
+      expect(answers.map(({ statusCode }) => statusCode).sort(), answers.map(({ body }) => body).join()).toEqual([200, 409]);
+      expect(answers.find(({ statusCode }) => statusCode === 409)?.json().error.code).toBe('CONFLICT');
+    }
+    expect(await stored(site)).toHaveLength(2);
+    expect(await changeEvents(site)).toHaveLength(2);
+  });
+
+  it('is not made when its event cannot be written, and a second try adds one version', async () => {
+    const { site, person } = await signedInAdministrator('user_based');
+    await site.sql("CREATE FUNCTION test_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action = 'admin.limits.update' THEN RAISE EXCEPTION 'refused by the test'; END IF; RETURN NEW; END $$");
+    await site.sql('CREATE TRIGGER test_refuse BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION test_refuse()');
+    const unrecorded = await site.call(person, saving('demo', { maxHops: 2 }, 0));
+    expect([unrecorded.statusCode, unrecorded.json().error.code], unrecorded.body).toEqual([503, 'AUDIT_UNAVAILABLE']);
+    expect(await stored(site)).toEqual([]);
+    await site.sql('DROP TRIGGER test_refuse ON audit_events');
+    expect((await site.call(person, saving('demo', { maxHops: 2 }, 0))).statusCode).toBe(200);
+    expect(await stored(site)).toHaveLength(1);
+    expect(await changeEvents(site)).toHaveLength(1);
+  });
+});

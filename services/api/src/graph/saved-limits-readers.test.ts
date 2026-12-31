@@ -50,6 +50,7 @@ const storeOf = (row: Row, sourceId = source.id): SourceLimitsStore => ({
     return new Map(row.current === undefined ? [] : [[sourceId, row.current]]);
   },
   versions: async () => [],
+  save: async () => ({ outcome: 'stale' }),
 });
 
 /** The services and the gate over one store of saved limits, and a probe that counts `matches`. */

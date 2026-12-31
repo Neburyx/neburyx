@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ADMIN_LIMITS_HISTORY_PAGE, adminLimitKeys, adminLimitsQuerySchema, adminLimitsResponseSchema, type AdminLimitVersion, type AuditSink, type ProfileExtension, type SavedLimitsVersion } from '@neburyx/contracts';
+import { ADMIN_LIMITS_HISTORY_PAGE, adminLimitKeys, adminLimitsQuerySchema, adminLimitsResponseSchema, adminLimitsWriteRequestSchema, adminLimitsWriteResponseSchema, type AdminLimitVersion, type AuditSink, type ProfileExtension, type SavedLimitsVersion } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
@@ -9,6 +9,7 @@ import type { SourceAccess } from '../investigations/source-access.js';
 import { resolvedLimits } from '../mapping/limits.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Principal, Seams } from '../seams/seams.js';
+import { ADMIN_LIMITS_UPDATE_ACTION, saveLimits } from './admin-limits-save.js';
 
 export const ADMIN_LIMITS_PATH = '/v1/admin/policies/limits';
 const ADMIN_LIMITS_AUDIT_ACTION = 'admin.limits.read';
@@ -24,6 +25,10 @@ export interface AdminLimitsDeps {
   readonly logger: Pick<FastifyBaseLogger, 'warn'>;
   readonly cursors: CursorCodec;
   readonly savedLimits: ProfileExtension['sourceLimits'];
+  /** The trail a save is recorded in, through the save's own transaction. */
+  readonly changeAudit: AuditSink;
+  /** Looks at the person again, as the last thing before a save is kept. */
+  readonly beforeWriteOf: (request: FastifyRequest) => () => Promise<void>;
 }
 
 /** Each shown version against the one before it. `found` holds one version more than is shown, where there is one. */
@@ -36,7 +41,7 @@ function changesOf(found: readonly SavedLimitsVersion[]): AdminLimitVersion[] {
 }
 
 export function registerAdminLimits(app: FastifyInstance, deps: AdminLimitsDeps): void {
-  app.get(ADMIN_LIMITS_PATH, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+  const administratorOf = async (request: FastifyRequest): Promise<Principal> => {
     const principal = deps.principalOf(request);
     const action = 'access.denied';
     if (!deps.signsIn || principal.grantsVersion === undefined) {
@@ -44,6 +49,11 @@ export function registerAdminLimits(app: FastifyInstance, deps: AdminLimitsDeps)
       throw new AppError('ACCESS_DENIED');
     }
     await requireAdministrator({ policy: deps.seams.policy, refusalAudit: deps.seams.audit, logger: deps.logger }, { principal, traceId: request.id, action });
+    return principal;
+  };
+
+  app.get(ADMIN_LIMITS_PATH, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const principal = await administratorOf(request);
     const query = adminLimitsQuerySchema.safeParse(request.query);
     if (!query.success) throw new AppError('INVALID_REQUEST');
     const { sourceId, cursor } = query.data;
@@ -84,5 +94,21 @@ export function registerAdminLimits(app: FastifyInstance, deps: AdminLimitsDeps)
     const answer = adminLimitsResponseSchema.parse({ sourceId, version: current?.version ?? 0, limits: resolvedLimits(source, current), history });
     await recordDelivery(deps.durableAudit, { actorId: principal.id, actorRole: principal.role, action: ADMIN_LIMITS_AUDIT_ACTION, result: 'success', sourceId, traceId: request.id }, deps.logger);
     return answer;
+  });
+
+  app.put(ADMIN_LIMITS_PATH, { config: { permission: 'principal' } }, async (request) => {
+    const principal = await administratorOf(request);
+    const body = adminLimitsWriteRequestSchema.safeParse(request.body);
+    if (Object.keys(request.query as object).length > 0 || !body.success) throw new AppError('INVALID_REQUEST');
+    const { sourceId } = body.data;
+    await deps.access.requireView({ traceId: request.id, principal, sourceId, auditAction: ADMIN_LIMITS_UPDATE_ACTION });
+    const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
+    if (source === undefined) throw new AppError('NOT_FOUND');
+    const store = deps.savedLimits?.();
+    if (store === undefined) {
+      deps.logger.warn({ event: 'admin.saved_limits_unavailable', traceId: request.id }, 'saved source limits are unavailable');
+      throw new AppError('INTERNAL_ERROR');
+    }
+    return adminLimitsWriteResponseSchema.parse(await saveLimits({ store, source, principal, traceId: request.id, request: body.data, changeAudit: deps.changeAudit, look: deps.beforeWriteOf(request) }));
   });
 }

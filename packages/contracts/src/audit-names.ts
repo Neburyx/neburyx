@@ -8,6 +8,7 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'admin-sources.stored-check': 'Read stored admin source check',
   'admin.grants.update': 'Updated permissions',
   'admin.limits.read': 'Viewed query limits',
+  'admin.limits.update': 'Changed query limits',
   'admin.settings.update': 'Changed a console setting',
   'agent.run.answer-not-kept': 'Agent run answer not stored',
   'agent.run.cancel': 'Tried to cancel agent run',

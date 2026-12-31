@@ -241,7 +241,7 @@ describe('a mode in a build with sign-in code', () => {
         const stores = real.openStores?.(context);
         return { close: async () => stores?.close() };
       },
-      sourceLimits: () => ({ current: async () => new Map(), versions: async () => [] }),
+      sourceLimits: () => ({ current: async () => new Map(), versions: async () => [], save: async () => ({ outcome: 'stale' as const }) }),
       ...more,
     };
   };

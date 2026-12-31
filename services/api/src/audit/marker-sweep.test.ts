@@ -119,6 +119,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/auth/logout', 'auth.signout'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/me/password', 'user.password.change'),
   ...because('its event is written in the transaction that changes the setting, which needs Postgres; identity/admin-settings.integration.test.ts pins the event', 'PUT /v1/admin/settings/:key', 'admin.settings.update'),
+  ...because('its event is written in the transaction that saves the limits, which needs Postgres; identity/source-limits.integration.test.ts pins the event', 'PUT /v1/admin/policies/limits', 'admin.limits.update'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin invite', 'user.invite'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin recovery-link', 'user.password_reset', 'user.authenticator_reset'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin disable', 'user.disable', 'user.invite.revoke'),
@@ -834,6 +835,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   });
   await scenario('GET /v1/exports/:id/download', async () => ok(await send(consoleApp, 'GET', `/v1/exports/${auditExportId}/download`, undefined, { host: 'localhost:8080' })));
   await scenario('GET /v1/admin/users', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/users', undefined, { host: 'localhost:8080' })).body).toContain(marked('name')));
+  await scenario('PUT /v1/admin/policies/limits', () => send(consoleApp, 'PUT', `/v1/admin/policies/limits?${MARKER}=${MARKER}`, { sourceId: MARKER, limits: {}, expectedVersion: 0, [MARKER]: MARKER }, { host: 'localhost:8080' }));
   await scenario('GET /v1/admin/policies/limits', async () => ok(await send(consoleApp, 'GET', '/v1/admin/policies/limits?sourceId=demo', undefined, { host: 'localhost:8080' })));
   const credentials = { name: `${MARKER}@example.test`, password: marked('password phrase') };
   // the shape of a token or a challenge, so the request is read and not only refused for its form

@@ -55,6 +55,7 @@ export const ROUTE_CASES = {
   'GET /v1/auth/oidc/callback': ['auth.signin'],
   'DELETE /v1/investigations/:id': ['investigation.delete'],
   'PUT /v1/admin/settings/:key': ['admin.settings.update'],
+  'PUT /v1/admin/policies/limits': ['admin.limits.update'],
   'PUT /v1/investigations/:id': ['graph.read_refs'],
   'PUT /v1/investigations/:id/draft': ['graph.read_refs'],
   'POST /v1/investigations/:id/status': ['investigation.close', 'investigation.archive', 'investigation.reopen'],

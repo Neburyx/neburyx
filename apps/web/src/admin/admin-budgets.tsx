@@ -12,20 +12,21 @@ import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, overviewSources, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { COPY } from '../sources/copy.js';
 import { ChangeRow } from './change-list.js';
+import { LIMIT_NAMES } from './limit-names.js';
 import './admin-budgets.css';
 
 const count = (value: number) => value.toLocaleString('en-US');
 const seconds = (value: number) => `${value / 1000} s`;
 
 const LIMITS: Record<AdminLimitKey, { readonly label: string; readonly short: string; readonly format: (value: number) => string; readonly note?: string }> = {
-  maxPage: { label: 'Neighbors per expansion page', short: 'Neighbors per page', format: count },
-  maxHops: { label: 'Max hops for paths', short: 'Max hops', format: count },
-  timeoutMs: { label: 'Request timeout', short: 'Timeout', format: seconds },
-  pathResultsCap: { label: 'Path results cap', short: 'Path results cap', format: count },
-  userConcurrency: { label: 'Concurrent reads per user', short: 'Concurrent reads per user', format: count, note: 'per source, per user' },
-  sourceConcurrency: { label: 'Concurrent reads per source', short: 'Concurrent reads per source', format: count, note: 'all users together' },
-  queueWaitMs: { label: 'Wait for a read slot', short: 'Slot wait', format: seconds, note: 'then "source busy, retry"' },
-  heavyOpThreshold: { label: 'Heavy-operation warning threshold', short: 'Warning threshold', format: count, note: 'matches before a read asks to be confirmed' },
+  maxPage: { label: LIMIT_NAMES.maxPage, short: 'Neighbors per page', format: count },
+  maxHops: { label: LIMIT_NAMES.maxHops, short: 'Max hops', format: count },
+  timeoutMs: { label: LIMIT_NAMES.timeoutMs, short: 'Timeout', format: seconds },
+  pathResultsCap: { label: LIMIT_NAMES.pathResultsCap, short: 'Path results cap', format: count },
+  userConcurrency: { label: LIMIT_NAMES.userConcurrency, short: 'Concurrent reads per user', format: count, note: 'per source, per user' },
+  sourceConcurrency: { label: LIMIT_NAMES.sourceConcurrency, short: 'Concurrent reads per source', format: count, note: 'all users together' },
+  queueWaitMs: { label: LIMIT_NAMES.queueWaitMs, short: 'Slot wait', format: seconds, note: 'then "source busy, retry"' },
+  heavyOpThreshold: { label: LIMIT_NAMES.heavyOpThreshold, short: 'Warning threshold', format: count, note: 'matches before a read asks to be confirmed' },
 };
 
 const ORIGINS: Record<AdminLimit['origin'], string> = {

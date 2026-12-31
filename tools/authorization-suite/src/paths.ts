@@ -101,6 +101,7 @@ export const RELEASING_NOTHING: Readonly<Record<string, string>> = {
   'GET /v1/admin/policies/limits': 'the limits configured and saved for a source and who saved them, read from the mapping file and the application’s own database',
   'GET /v1/admin/settings': 'the console’s switches and their latest changes, read from the deployment’s settings and the application’s own database',
   'PUT /v1/admin/settings/:key': 'writes one switch of the console and answers it',
+  'PUT /v1/admin/policies/limits': 'saves the limits of one source to the application’s own database and answers the version alone; nothing of the source is read',
 };
 
 export const CONCERNS: readonly string[] = ['source grant', 'role', 'hidden types', 'derived links', 'counts', 'masked values', 'conditions on a masked property', 'access changed since'];

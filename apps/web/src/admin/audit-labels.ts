@@ -1,4 +1,5 @@
 import { actionName, ACTION_NAMES, ADMIN_AUDIT_MAX_DAYS, AUDIT_ROLE_NAMES, type AdminAuditDetail, type AdminAuditEvent } from '@neburyx/contracts';
+import { LIMIT_NAMES } from './limit-names.js';
 
 export { actionName };
 
@@ -24,6 +25,8 @@ const FIELD_NAMES: Readonly<Record<AdminAuditDetail['field'], string>> = {
   shownEntityTypes: 'Entity types now shown', shownRelationshipTypes: 'Relationship types now shown', investigations: 'Investigations', month: 'Month', signatures: 'Signature check', status: 'Status asked for',
   change: 'Change', viewSensitive: 'Sensitive values', fromRole: 'Role before', toRole: 'Role after', added: 'Memberships added', removed: 'Memberships ended', cleared: 'Thread cleared', clientAddress: 'Client address',
   settingBefore: 'From', settingAfter: 'To', settingVersion: 'Version',
+  limitsVersion: 'Limits version', maxPage: LIMIT_NAMES.maxPage, maxHops: LIMIT_NAMES.maxHops, timeoutMs: `${LIMIT_NAMES.timeoutMs} (ms)`, pathResultsCap: LIMIT_NAMES.pathResultsCap, userConcurrency: LIMIT_NAMES.userConcurrency,
+  sourceConcurrency: LIMIT_NAMES.sourceConcurrency, queueWaitMs: `${LIMIT_NAMES.queueWaitMs} (ms)`, heavyOpThreshold: LIMIT_NAMES.heavyOpThreshold,
 };
 
 export function detailName({ field, role }: AdminAuditDetail): string {

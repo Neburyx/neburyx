@@ -143,6 +143,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/investigations/:id/checked-lists': { releases: 'application', events: [...durable('graph.read_refs'), ...privileged('checked-list.save')] },
   'GET /v1/investigations/:id/checked-list': { releases: 'source', events: durable('graph.read_refs', 'checked-list.read') },
   'GET /v1/admin/policies/limits': { releases: 'application', events: durable('admin.limits.read') },
+  'PUT /v1/admin/policies/limits': { releases: 'application', events: privileged('admin.limits.update'), note: 'the event is written in the save’s own transaction: nothing of the source is read' },
 };
 
 /** Every command of the `neburyx` command line, by its words. */

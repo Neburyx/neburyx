@@ -276,6 +276,7 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'GET /v1/evidence-packs': 'reads no source',
   'GET /v1/investigations/:id/evidence-packs': 'reads no source',
   'GET /v1/admin/policies/limits': 'reads no source',
+  'PUT /v1/admin/policies/limits': 'reads no source',
   'GET /v1/sources': 'reads no source',
   'GET /v1/admin/users': 'reads no source',
   'GET /v1/admin/sources': 'reads no source',

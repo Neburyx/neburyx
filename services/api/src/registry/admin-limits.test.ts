@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { adminLimitsResponseSchema, type SourceLimitsStore } from '@neburyx/contracts';
+import { adminLimitsResponseSchema, type SavedLimits, type SourceLimitsStore } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -28,9 +28,12 @@ interface Run {
   readonly auditDown?: boolean;
   readonly store?: SourceLimitsStore;
   readonly cursors?: CursorCodec;
+  /** Sent as a save in place of the read. */
+  readonly payload?: object;
+  readonly changeDown?: boolean;
 }
 
-async function read({ person = admin, after = person, url = `${URL_PATH}?sourceId=demo`, offline = false, mode = 'user_based', auditDown = false, store, cursors }: Run = {}) {
+async function read({ person = admin, after = person, url = `${URL_PATH}?sourceId=demo`, offline = false, mode = 'user_based', auditDown = false, store, cursors, payload, changeDown = false }: Run = {}) {
   const webRoot = makeWebRoot();
   const mapping = hiddenMapping({ uri: 'neo4j+s://graph.example.test:7012', auth: { kind: 'basic', username_env: 'DEMO_USER', password_env: 'SECRET_SENTINEL' }, budgets: { timeout_ms: 8000 } }, mode === 'none' ? undefined : authBlockOf(mode));
   const events: object[] = [];
@@ -53,6 +56,12 @@ async function read({ person = admin, after = person, url = `${URL_PATH}?sourceI
           events.push(event);
         },
       },
+      privilegedAudit: {
+        record: async (event) => {
+          if (changeDown) throw new Error('down');
+          events.push(event);
+        },
+      },
       readAudit: {
         record: async (event) => {
           if (offline) throw new Error('down');
@@ -62,7 +71,8 @@ async function read({ person = admin, after = person, url = `${URL_PATH}?sourceI
     },
   });
   try {
-    const result = await app.inject({ method: 'GET', url, headers: { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' } });
+    const headers = { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' };
+    const result = await app.inject(payload === undefined ? { method: 'GET', url, headers } : { method: 'PUT', url, headers, payload });
     expect(result.headers['cache-control']).toBe('no-store');
     expect(result.body).not.toMatch(SECRET);
     return { result, events };
@@ -142,7 +152,7 @@ describe('the limits of one source for an Administrator', () => {
     let now = 1_000_000;
     const cursors = createCursorCodec({ key: Buffer.alloc(32, 7), clock: () => now });
     const version = (number: number) => ({ version: number, updatedBy: 'Synthetic Person', updatedAt: '2026-01-01T00:00:00.000Z', values: { maxPage: 20, maxHops: 4, timeoutMs: 6000, pathResultsCap: 5, userConcurrency: 2, sourceConcurrency: 32, queueWaitMs: 2000, heavyOpThreshold: 500 } });
-    const store: SourceLimitsStore = { current: async () => new Map([['demo', version(12)]]), versions: async (_sourceId, { before }) => Array.from({ length: (before ?? 13) - 1 }, (_, index) => version((before ?? 13) - 1 - index)).slice(0, 11) };
+    const store: SourceLimitsStore = { current: async () => new Map([['demo', version(12)]]), versions: async (_sourceId, { before }) => Array.from({ length: (before ?? 13) - 1 }, (_, index) => version((before ?? 13) - 1 - index)).slice(0, 11), save: async () => ({ outcome: 'stale' }) };
     const first = await read({ store, cursors });
     const cursor = encodeURIComponent(adminLimitsResponseSchema.parse(first.result.json()).history.nextCursor ?? '');
     const url = `${URL_PATH}?sourceId=demo&cursor=${cursor}`;
@@ -155,5 +165,125 @@ describe('the limits of one source for an Administrator', () => {
       expect(result.json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
       expect(result.body).not.toMatch(/timeoutMs|history/);
     }
+  });
+});
+
+const FILLED: SavedLimits['values'] = { maxPage: 50, maxHops: 4, timeoutMs: 8000, pathResultsCap: 25, userConcurrency: 2, sourceConcurrency: 32, queueWaitMs: 2000, heavyOpThreshold: 500 };
+
+/** A store in memory that keeps the rules of the real one: the version first, and nothing kept when the work before the commit fails. */
+function memoryLimits(current?: SavedLimits) {
+  const rows: SavedLimits[] = current === undefined ? [] : [current];
+  const store: SourceLimitsStore = {
+    current: async () => new Map(rows.length === 0 ? [] : [['demo', rows.at(-1) as SavedLimits]]),
+    versions: async () => [],
+    save: async ({ expectedVersion, next, beforeCommit }) => {
+      const newest = rows.at(-1);
+      if ((newest?.version ?? 0) !== expectedVersion) return { outcome: 'stale' };
+      const values = next(newest);
+      if (values === undefined) return { outcome: 'unchanged', version: expectedVersion };
+      await beforeCommit({ query: () => Promise.reject(new Error('not used')) } as never);
+      rows.push({ version: expectedVersion + 1, values });
+      return { outcome: 'saved', version: expectedVersion + 1 };
+    },
+  };
+  return { rows, store };
+}
+
+const save = async (limits: object, { expectedVersion = 0, saved, ...run }: Run & { expectedVersion?: number; saved?: SavedLimits } = {}) => {
+  const memory = memoryLimits(saved);
+  const answered = await read({ store: memory.store, url: URL_PATH, payload: { sourceId: 'demo', limits, expectedVersion }, ...run });
+  return { ...answered, rows: memory.rows };
+};
+
+describe('saving the limits of one source', () => {
+  it.each(['sso', 'user_based'] as const)('stores the first version with the values in force and records only what changed, in %s mode', async (mode) => {
+    const { result, events, rows } = await save({ maxPage: 20 }, authBlockOf(mode));
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json()).toEqual({ sourceId: 'demo', version: 1 });
+    expect(rows).toEqual([{ version: 1, values: { ...FILLED, maxPage: 20 } }]);
+    expect(events).toMatchObject([{ action: 'admin.limits.update', result: 'success', sourceId: 'demo', actorId: admin.id, detail: { limitsChange: { version: 1, changes: [{ key: 'maxPage', from: 50, to: 20 }] } } }]);
+    expect(events).toHaveLength(1);
+  });
+
+  it('keeps a stored value above a ceiling lowered since, and checks only what was submitted', async () => {
+    const stored = { version: 3, values: { ...FILLED, timeoutMs: 9500 } };
+    const { result, events, rows } = await save({ maxHops: 3 }, { saved: stored, expectedVersion: 3 });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(rows.at(-1)).toEqual({ version: 4, values: { ...stored.values, maxHops: 3 } });
+    expect(events).toMatchObject([{ detail: { limitsChange: { version: 4, changes: [{ key: 'maxHops', from: 4, to: 3 }] } } }]);
+  });
+
+  it.each([{}, { maxPage: 50 }])('adds no version and no event where nothing changes: %j', async (limits) => {
+    const { result, events, rows } = await save(limits, { saved: { version: 2, values: FILLED }, expectedVersion: 2 });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json()).toEqual({ sourceId: 'demo', version: 2 });
+    expect(rows).toHaveLength(1);
+    expect(events).toHaveLength(0);
+  });
+
+  it.each<[string, object, number]>([
+    ['an older version', { maxPage: 20 }, 1],
+    ['an older version with nothing changed', { maxPage: 50 }, 1],
+    ['an older version with a value that would be refused', { timeoutMs: 9999 }, 1],
+    ['a version not reached yet', { maxPage: 20 }, 3],
+  ])('answers CONFLICT and stores nothing for %s', async (_name, limits, expectedVersion) => {
+    const { result, events, rows } = await save(limits, { saved: { version: 2, values: FILLED }, expectedVersion });
+    expect(result.statusCode, result.body).toBe(409);
+    expect(result.json()).toMatchObject({ error: { code: 'CONFLICT' } });
+    expect(rows).toHaveLength(1);
+    expect(events).toHaveLength(0);
+  });
+
+  it.each<[string, object]>([
+    ['above the file’s ceiling', { timeoutMs: 8001 }],
+    ['above the product’s ceiling', { maxPage: 20_000 }],
+    ['a threshold above the default that bounds a count', { heavyOpThreshold: 501 }],
+    ['more for a person than for the source', { sourceConcurrency: 1 }],
+    ['below one', { maxHops: 0 }],
+    ['a fraction', { maxHops: 1.5 }],
+    ['a limit there is not', { breakerFailures: 3 }],
+  ])('refuses a value %s and stores nothing', async (_name, limits) => {
+    const { result, events, rows } = await save(limits);
+    expect(result.statusCode, result.body).toBe(400);
+    expect(rows).toHaveLength(0);
+    expect(events).toHaveLength(0);
+  });
+
+  it.each<[string, Run]>([
+    ['a query', { url: `${URL_PATH}?sourceId=demo` }],
+    ['another field', { payload: { sourceId: 'demo', limits: {}, expectedVersion: 0, note: 'x' } }],
+    ['no version', { payload: { sourceId: 'demo', limits: {} } }],
+  ])('refuses %s', async (_name, run) => {
+    const { result, rows } = await save({ maxPage: 20 }, run);
+    expect(result.statusCode, result.body).toBe(400);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('keeps nothing when the event cannot be stored', async () => {
+    const { result, rows } = await save({ maxPage: 20 }, { changeDown: true });
+    expect(result.statusCode, result.body).toBe(503);
+    expect(result.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(rows).toHaveLength(0);
+  });
+
+  it.each<[string, Run, number]>([
+    ['a viewer', { person: { ...admin, role: 'viewer' } }, 403],
+    ['an investigator', { person: { ...admin, role: 'investigator' } }, 403],
+    ['a mode where no one signs in', { mode: 'none', person: LOCAL_IDENTITY.principal }, 403],
+    ['a source without a grant', { person: { ...admin, grants: [] } }, 404],
+  ])('refuses %s and stores nothing', async (_name, run, status) => {
+    const { result, events, rows } = await save({ maxPage: 20 }, run);
+    expect(result.statusCode, result.body).toBe(status);
+    expect(events).toMatchObject([{ result: 'denied' }]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it.each<[string, Principal]>([
+    ['the grant', { ...admin, grantsVersion: 2, grants: [] }],
+    ['the role', { ...admin, role: 'viewer' }],
+  ])('keeps nothing when %s is lost before the write', async (_name, after) => {
+    const { result, rows } = await save({ maxPage: 20 }, { after });
+    expect(result.statusCode, result.body).not.toBe(200);
+    expect(rows).toHaveLength(0);
   });
 });

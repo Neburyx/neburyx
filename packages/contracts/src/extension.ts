@@ -1,6 +1,7 @@
 import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
 import type { AdminLimitKey } from './admin-limits.js';
+import type { AuditTransaction } from './audit.js';
 import type { AiFeature } from './admin-settings.js';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
@@ -820,12 +821,28 @@ export interface SavedLimitsVersion extends SavedLimits {
   readonly updatedAt: string;
 }
 
+interface SourceLimitsSave {
+  readonly sourceId: string;
+  /** The version the change was made from, 0 while nothing is saved. */
+  readonly expectedVersion: number;
+  readonly userId: string;
+  /** The values of the next version, from the newest saved one, or none where nothing changes. A throw refuses the save. */
+  readonly next: (current: SavedLimits | undefined) => SavedLimits['values'] | undefined;
+  /** Runs in the write's own transaction, after the row and before the commit: a throw keeps nothing. */
+  readonly beforeCommit: (transaction: AuditTransaction) => Promise<void>;
+}
+
+/** What a save came to: `stale` when the source has another version by now, `unchanged` when there was nothing to write. */
+type SourceLimitsSaved = { readonly outcome: 'saved' | 'unchanged'; readonly version: number } | { readonly outcome: 'stale' };
+
 /** The saved limits of the sources. A read that fails rejects: the caller then says the limits are unavailable and never passes the mapping file's values off as current. */
 export interface SourceLimitsStore {
   /** The newest version of each of these sources; a source with none is absent. */
   readonly current: (sourceIds: readonly string[]) => Promise<ReadonlyMap<string, SavedLimits>>;
   /** At most `limit` versions of a source, newest first, those below `before` where it is given. */
   readonly versions: (sourceId: string, page: { readonly limit: number; readonly before?: number | undefined }) => Promise<readonly SavedLimitsVersion[]>;
+  /** Adds the next version of a source's limits. No version is ever changed or removed. */
+  readonly save: (write: SourceLimitsSave) => Promise<SourceLimitsSaved>;
 }
 
 export interface ProfileExtension {

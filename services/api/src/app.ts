@@ -846,6 +846,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     logger: options.logger,
     cursors: listCursors,
     savedLimits: options.identity?.sourceLimits,
+    changeAudit: privilegedAuditOf(options.seams ?? communitySeams()),
+    beforeWriteOf,
   });
 
   /** What the AI features can do as the environment and the extension have them. */

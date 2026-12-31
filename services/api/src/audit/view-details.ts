@@ -129,6 +129,11 @@ function typeRulesParts(rules: Shape<'typeRules'>): Parts {
 }
 
 function partsOf(detail: AuditDetail): Parts {
+  if ('limitsChange' in detail && detail.limitsChange !== undefined) {
+    // numbers of the console alone: they name nothing of the source
+    const { version, changes } = detail.limitsChange;
+    return { open: [['limitsVersion', version], ...changes.map(({ key, from, to }) => [key, `${from ?? 'none'} to ${to}`] as const)] };
+  }
   if ('ai' in detail && detail.ai !== undefined) return aiParts(detail.ai);
   if ('summary' in detail && detail.summary !== undefined) return summaryParts(detail.summary);
   if ('turn' in detail && detail.turn !== undefined) return turnParts(detail.turn);

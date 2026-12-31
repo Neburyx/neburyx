@@ -22,12 +22,15 @@ export async function readSavedLimits(member: (() => SourceLimitsStore | undefin
 export function resolvedLimits(source: SourceModel, saved?: SavedLimits): AdminLimit[] {
   const declared = new Set(source.declaredLimits);
   return adminLimitKeys.map((key) => {
-    const productCeiling = PRODUCT_CEILINGS[key];
     const mappingCeiling = declared.has(key) ? source.budgets[key] : null;
+    // the threshold has no ceiling of the product, but a count is bounded by the file's or the default, which a saved value may only lower
+    const productCeiling = key === 'heavyOpThreshold' && mappingCeiling === null ? source.budgets.heavyOpThreshold : PRODUCT_CEILINGS[key];
     const bounds = { key, productCeiling, mappingCeiling };
     if (saved === undefined) return { ...bounds, value: source.budgets[key], origin: mappingCeiling === null ? 'default' : 'mapping' };
     const value = Math.min(saved.values[key], mappingCeiling ?? Infinity, productCeiling ?? Infinity);
-    return { ...bounds, value, origin: value === saved.values[key] ? 'saved' : value === mappingCeiling ? 'mapping' : 'ceiling' };
+    // a default that bounds the threshold is named as the default, not as a ceiling of the product
+    const bound = key === 'heavyOpThreshold' ? 'default' : 'ceiling';
+    return { ...bounds, value, origin: value === saved.values[key] ? 'saved' : value === mappingCeiling ? 'mapping' : bound };
   });
 }
 

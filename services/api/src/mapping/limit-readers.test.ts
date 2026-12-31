@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  * many reads it has, so that a new one fails until it is judged.
  */
 const READERS: Readonly<Record<string, readonly [reads: number, source: string]>> = {
-  'mapping/limits.ts': [5, 'the resolver'],
+  'mapping/limits.ts': [6, 'the resolver'],
   'mapping/build.ts': [4, 'file validation'],
   'init/bare-source.ts': [2, 'the bare source of init'],
   'gate/assemble.ts': [8, 'turns a source into the gate’s budgets: the file’s at start, the resolver’s for a read'],

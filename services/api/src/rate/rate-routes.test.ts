@@ -37,7 +37,7 @@ const element = (sourceId: string) => ({ sourceId, ...ref });
 let keyCounter = 0;
 
 interface Call {
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'PUT';
   readonly url: (sourceId: string) => string;
   readonly payload?: (sourceId: string) => unknown;
   readonly headers?: () => Readonly<Record<string, string>>;
@@ -72,6 +72,7 @@ const NOT_COUNTED: Readonly<Record<string, Call>> = {
   me: { method: 'GET', url: () => '/v1/me' },
   sources: { method: 'GET', url: () => '/v1/sources' },
   'administrator limits': { method: 'GET', url: (s) => `/v1/admin/policies/limits?sourceId=${s}` },
+  'administrator limits save': { method: 'PUT', url: () => '/v1/admin/policies/limits', payload: (s) => ({ sourceId: s, limits: { maxHops: 2 }, expectedVersion: 0 }) },
   profile: { method: 'GET', url: (s) => `/v1/sources/${s}/profile` },
   'template list': { method: 'GET', url: (s) => `/v1/templates?sourceId=${s}` },
   'investigation list': { method: 'GET', url: () => '/v1/investigations' },
@@ -265,7 +266,7 @@ const COUNTED_ROUTES = [
   'POST /v1/investigations',
   'POST /v1/sources/:id/test',
 ];
-const UNCOUNTED_ROUTES = ['GET /v1/admin/audit', 'POST /v1/admin/audit/exports', 'GET /v1/admin/users', 'GET /v1/patterns', 'POST /v1/patterns', 'POST /v1/patterns/:id/copy', 'PUT /v1/patterns/:id', 'DELETE /v1/patterns/:id', 'GET /v1/auth/sign-in', 'GET /v1/me', 'GET /v1/ai/status', 'GET /v1/admin/settings', 'PUT /v1/admin/settings/:key', 'GET /v1/evidence-packs', 'GET /v1/investigations/:id/evidence-packs', 'POST /v1/investigations/:id/evidence-packs', 'GET /v1/evidence-packs/:id', 'GET /v1/evidence-packs/:id/download', 'GET /v1/evidence-packs/status', 'GET /v1/watchlists', 'GET /v1/lookup/destinations', 'POST /v1/lookup/deny', 'POST /v1/assistant/turns', 'GET /v1/assistant/investigations/:id/thread', 'POST /v1/assistant/investigations/:id/thread/clear', 'GET /v1/me/preferences', 'PUT /v1/me/preferences', 'GET /v1/sources', 'GET /v1/admin/sources', 'GET /v1/sources/:id/profile', 'GET /v1/templates', 'GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/investigations/:id/oversight', 'PUT /v1/investigations/:id/draft', 'PUT /v1/investigations/:id', 'DELETE /v1/investigations/:id', 'POST /v1/investigations/:id/restore', 'POST /v1/investigations/:id/views/:viewId/delete', 'POST /v1/investigations/:id/status', 'GET /healthz', 'GET /readyz', 'POST /v1/investigations/:id/views', 'POST /v1/investigations/:id/views/:viewId/restore', 'GET /v1/investigations/:id/views', 'GET /v1/views', 'PUT /v1/investigations/:id/views/:viewId', 'GET /v1/admin/policies/limits'];
+const UNCOUNTED_ROUTES = ['GET /v1/admin/audit', 'POST /v1/admin/audit/exports', 'GET /v1/admin/users', 'GET /v1/patterns', 'POST /v1/patterns', 'POST /v1/patterns/:id/copy', 'PUT /v1/patterns/:id', 'DELETE /v1/patterns/:id', 'GET /v1/auth/sign-in', 'GET /v1/me', 'GET /v1/ai/status', 'GET /v1/admin/settings', 'PUT /v1/admin/settings/:key', 'GET /v1/evidence-packs', 'GET /v1/investigations/:id/evidence-packs', 'POST /v1/investigations/:id/evidence-packs', 'GET /v1/evidence-packs/:id', 'GET /v1/evidence-packs/:id/download', 'GET /v1/evidence-packs/status', 'GET /v1/watchlists', 'GET /v1/lookup/destinations', 'POST /v1/lookup/deny', 'POST /v1/assistant/turns', 'GET /v1/assistant/investigations/:id/thread', 'POST /v1/assistant/investigations/:id/thread/clear', 'GET /v1/me/preferences', 'PUT /v1/me/preferences', 'GET /v1/sources', 'GET /v1/admin/sources', 'GET /v1/sources/:id/profile', 'GET /v1/templates', 'GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/investigations/:id/oversight', 'PUT /v1/investigations/:id/draft', 'PUT /v1/investigations/:id', 'DELETE /v1/investigations/:id', 'POST /v1/investigations/:id/restore', 'POST /v1/investigations/:id/views/:viewId/delete', 'POST /v1/investigations/:id/status', 'GET /healthz', 'GET /readyz', 'POST /v1/investigations/:id/views', 'POST /v1/investigations/:id/views/:viewId/restore', 'GET /v1/investigations/:id/views', 'GET /v1/views', 'PUT /v1/investigations/:id/views/:viewId', 'GET /v1/admin/policies/limits', 'PUT /v1/admin/policies/limits'];
 
 describe('every route has a decision', () => {
   it('is either counted or on the list of routes that read no source, so a new route cannot be left out', async () => {

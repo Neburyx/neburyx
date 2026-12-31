@@ -229,6 +229,20 @@ A feature the environment leaves on can also be turned off in the console ([The 
 
 Where a route of an AI feature is mounted, a person whose role may not use AI features (a Viewer) is refused first, with `ACCESS_DENIED` (403) and the reason `role-not-allowed`: before the request is judged against its schema, before an investigation is looked up and before a stored answer is replayed, whether the feature is on, switched off or without a provider. These refusals are audited with the result `denied`. The agent's routes and the saved checked list are refused the same way.
 
+## Saving the limits of a source
+
+`PUT /v1/admin/policies/limits` saves the limits of one source as its next version. The body is `{ sourceId, limits, expectedVersion }`: `limits` holds only the limits the person changed, as whole numbers from 1 (timeouts and waits in milliseconds), and `expectedVersion` is the `version` the read gave, 0 while nothing is saved. It takes no query and answers `{ sourceId, version }`; read the limits again for the values and the history. It is for a signed-in Administrator who may read the source.
+
+A limit that is not sent keeps what the newest version holds, or, with nothing saved, the value in force. A value that is sent may not be above the product ceiling or the mapping file's value, and the warning threshold not above the bound a count stops at. The concurrent reads per user in force after the save may not be above those per source. A save that changes nothing adds no version.
+
+| Refusal | When |
+|---|---|
+| `ACCESS_DENIED` | the person is not an Administrator, or nobody signs in |
+| `NOT_FOUND` | the source is not configured or the person may not read it |
+| `INVALID_REQUEST` | the body is not as above, there is a query, or a value breaks a rule above |
+| `CONFLICT` | the source has another version by now; read it again |
+| `AUDIT_UNAVAILABLE` | the change was not recorded, so it was not made |
+
 ## The settings of the console
 
 `GET /v1/admin/settings` answers the feature switches of the console and who changed them. It is for a signed-in Administrator, with or without a source grant; anyone else, and a deployment where nobody signs in, gets `ACCESS_DENIED` or `UNAUTHENTICATED` and no setting. It takes no query and is `no-store`. It reads no source.

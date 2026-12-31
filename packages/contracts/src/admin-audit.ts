@@ -1,3 +1,4 @@
+import { adminLimitKeys } from './admin-limits.js';
 import { z } from 'zod';
 import { AUDIT_RESULTS } from './audit.js';
 import { roleSchema } from './me.js';
@@ -40,6 +41,7 @@ const actorSchema = z.strictObject({ id: z.uuid(), name: z.string() });
 /** The measures an event may state. */
 export const ADMIN_AUDIT_DETAIL_FIELDS = [
   'model', 'promptId', 'promptVersion', 'tokensIn', 'tokensOut', 'cacheReadTokens', 'cacheWriteTokens', 'failureClass', 'failureCode', 'calls', 'outcome', 'elements', 'sentencesKept', 'sentencesRemoved', 'route', 'cause', 'failureKind', 'template', 'modelCalls', 'propertyValuesSent', 'intent', 'steps', 'citedElements', 'tableRowsShown', 'tableRowsDropped', 'tableRowsNotShown', 'listItemsShown', 'listItemsDropped', 'selectedElements', 'kind', 'valueKind', 'rows', 'coverage', 'codes', 'ceiling', 'tool', 'operation', 'reads', 'pages', 'timeMs', 'phase', 'state', 'reason', 'decision', 'refusedSteps', 'unconfirmedSteps', 'schemaReads', 'readLimit', 'timeLimitMs', 'stepLimit', 'rowLimit', 'referenceLimit', 'alreadyCopied', 'copied', 'notCopied', 'checksCompleted', 'checksPartial', 'checksFailed', 'checksNotRun', 'format', 'tab', 'refusal', 'columns', 'entities', 'relationships', 'maskedFields', 'nodes', 'edges', 'sizeBytes', 'missing', 'items', 'byteLimit', 'valuesCut', 'destination', 'code', 'dispatched', 'fields', 'target', 'type', 'hiddenEntityTypes', 'hiddenRelationshipTypes', 'shownEntityTypes', 'shownRelationshipTypes', 'investigations', 'month', 'signatures', 'status', 'change', 'viewSensitive', 'fromRole', 'toRole', 'added', 'removed', 'cleared', 'clientAddress', 'settingBefore', 'settingAfter', 'settingVersion',
+  'limitsVersion', ...adminLimitKeys,
 ] as const;
 
 /** One recorded measure of an event: a code, a count, a flag or names from the mapping. `role` is set where the measure is of one role. */

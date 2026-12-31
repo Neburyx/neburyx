@@ -19,7 +19,7 @@ describe('the limits of a source', () => {
   it('names a default the file does not set as a default, with no ceiling of the source', () => {
     expect(limit({}, 'timeoutMs')).toEqual({ key: 'timeoutMs', value: 5000, origin: 'default', productCeiling: 10_000, mappingCeiling: null });
     expect(limit({}, 'userConcurrency')).toEqual({ key: 'userConcurrency', value: 2, origin: 'default', productCeiling: 8, mappingCeiling: null });
-    expect(limit({}, 'heavyOpThreshold')).toEqual({ key: 'heavyOpThreshold', value: 500, origin: 'default', productCeiling: null, mappingCeiling: null });
+    expect(limit({}, 'heavyOpThreshold')).toEqual({ key: 'heavyOpThreshold', value: 500, origin: 'default', productCeiling: 500, mappingCeiling: null });
   });
 
   it('names a value the file sets as a ceiling of the source, even when it equals the default', () => {
@@ -75,10 +75,12 @@ describe('the limits of a source with a saved version', () => {
     expect(savedLimit({ budgets: { timeout_ms: 8000 } }, 'timeoutMs')).toMatchObject({ value: 8000, origin: 'saved' });
   });
 
-  it('holds a saved value to the product ceiling, and the threshold to the file alone', () => {
+  it('holds a saved value to the product ceiling, and the threshold to the count bound of the file or the default', () => {
     expect(savedLimit({}, 'timeoutMs', savedLimits({ timeoutMs: 60_000 }))).toMatchObject({ value: 10_000, origin: 'ceiling' });
-    expect(savedLimit({}, 'heavyOpThreshold', savedLimits({ heavyOpThreshold: 90_000 }))).toMatchObject({ value: 90_000, origin: 'saved', productCeiling: null });
-    expect(savedLimit({ budgets: { heavy_op_threshold: 100 } }, 'heavyOpThreshold')).toMatchObject({ value: 100, origin: 'mapping' });
+    expect(savedLimit({}, 'heavyOpThreshold', savedLimits({ heavyOpThreshold: 90_000 }))).toMatchObject({ value: 500, origin: 'default', productCeiling: 500 });
+    expect(savedLimit({}, 'heavyOpThreshold', savedLimits({ heavyOpThreshold: 40 }))).toMatchObject({ value: 40, origin: 'saved' });
+    expect(savedLimit({ budgets: { heavy_op_threshold: 100 } }, 'heavyOpThreshold', savedLimits({ heavyOpThreshold: 90_000 }))).toMatchObject({ value: 100, origin: 'mapping', productCeiling: null, mappingCeiling: 100 });
+    expect(savedLimit({ budgets: { heavy_op_threshold: 9000 } }, 'heavyOpThreshold', savedLimits({ heavyOpThreshold: 8000 }))).toMatchObject({ value: 8000, origin: 'saved' });
   });
 
   it('keeps the default page within the page size in force', () => {
@@ -88,7 +90,7 @@ describe('the limits of a source with a saved version', () => {
 
 describe('reading the saved limits', () => {
   const failing = () => Promise.reject(new Error('down'));
-  const store = (current: SourceLimitsStore['current']): SourceLimitsStore => ({ current, versions: failing });
+  const store = (current: SourceLimitsStore['current']): SourceLimitsStore => ({ current, versions: failing, save: failing });
 
   it('answers none where nothing provides a store, and reports nothing', async () => {
     const report = vi.fn();

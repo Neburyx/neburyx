@@ -24,7 +24,7 @@ const INVESTIGATION_WRITERS: Readonly<Record<string, readonly (keyof typeof INVE
 
 /** The actions whose events name a source. A new action goes here, or into `SOURCELESS_ACTIONS` where it never names one: left in neither, or with no source and not listed there, the log leaves its events out. */
 const WITH_A_SOURCE: readonly string[] = [
-  'admin-sources.stored-check', 'admin.grants.update', 'admin.limits.read', 'agent.run.answer-not-kept', 'agent.run.cancel', 'agent.run.closed',
+  'admin-sources.stored-check', 'admin.grants.update', 'admin.limits.read', 'admin.limits.update', 'agent.run.answer-not-kept', 'agent.run.cancel', 'agent.run.closed',
   'agent.run.continuation.read', 'agent.run.decision', 'agent.run.decision-refused', 'agent.run.expired', 'agent.run.refused', 'agent.run.removal-failed',
   'agent.run.result.read', 'agent.run.started', 'agent.run.status.read', 'agent.run.unconfirmed', 'ai.case-summary', 'ai.case-summary.closed',
   'ai.case-summary.copied', 'ai.case-summary.copy_attempted', 'ai.case-summary.read', 'ai.notes.read', 'ask.classify', 'ask.continue',

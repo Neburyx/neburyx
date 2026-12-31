@@ -165,7 +165,7 @@ async function application(options: Starting = {}) {
     ...createIdentityExtension(),
     openStores: () => ({ close: () => Promise.resolve() }),
     // no database is behind these requests, and no source has saved limits
-    sourceLimits: () => ({ current: () => Promise.resolve(new Map()), versions: () => Promise.resolve([]) }),
+    sourceLimits: () => ({ current: () => Promise.resolve(new Map()), versions: () => Promise.resolve([]), save: () => Promise.resolve({ outcome: 'stale' as const }) }),
     configure: () => Promise.resolve({ ok: true }),
     principalResolver: () => principals,
     requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: () => Promise.resolve(), sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
@@ -417,6 +417,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
   'GET /v1/admin/settings': 'the feature switches of the console: hold no type name',
   'GET /v1/admin/policies/limits': 'the limits of a source, their versions and the names of the accounts that saved them: hold no type name',
+  'PUT /v1/admin/policies/limits': 'the version of a source’s limits after a save: holds no type name',
   'PUT /v1/admin/settings/:key': 'a feature switch of the console: holds no type name',
   'GET /v1/me/preferences': 'display preferences: hold no type name',
   'PUT /v1/me/preferences': 'display preferences: hold no type name',

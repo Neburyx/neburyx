@@ -26,6 +26,7 @@ function store(row: { current?: SavedLimits | 'fails' } = {}): { readonly store:
         return new Map(row.current === undefined ? [] : [['alpha', row.current]]);
       },
       versions: async () => [],
+      save: async () => ({ outcome: 'stale' as const }),
     },
   };
 }

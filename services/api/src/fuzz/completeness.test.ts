@@ -30,6 +30,7 @@ export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'GET /v1/me/preferences': 'reads no source',
   'PUT /v1/me/preferences': 'reads no source',
   'GET /v1/admin/policies/limits': 'reads no source: the configured limits',
+  'PUT /v1/admin/policies/limits': 'reads no source: saves numbers, each held to its ceiling',
   'GET /v1/sources': 'reads no source: the registry',
   'GET /v1/admin/users': 'reads no source: the application database and the registry',
   'GET /v1/admin/sources': 'reads no source: the registry and the configuration',
