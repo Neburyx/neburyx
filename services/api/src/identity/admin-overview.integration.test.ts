@@ -91,6 +91,21 @@ describe('the overview of the console', () => {
     expect(listed.filter((item) => Date.parse(item.at) >= Date.now() - 86_400_000)).toHaveLength(2);
   });
 
+  it('lists the three newest changes the Administrator may see, the next one taking the place of one left out', async () => {
+    const { site, admin, source } = await trail();
+    // after what setting the installation up wrote itself
+    await event(site, admin.userId, "now() + interval '59 seconds'", 'admin.limits.update', 'success', 'a-source-nobody-granted', 'a');
+    await event(site, admin.userId, "now() + interval '58 seconds'", 'admin.limits.update', 'success', source, 'b');
+    await event(site, admin.userId, "now() + interval '57 seconds'", 'admin.limits.update', 'denied', source, 'c');
+    await event(site, admin.userId, "now() + interval '56 seconds'", 'entity.search', 'success', source, 'd');
+    await event(site, admin.userId, "now() + interval '55 seconds'", 'user.disable', 'success', null, 'e');
+    await event(site, admin.userId, "now() + interval '54 seconds'", 'user.enable', 'success', null, 'f');
+    await event(site, admin.userId, "now() + interval '53 seconds'", 'user.invite', 'success', null, 'g');
+    const { recentChanges } = await read(site, admin);
+    expect(recentChanges?.map((item) => [item.action, item.source?.id ?? null])).toEqual([['admin.limits.update', source], ['user.disable', null], ['user.enable', null]]);
+    expect(recentChanges?.[0]?.actor.id).toBe(admin.userId);
+  });
+
   it('reads both counts through an index on a long trail', async () => {
     const { site, admin, source } = await trail();
     await site.sql("SELECT audit_create_partition(date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'UTC')::date)");

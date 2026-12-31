@@ -54,7 +54,7 @@ const TYPOLOGY = ee('assistant/agent-turn.test.ts', 'asks for its instructions a
 
 export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/app.ts': view(32, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST, ADMIN_TABLE, GRANT_EDITOR),
-  'services/api/src/overview/admin-overview.ts': view(0, api('overview/admin-overview.test.ts', 'names the newest refusal by role, action and time alone, whatever is hidden from the person')),
+  'services/api/src/overview/admin-overview.ts': view(0, api('overview/admin-overview.test.ts', 'names the newest refusal by role, action and time alone, whatever is hidden from the person'), api('overview/admin-overview.test.ts', 'releases the counts of a listed change as the Audit log does, with %s')),
   'services/api/src/audit/admin-view.ts': view(1, api('audit/admin-view.integration.test.ts', 'are released whole for a source read whole, and without names and counts where types are hidden')),
   'services/api/src/app-store.ts': operator(2, 'hands the stored check reports to the store, whose rows are judged where they are listed'),
   'services/api/src/ask/ask-runner.ts': view(9, api('ask/ask-runner.hidden-types.test.ts', 'answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not'), api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),

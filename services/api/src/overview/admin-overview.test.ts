@@ -53,6 +53,18 @@ describe('the overview of the console', () => {
   // the test policy that hides types answers as the unrestricted edition, for a person whose grants carry no version
   const { grantsVersion: _version, ...PERSON } = ADMIN;
 
+  it.each<[string, readonly string[], readonly string[]]>([
+    ['nothing hidden', [], ['investigations']],
+    ['a type hidden', ['vault'], []],
+  ])('releases the counts of a listed change as the Audit log does, with %s', async (_name, entityTypes, fields) => {
+    const change: StoredAuditView = { id: '0192f000-0000-7000-8000-000000000902', at: '2030-01-01T00:00:00.000Z', actorId: ADMIN.id, actorName: 'Ada Example', actorRole: 'administrator', action: 'source.rebind', result: 'success', sourceId: 'demo', resourceType: 'source', resourceRef: 'demo', investigations: [], resourceName: null, resourceIsLive: false, caseRef: null, detail: { rebind: { identityHash: 'a'.repeat(64), investigations: 3, oldIdentityHashes: ['b'.repeat(64)], oldIdentityHashCount: 1 } } };
+    const answer = await adminOverview(
+      { directory: undefined, store: { ...memoryStoreWith({ sources: [] }), countTrail: async () => ({ events: 0, requests: 0 }), listTrailEvents: async (query) => (query.actions === undefined ? [] : [change]) }, mapping: hiddenMapping(undefined, { mode: 'user_based' }), policy: restrictingPolicy({ [ADMIN.id]: { entityTypes } }), declaredTypesOf: DECLARED, audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => 0 },
+      { principal: PERSON, traceId: 'trace', confirm: async () => undefined },
+    );
+    expect(answer.recentChanges?.[0]?.details.map((detail) => detail.field)).toEqual(fields);
+  });
+
   it('names the newest refusal by role, action and time alone, whatever is hidden from the person', async () => {
     const newest: StoredAuditView = { id: '0192f000-0000-7000-8000-000000000901', at: '2030-01-01T00:00:00.000Z', actorId: ADMIN.id, actorName: 'Ada Example', actorRole: 'administrator', action: 'export.create', result: 'denied', sourceId: 'demo', resourceType: 'entity', resourceRef: 'vault:v1', investigations: [], resourceName: null, resourceIsLive: false, caseRef: 'CASE-1', detail: null };
     const answer = await adminOverview(
@@ -72,7 +84,7 @@ describe('the overview of the console', () => {
   it('records that it was viewed and names no account or source', async () => {
     const { get, events } = await started();
     const answer = await get();
-    expect(answer.json()).toEqual({ users: { total: 14, active: 12 }, readsToday: 0, denied: { count: 0, last: null } });
+    expect(answer.json()).toEqual({ users: { total: 14, active: 12 }, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [] });
     expect(events).toEqual([{ actorId: ADMIN.id, actorRole: 'administrator', action: 'admin.overview.read', result: 'success', traceId: expect.any(String) }]);
   });
 
@@ -100,13 +112,19 @@ describe('the overview of the console', () => {
   ])('gives the users as unknown, never zero, when the directory %s', async (_name, directory) => {
     const { get } = await started({ directory });
     const answer = await get();
-    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: null, readsToday: 0, denied: { count: 0, last: null } }]);
+    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: null, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [] }]);
   });
 
   it('gives a count that fails as unknown and still answers the rest', async () => {
     const { get } = await started({ store: { countTrail: () => Promise.reject(new Error('the database is away')) } });
     const answer = await get();
-    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: { total: 14, active: 12 }, readsToday: null, denied: null }]);
+    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: { total: 14, active: 12 }, readsToday: null, denied: null, recentChanges: [] }]);
+  });
+
+  it('gives the changes as unknown, never as none, when they cannot be read', async () => {
+    const { get } = await started({ store: { listTrailEvents: () => Promise.reject(new Error('the database is away')) } });
+    const answer = await get();
+    expect(answer.json()).toMatchObject({ readsToday: 0, recentChanges: null });
   });
 
   it('gives a part that takes too long as unknown', async () => {
@@ -117,7 +135,7 @@ describe('the overview of the console', () => {
         { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
       );
       await vi.advanceTimersByTimeAsync(OVERVIEW_PART_TIMEOUT_MS);
-      await expect(pending).resolves.toEqual({ users: null, readsToday: 0, denied: { count: 0, last: null } });
+      await expect(pending).resolves.toEqual({ users: null, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [] });
     } finally {
       vi.useRealTimers();
     }

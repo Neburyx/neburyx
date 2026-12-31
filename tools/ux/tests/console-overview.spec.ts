@@ -27,6 +27,8 @@ test('opens Overview by keyboard, reads source health and shows a retry if that 
   await expect(users).toContainText('12 active in the last 30 days');
   await expect(page.getByRole('region', { name: 'Reads today' })).toContainText('1,284');
   await expect(page.getByRole('region', { name: 'Access denied · 24 h' })).toContainText('Last: Viewer · Exported evidence · 09:12 UTC');
+  const changes = page.getByRole('region', { name: 'Recent changes' });
+  await expect(changes.getByRole('link', { name: 'Invited Jordan Pike' })).toHaveAttribute('href', '/admin/audit?from=2026-03-02&to=2026-03-02&action=user.invite&result=success');
   const attention = page.getByRole('region', { name: 'Needs attention' });
   const boxes = await Promise.all([sources.boundingBox(), users.boundingBox(), attention.boundingBox()]);
   const [first, second, panel] = boxes.map((box) => box ?? { x: 0, y: 0, width: 0, height: 0 });

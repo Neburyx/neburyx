@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ADMIN_SOURCES_LIMIT } from '@neburyx/contracts';
+import { ADMIN_SOURCES_LIMIT, SETTING_NAMES, actionName, type AdminAuditEvent } from '@neburyx/contracts';
 import type { AdminOverviewResponse, AdminSourcesResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
 import { ApiClientProvider } from '../api/client-context.js';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
@@ -818,7 +818,85 @@ describe('the health of the sources this person can use', () => {
 
 const card = (name: string) => within(screen.getByRole('region', { name }));
 
-const numbers = (over: Partial<AdminOverviewResponse> = {}): AdminOverviewResponse => ({ users: { total: 3, active: 2 }, readsToday: 0, denied: { count: 0, last: null }, ...over });
+const numbers = (over: Partial<AdminOverviewResponse> = {}): AdminOverviewResponse => ({ users: { total: 3, active: 2 }, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [], ...over });
+
+const change = (action: string, over: Partial<AdminAuditEvent> = {}): AdminAuditEvent => ({
+  id: `0198c0de-0000-7000-8000-${String(action.length).padStart(12, '0')}`,
+  at: '2026-03-02T09:12:41.000000Z',
+  actor: { id: '0198c0de-0000-7000-8000-00000000000a', name: 'Avery Quinn' },
+  role: 'administrator',
+  action,
+  result: 'success',
+  caseRef: null,
+  source: null,
+  resource: null,
+  details: [],
+  detailsUnavailable: false,
+  ...over,
+});
+
+describe('the recent changes', () => {
+  const answering = (value: AdminOverviewResponse): ApiClient => ({ ...clientWith({ me: one, sources: [source('demo')] }), getAdminOverview: async () => ({ ok: true, value }) });
+  const panel = () => screen.findByRole('region', { name: 'Recent changes' });
+  const demo = { id: 'demo', name: 'demo' };
+  const jordan = { type: 'user', ref: 'u1', name: 'Jordan Pike' };
+  const setting = { type: 'setting', ref: 'features.ask' };
+  const detail = (field: AdminAuditEvent['details'][number]['field'], value: string | number) => ({ field, value });
+
+  it.each<[string, Partial<AdminAuditEvent>, string]>([
+    ['admin.settings.update', { resource: setting, details: [detail('settingBefore', 'on'), detail('settingAfter', 'off')] }, `${SETTING_NAMES['features.ask']} turned off`],
+    ['admin.limits.update', { source: demo, details: [detail('limitsVersion', 3), detail('maxHops', '4 to 3')] }, 'Query limits of demo changed: Max hops for paths 4 to 3'],
+    ['admin.grants.update', { source: demo, resource: jordan, details: [detail('change', 'granted')] }, 'Jordan Pike was given access to demo'],
+    ['user.role.changed', { resource: jordan, details: [detail('fromRole', 'viewer'), detail('toRole', 'investigator')] }, 'Role of Jordan Pike changed from viewer to investigator'],
+    ['user.invite', { resource: jordan }, 'Invited Jordan Pike'],
+    ['user.invite.revoke', { resource: jordan }, 'Withdrew the invitation of Jordan Pike'],
+    ['user.invite.redeem', { resource: jordan }, 'Jordan Pike accepted their invitation'],
+    ['user.disable', { resource: jordan }, 'Disabled Jordan Pike'],
+    ['user.enable', { resource: jordan }, 'Enabled Jordan Pike'],
+    ['user.password_reset', { resource: jordan }, 'Reset the password of Jordan Pike'],
+    ['user.authenticator_reset', { resource: jordan }, 'Reset the authenticator of Jordan Pike'],
+    ['user.break_glass.create', { resource: jordan }, 'Created the emergency account Jordan Pike'],
+    ['user.break_glass.replace', { resource: jordan }, 'Replaced the emergency account Jordan Pike'],
+    ['user.break_glass.unlock', { resource: jordan }, 'Unlocked the emergency account Jordan Pike'],
+    ['source.type_rules.record', { source: demo }, 'Type rules of demo recorded'],
+    ['source.rebind', { source: demo }, 'Saved investigations of demo moved to its new identity'],
+  ])('says what %s did and by whom, and opens it in the Audit log', async (action, over, sentence) => {
+    show(answering(numbers({ recentChanges: [change(action, over)] })));
+    await overview();
+    const link = await within(await panel()).findByRole('link', { name: sentence });
+    expect(link.getAttribute('href')).toBe(`/admin/audit?from=2026-03-02&to=2026-03-02&action=${action}&result=success`);
+    expect(within(await panel()).getByText('Avery Quinn')).toBeDefined();
+  });
+
+  it('names the action alone where the details cannot be told', async () => {
+    show(answering(numbers({ recentChanges: [change('admin.settings.update', { resource: setting, detailsUnavailable: true })] })));
+    await overview();
+    expect(await within(await panel()).findByRole('link', { name: actionName('admin.settings.update') })).toBeDefined();
+  });
+
+  it('gives the clock for a change of today, then Yesterday, then the day', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    show(answering(numbers({ recentChanges: [today, yesterday, '2026-03-02'].map((day, index) => change('user.invite', { id: `0198c0de-0000-7000-8000-00000000001${index}`, at: `${day}T00:05:00.000000Z` })) })));
+    await overview();
+    await within(await panel()).findAllByRole('listitem');
+    expect([...(await panel()).querySelectorAll('time')].map((time) => time.textContent)).toEqual(['00:05 UTC', 'Yesterday', '2 Mar 2026']);
+  });
+
+  it('says there is no change only when the server read none', async () => {
+    show(answering(numbers()));
+    await overview();
+    expect(await within(await panel()).findByText('No changes to show in the last 31 days')).toBeDefined();
+    expect(within(await panel()).getByRole('link', { name: 'Open audit log' }).getAttribute('href')).toBe('/admin/audit');
+  });
+
+  it('says the changes could not be read, never that there are none', async () => {
+    show(answering(numbers({ recentChanges: null })));
+    await overview();
+    expect(await within(await panel()).findByText('The changes could not be read.')).toBeDefined();
+    expect(within(await panel()).queryByText(/No changes/)).toBeNull();
+  });
+});
 
 describe('the numbers of the server', () => {
   const answering = (value: AdminOverviewResponse): ApiClient => ({ ...clientWith({ me: one, sources: [source('demo')] }), getAdminOverview: async () => ({ ok: true, value }) });

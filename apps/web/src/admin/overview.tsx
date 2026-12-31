@@ -1,18 +1,21 @@
 import { useCallback, useLayoutEffect, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ADMIN_OVERVIEW_ACTIVE_DAYS, AUDIT_ROLE_NAMES, actionName, type AdminOverviewResponse, type SourceSummary } from '@neburyx/contracts';
+import { ADMIN_AUDIT_MAX_DAYS, ADMIN_OVERVIEW_ACTIVE_DAYS, AUDIT_ROLE_NAMES, actionName, type AdminOverviewResponse, type SourceSummary } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { reasonBesideState } from '../shell/current-source.js';
-import { ADMIN_SOURCES_PATH } from '../shell/navigation.js';
+import { ADMIN_AUDIT_PATH, ADMIN_SOURCES_PATH } from '../shell/navigation.js';
 import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, overviewSources, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { COPY } from '../sources/copy.js';
 import { StatePill } from '../sources/state-pill.js';
+import { auditAddress } from './audit-address.js';
+import { utcDay } from './audit-labels.js';
+import { changeText } from './change-text.js';
 import './overview.css';
 
 const count = (value: number) => value.toLocaleString('en-US');
@@ -143,8 +146,44 @@ function Denied({ denied, waiting }: { readonly denied: AdminOverviewResponse['d
   );
 }
 
-/** The numbers only the server can give, read once for each visit of the page. */
-function Numbers() {
+/** The time of a change: the clock for today's, then the day. */
+function when(at: string): string {
+  const day = at.slice(0, 10);
+  const today = new Date().setUTCHours(0, 0, 0, 0);
+  if (day === new Date(today).toISOString().slice(0, 10)) return `${at.slice(11, 16)} UTC`;
+  return day === new Date(today - 86_400_000).toISOString().slice(0, 10) ? 'Yesterday' : utcDay(at);
+}
+
+function Changes({ changes, waiting }: { readonly changes: AdminOverviewResponse['recentChanges'] | undefined; readonly waiting: boolean }) {
+  return (
+    <section className="overview-panel" aria-labelledby="changes-title">
+      <h2 id="changes-title">Recent changes</h2>
+      {changes === undefined || changes === null ? (
+        waiting ? <p role="status">Loading</p> : <p className="overview-quiet">The changes could not be read.</p>
+      ) : changes.length === 0 ? (
+        <p className="overview-quiet">No changes to show in the last {ADMIN_AUDIT_MAX_DAYS} days</p>
+      ) : (
+        <ul className="overview-rows">
+          {changes.map((change) => (
+            <li key={change.id} className="overview-row overview-change">
+              <time dateTime={change.at}>{when(change.at)}</time>
+              <div>
+                <Link to={auditAddress({ from: change.at.slice(0, 10), to: change.at.slice(0, 10), action: change.action, result: 'success' })}>{changeText(change)}</Link>
+                <p className="overview-quiet">{change.actor.name}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link className="overview-more" to={ADMIN_AUDIT_PATH}>
+        Open audit log <span aria-hidden="true">→</span>
+      </Link>
+    </section>
+  );
+}
+
+/** What only the server can give, read once for each visit of the page. */
+function useOverviewAnswer() {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminOverview(own), signal), [client]);
   const { state, reload } = useRequest(load);
@@ -159,30 +198,17 @@ function Numbers() {
   const waiting = failure === undefined && answer === undefined;
   // after a change of access nothing of an earlier answer stays
   const shown = accessChanged || refused ? undefined : answer;
-  return (
-    <>
-      {failure === undefined ? null : (
-        <div className="overview-numbers-failure">
-          <FailureBox failure={failure} retry={{ name: RETRY_NAMES.overview, run: accessChanged ? reloadMe : reload }} />
-        </div>
-      )}
-      <Users users={shown?.users} waiting={waiting} />
-      <ReadsToday reads={shown?.readsToday} waiting={waiting} />
-      <Denied denied={shown?.denied} waiting={waiting} />
-    </>
-  );
+  const retry = { name: RETRY_NAMES.overview, run: accessChanged ? reloadMe : reload };
+  return { shown, waiting, failed: failure === undefined ? null : <FailureBox failure={failure} retry={retry} /> };
 }
 
 const DESCRIPTION = 'State of this installation, read through the same paths as the API. They cover what you can access; some refused and denied requests are not counted.';
 
-export function Overview() {
+function OverviewPage() {
   const shell = useShellData();
+  const { shown, waiting: unread, failed } = useOverviewAnswer();
   const { me, sources, reloadSources } = shell;
-  const allowed = useAdministrationWhenProvided();
-  if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
-  if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
-
-  const none = me.data.sources.length === 0;
+  const none = me.phase === 'ready' && me.data.sources.length === 0;
   const failure = retainedFailure(sources);
   const items = overviewSources(shell);
   const waiting = sources.phase === 'loading' || sources.phase === 'idle';
@@ -205,11 +231,23 @@ export function Overview() {
             </>
           )}
         </Card>
-        <Numbers />
+        {failed === null ? null : <div className="overview-numbers-failure">{failed}</div>}
+        <Users users={shown?.users} waiting={unread} />
+        <ReadsToday reads={shown?.readsToday} waiting={unread} />
+        <Denied denied={shown?.denied} waiting={unread} />
       </div>
       <div className="overview-panels">
         {none ? <Attention items={[]} /> : items === undefined ? null : <Attention items={items} />}
+        <Changes changes={shown?.recentChanges} waiting={unread} />
       </div>
     </>
   );
+}
+
+export function Overview() {
+  const { me } = useShellData();
+  const allowed = useAdministrationWhenProvided();
+  if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
+  if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
+  return <OverviewPage />;
 }

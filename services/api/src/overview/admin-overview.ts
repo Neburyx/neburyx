@@ -1,4 +1,4 @@
-import { ADMIN_OVERVIEW_ACTIVE_DAYS, adminOverviewResponseSchema, type AdminOverviewResponse, type OverviewDenied, type OverviewUsers, type ProfileExtension } from '@neburyx/contracts';
+import { ADMIN_AUDIT_MAX_DAYS, ADMIN_OVERVIEW_ACTIVE_DAYS, ADMIN_OVERVIEW_CHANGES, adminOverviewResponseSchema, type AdminAuditEvent, type AdminOverviewResponse, type OverviewDenied, type OverviewUsers, type ProfileExtension } from '@neburyx/contracts';
 import { auditEventOf, auditScopeOf, seenUnder, stampOf, type AuditScope } from '../audit/admin-view.js';
 import { recordDelivery } from '../audit/delivery.js';
 import type { AuditViewStore } from '../db/audit-view-repository.js';
@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
+import { CHANGE_ACTIONS } from './change-actions.js';
 import { READ_ACTIONS } from './read-actions.js';
 
 /** The longest one part of the overview may take to read; past it the part is unknown. */
@@ -79,7 +80,15 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     return { count: events, last: { role, action, at } };
   });
 
-  const answer = adminOverviewResponseSchema.parse({ users, readsToday, denied });
+  const recentChanges = await part('changes', async (): Promise<AdminAuditEvent[]> => {
+    // the days the Audit log can show at once, so that each change can be opened there
+    const range = await rangeOf(today - (ADMIN_AUDIT_MAX_DAYS - 1) * DAY_MS, today + DAY_MS);
+    const found = await deps.store.listTrailEvents({ ...range, actions: CHANGE_ACTIONS, result: 'success', after: undefined, limit: ADMIN_OVERVIEW_CHANGES });
+    const seen = await scopeNow();
+    return found.map((row) => auditEventOf(deps.mapping, row, seen));
+  });
+
+  const answer = adminOverviewResponseSchema.parse({ users, readsToday, denied, recentChanges });
   await confirm();
   if (scope !== undefined) {
     const read = await scope.catch(() => undefined);

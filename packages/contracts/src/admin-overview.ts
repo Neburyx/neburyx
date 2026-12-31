@@ -3,6 +3,8 @@ import { adminAuditEventSchema } from './admin-audit.js';
 
 const count = z.number().int().nonnegative();
 
+export const ADMIN_OVERVIEW_CHANGES = 3;
+
 /** How many accounts there are, and how many of them were active in the last `ADMIN_OVERVIEW_ACTIVE_DAYS` days. */
 export const overviewUsersSchema = z.strictObject({ total: count, active: count });
 
@@ -15,6 +17,8 @@ export const adminOverviewResponseSchema = z.strictObject({
   /** The requests of people, since 00:00 UTC, that read from a source. */
   readsToday: count.nullable(),
   denied: overviewDeniedSchema.nullable(),
+  /** The newest changes of what the installation is set to do, as the Audit log lists them. */
+  recentChanges: z.array(adminAuditEventSchema).max(ADMIN_OVERVIEW_CHANGES).nullable(),
 });
 
 export const ADMIN_OVERVIEW_ACTIVE_DAYS = 30;

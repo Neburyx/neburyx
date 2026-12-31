@@ -37,6 +37,8 @@ export interface AuditViewFilters {
 }
 
 export interface AuditViewQuery extends AuditViewRange, AuditViewFilters {
+  /** Only events of these actions; every action where absent. */
+  readonly actions?: readonly string[] | undefined;
   readonly after: AuditViewPosition | undefined;
   readonly limit: number;
 }
@@ -131,6 +133,7 @@ const READ = `
     AND ($11::text IS NULL OR e.action = $11::text)
     AND ($12::text IS NULL OR e.result = $12::text)
     AND ($13::timestamptz IS NULL OR (e.at, e.id) < ($13::timestamptz, $14::uuid))
+    AND ($16::text[] IS NULL OR e.action = ANY($16::text[]))
   ORDER BY e.at DESC, e.id DESC
   LIMIT $15`;
 
@@ -193,7 +196,7 @@ export async function countTrail(pool: pg.Pool, query: AuditViewCount): Promise<
 }
 
 export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Promise<readonly StoredAuditView[]> {
-  const { rows } = await pool.query<Row>(READ, [...seenBy(query), query.actorId ?? null, query.action ?? null, query.result ?? null, query.after?.at ?? null, query.after?.id ?? null, query.limit]);
+  const { rows } = await pool.query<Row>(READ, [...seenBy(query), query.actorId ?? null, query.action ?? null, query.result ?? null, query.after?.at ?? null, query.after?.id ?? null, query.limit, query.actions ?? null]);
   return rows.map((row) => ({
     id: row.id,
     at: row.at,

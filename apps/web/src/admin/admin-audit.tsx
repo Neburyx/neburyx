@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLocation } from 'react-router';
 import { AUDIT_RESULTS, type AdminAuditEvent, type AdminAuditResponse } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import type { AdminAuditFilters } from '../api/client.js';
@@ -9,6 +10,7 @@ import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { AuditEventPanel, ResultPill, resourceName } from './audit-event.js';
+import { narrowingOfAddress } from './audit-address.js';
 import { AuditExport } from './audit-export.js';
 import { actionChoiceName, actionName, actionNote, rangeName, rangeRefusal, utcClock, utcDay } from './audit-labels.js';
 import './admin-audit.css';
@@ -221,8 +223,8 @@ function EventsPage({ narrowing, page, previous, advance, restart, hold, paged }
   );
 }
 
-function Events({ heading }: { readonly heading: ReactNode }) {
-  const [narrowing, setNarrowing] = useState<Narrowing>({});
+function Events({ heading, asked }: { readonly heading: ReactNode; readonly asked: string }) {
+  const [narrowing, setNarrowing] = useState<Narrowing>(() => narrowingOfAddress(asked));
   const [pages, setPages] = useState<readonly Continuation[]>([]);
   const [run, setRun] = useState(0);
   const [paged, setPaged] = useState(false);
@@ -265,10 +267,11 @@ function Events({ heading }: { readonly heading: ReactNode }) {
 export function AdminAudit() {
   const { me, reloadMe, adminRefusal } = useShellData();
   const allowed = useAdministrationWhenProvided();
+  const { search } = useLocation();
   if (adminRefusal !== undefined) return <FailureBox failure={adminRefusal} retry={{ name: 'Retry audit log', run: reloadMe }} />;
   if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
   const version = JSON.stringify([me.data.principal.id, me.data.identityMode, me.data.principal.localAccount, me.data.sources]);
   const heading = <PageHeading title="Audit log" source={null} focused description="Recorded events on the sources you can read. Where a source has something hidden from you, some refused and denied requests are not listed." />;
-  return <Events key={version} heading={heading} />;
+  return <Events key={`${version}${search}`} heading={heading} asked={search} />;
 }

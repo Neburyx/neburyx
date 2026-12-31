@@ -101,3 +101,15 @@
   margin: 0;
   font-size: inherit;
 }
+
+.overview-change {
+  grid-template-columns: 6rem minmax(0, 1fr);
+}
+
+.overview-change p {
+  margin: 0;
+}
+
+.overview-more {
+  align-self: flex-start;
+}
