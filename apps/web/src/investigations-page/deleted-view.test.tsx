@@ -16,12 +16,28 @@ const restoreButton = (title: string): HTMLElement => screen.getByRole('button',
 const chip = (): HTMLElement => screen.getByRole('button', { name: 'Deleted' });
 
 describe('the Deleted view of the Investigations page', () => {
+  it('says no number of days when the answer has none', async () => {
+    const { client } = pagedClient(rowsOf(1));
+    renderApp('/investigations', {
+      ...client,
+      listInvestigationPage: async (query, signal) => {
+        const result = await client.listInvestigationPage(query, signal);
+        if (!result.ok) return result;
+        const { retention: _unreadable, ...value } = result.value;
+        return { ok: true, value };
+      },
+    });
+    await screen.findByRole('link', { name: 'Case 1' });
+    expect(screen.getByText('Archived investigations are hidden.')).toBeTruthy();
+    expect(screen.queryByText(/stay restorable/)).toBeNull();
+  });
+
   it('offers a Deleted chip and the retention line, and choosing it shows the deleted rows with their dates, the frame\'s sentence and no Status filter', async () => {
     const user = userEvent.setup();
     const { client, recorded } = pagedClient([...rowsOf(1), ...deletedRows(2).map((row, index) => ({ ...row, id: `0192f000-0000-7000-8000-00000000d00${index}`, title: `Gone ${index + 1}` }))]);
     renderApp('/investigations', client);
     await screen.findByRole('link', { name: 'Case 1' });
-    expect(screen.getByText('Archived investigations are hidden. Deleted ones stay restorable for 30 days.')).toBeTruthy();
+    expect(screen.getByText('Archived investigations are hidden. Investigations you delete now stay restorable for 30 days.')).toBeTruthy();
     expect(chip().getAttribute('aria-pressed')).toBe('false');
     await user.click(chip());
     await screen.findByText('Gone 1');

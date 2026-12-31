@@ -156,6 +156,7 @@ describe('DELETE /v1/investigations/{id}', () => {
     const rig = await started(saved);
     const answer = deleteInvestigationResponseSchema.parse((await remove(rig)).json());
     expect(Date.parse(answer.purgeAfter) - Date.parse(answer.deletedAt)).toBe(60 * 86_400_000);
+    expect((await list(rig)).json().retention).toEqual({ deletedInvestigationsDays: 60 });
     await rig.app.close();
 
     const pinned = parseMapping(`${fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }], relationships: [] }))}retention:\n  deleted_investigations_days: 30\n`, 'neburyx.yaml');
@@ -176,7 +177,8 @@ describe('DELETE /v1/investigations/{id}', () => {
     const refused = await remove(rig);
     expect([refused.statusCode, refused.json().error.code]).toEqual([503, 'RETENTION_UNAVAILABLE']);
     expect(first(rig.store)).toMatchObject({ version: 3 });
-    expect((await list(rig)).json().items).toHaveLength(1);
+    const listed = (await list(rig)).json();
+    expect([listed.items.length, 'retention' in listed]).toEqual([1, false]);
     expect(rig.audited.filter((event) => event.action === 'investigation.delete')).toEqual([]);
     store.readSavedDays = () => Promise.resolve(undefined);
     expect((await remove(rig)).statusCode).toBe(200);

@@ -7,7 +7,7 @@ const flat = readme.text.replace(/\s+/g, ' ');
 
 describe('the retention figures in the demo stack page', () => {
   it('are the defaults of the product', () => {
-    expect(flat).toContain(`"Deleted ones stay restorable for ${RETENTION_DEFAULTS.deletedInvestigationsDays} days."`);
+    expect(flat).toContain(`"Investigations you delete now stay restorable for ${RETENTION_DEFAULTS.deletedInvestigationsDays} days."`);
     expect(flat).toContain(`A file is kept for ${RETENTION_DEFAULTS.exportsDays} days`);
   });
 

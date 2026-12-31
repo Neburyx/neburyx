@@ -107,11 +107,11 @@ export const investigationListCountsSchema = z.strictObject({
 const oversightRowSchema = investigationListItemSchema.omit({ nodeCount: true, edgeCount: true, deletedAt: true, purgeAfter: true, owner: true, allowanceTag: true, sourceTag: true, reusable: true }).extend({ owner: z.strictObject({ name: text }) });
 export const oversightListItemSchema = z.discriminatedUnion('access', [oversightRowSchema.extend({ access: z.literal('owner') }), oversightRowSchema.omit({ save: true, version: true }).extend({ access: z.literal('oversight') })]);
 
-/** How long a deleted investigation stays restorable, from the configuration. */
+/** How long what is deleted now stays restorable. */
 export const retentionShownSchema = z.strictObject({ deletedInvestigationsDays: z.number().int().min(1) });
 
 /** `matching` is the exact number of investigations the filters select, taken with the page. */
-export const investigationListResponseSchema = z.strictObject({ items: z.array(investigationListItemSchema), nextCursor: z.string().nullable(), counts: investigationListCountsSchema, matching: exactCountOf('investigations-matching'), retention: retentionShownSchema });
+export const investigationListResponseSchema = z.strictObject({ items: z.array(investigationListItemSchema), nextCursor: z.string().nullable(), counts: investigationListCountsSchema, matching: exactCountOf('investigations-matching'), retention: retentionShownSchema.optional() });
 
 /** `GET /v1/investigations?oversight=true`. `counts.investigations` and `counts.sources` are of this list; `counts.savedViews` and `counts.all` stay the caller's own. */
 export const oversightListResponseSchema = investigationListResponseSchema.extend({ items: z.array(oversightListItemSchema) });

@@ -302,8 +302,8 @@ describe('buildOpenApiDocument', () => {
     const { minimum, maximum } = z.object({ minimum: z.number(), maximum: z.number() }).parse(list.parameters[0]?.schema);
     expect([minimum, maximum], 'the documented bounds are the ones the service enforces').toEqual([1, MAX_INVESTIGATION_LIST_LIMIT]);
     expect(MAX_INVESTIGATION_LIST_LIMIT).toBe(100);
-    expect(document.components.schemas.InvestigationListResponse).toMatchObject({ required: ['items', 'nextCursor', 'counts', 'matching', 'retention'], additionalProperties: false });
-    expect(document.components.schemas.OversightListResponse).toMatchObject({ required: ['items', 'nextCursor', 'counts', 'matching', 'retention'], additionalProperties: false });
+    expect(document.components.schemas.InvestigationListResponse).toMatchObject({ required: ['items', 'nextCursor', 'counts', 'matching'], additionalProperties: false });
+    expect(document.components.schemas.OversightListResponse).toMatchObject({ required: ['items', 'nextCursor', 'counts', 'matching'], additionalProperties: false });
   });
 
   it('describes the demo case of a source as a required member that is an object with the limits it enforces, or null', () => {

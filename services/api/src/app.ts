@@ -1360,7 +1360,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const deletedRetention = deletedRetentionOf({ mapping, store: options.store, logger: options.logger });
     const investigations = createInvestigationService({ retention: deletedRetention, cursors: listCursors, store: options.store, entities, mapping, access, references: storedReferences, visible, basis, audit: privilegedAuditOf(options.seams ?? communitySeams()) });
     const seamsNow = options.seams ?? communitySeams();
-    const listOversight = createOversightList({ cursors: listCursors, store: options.store, mapping, access, references: storedReferences, policy: seamsNow.policy, audit: readAuditOf(seamsNow), refusalAudit: seamsNow.audit, logger: options.logger });
+    const listOversight = createOversightList({ retention: deletedRetention, cursors: listCursors, store: options.store, mapping, access, references: storedReferences, policy: seamsNow.policy, audit: readAuditOf(seamsNow), refusalAudit: seamsNow.audit, logger: options.logger });
     const openOversight = createOversightOpen({ store: options.store, references: storedReferences, access, investigations, policy: seamsNow.policy, audit: readAuditOf(seamsNow), refusalAudit: seamsNow.audit, logger: options.logger });
     captureReaders.current = (context) => createCaptureReader({ shownReader: exportShownReader, investigations, access, databaseOf: sourceDatabaseOf(mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, mapping, ...context });

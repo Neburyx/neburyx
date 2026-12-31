@@ -45406,8 +45406,7 @@
           "items",
           "nextCursor",
           "counts",
-          "matching",
-          "retention"
+          "matching"
         ],
         "additionalProperties": false
       },
@@ -47319,8 +47318,7 @@
           "items",
           "nextCursor",
           "counts",
-          "matching",
-          "retention"
+          "matching"
         ],
         "additionalProperties": false
       },

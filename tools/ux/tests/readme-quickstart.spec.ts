@@ -82,7 +82,7 @@ test.describe('the steps of the demo walkthrough (docs/demo-stack.md), in the bu
     await confirm.getByRole('button', { name: quoted('Delete investigation') }).click();
     await expect(page).toHaveURL(/\/investigations$/);
     // the line sits beside the chip in the default view and appears once the first page of the list has answered; choosing the chip replaces it with the Deleted view's own sentence
-    await expect(page.getByText(/Deleted ones stay restorable for \d+ days\./)).toBeVisible();
+    await expect(page.getByText(/Investigations you delete now stay restorable for \d+ days\./)).toBeVisible();
     const deletedChip = page.getByRole('button', { name: quoted('Deleted') });
     await deletedChip.click();
     await expect(deletedChip).toHaveAttribute('aria-pressed', 'true');

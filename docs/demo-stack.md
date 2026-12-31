@@ -185,8 +185,8 @@ them it offers depends on the investigation's status.
   read-only" and says "This investigation is closed and read-only.", with a "Reopen" button.
 - **Delete and restore.** "Delete" asks "Delete this investigation?" and deletes it when you choose
   "Delete investigation". Beside the "Deleted" chip on the Investigations page, the filter bar says
-  "Deleted ones stay restorable for 30 days." The number of days is a
-  [deployment setting](configuration.md#retention). Choosing the chip lists what you deleted, each
+  "Investigations you delete now stay restorable for 30 days." An Administrator sets the number of days,
+  unless [the mapping file does](configuration.md#retention). Choosing the chip lists what you deleted, each
   with a "Restore" button.
 - **Export.** The "Export" button in the investigation's header opens "Export current view". Choose
   "JSON" or "CSV" and then "Download JSON" or "Download CSV". Every file begins with a header that states

@@ -340,7 +340,7 @@ describe('the Investigations page: the filters', () => {
     expect(within(screen.getByRole('combobox', { name: 'Status' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['Open', 'Closed', 'Archived']);
     expect(within(screen.getByRole('combobox', { name: 'Source' })).getAllByRole('option').map((option) => option.textContent)).toEqual(['All sources', 'Source source-a', 'Source source-b']);
     expect(screen.getByLabelText('Title or referral')).toBeTruthy();
-    expect(screen.getByText('Archived investigations are hidden. Deleted ones stay restorable for 30 days.')).toBeTruthy();
+    expect(screen.getByText('Archived investigations are hidden. Investigations you delete now stay restorable for 30 days.')).toBeTruthy();
   });
 
   it('finds a case reference fragment, drops the cursor, follows the exact count and keeps the filters in the address', async () => {
@@ -594,7 +594,7 @@ describe('the Investigations page of a person who signed in', () => {
     await openPage(client);
     await screen.findByRole('link', { name: 'Case 1' });
     expect(pill()).toBeUndefined();
-    expect(note()).toBe('Archived investigations are hidden. Deleted ones stay restorable for 30 days.');
+    expect(note()).toBe('Archived investigations are hidden. Investigations you delete now stay restorable for 30 days.');
   });
 });
 

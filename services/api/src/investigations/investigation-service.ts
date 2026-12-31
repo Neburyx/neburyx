@@ -29,7 +29,6 @@ import type { StoredReferences } from './stored-references.js';
 import { withheldOf } from './withheld-rows.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedError, sourceChangedRefusal } from './read-only.js';
 import { auditActionOf } from './status-change.js';
-import { retentionOf } from '../mapping/retention.js';
 import { contentHashOf, defaultTitle, initialDraftDocuments } from './draft.js';
 import type { ListPosition } from '../db/investigations-repository.js';
 import type { DeletedRetention } from '../settings/day-retention.js';
@@ -261,7 +260,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return rows.map((row) => ({ ...shown(deps.mapping, deps.references, row, undefined, withheld.withholds(row) ? 'withheld' : undefined), sourceAlias: row.sourceAlias }));
   }
 
-  async function listDeletedOf(call: { readonly withheld: ReturnType<typeof withheldOf>; readonly restrictedOf: (row: InvestigationRow) => RestrictedView | undefined; readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[]; readonly everySourceIds: readonly string[] | undefined }): Promise<InvestigationListResponse> {
+  async function listDeletedOf(call: { readonly withheld: ReturnType<typeof withheldOf>; readonly restrictedOf: (row: InvestigationRow) => RestrictedView | undefined; readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly shownRetention: Pick<InvestigationListResponse, 'retention'>; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[]; readonly everySourceIds: readonly string[] | undefined }): Promise<InvestigationListResponse> {
     const { principal, limit, binding, sourceIds, liveSourceIds } = call;
     return deps.store.readLibrary(async (reader) => {
       const filters = { ownerId: principal.id, sourceIds, sourceId: call.sourceId, text: call.text, withheld: call.withheld.rows };
@@ -279,7 +278,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), startingEntity: without || row.startingEntityType === null ? null : { entityType: row.startingEntityType }, sourceAlias: row.sourceAlias, save: await answeredSave(row.save, alikeFor(call.restrictedOf(row)), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: null, edgeCount: null, ...(row.deletedAt === undefined ? {} : { deletedAt: row.deletedAt }), ...(row.purgeAfter === undefined ? {} : { purgeAfter: row.purgeAfter }) });
       }
       return {
-        retention: call.retention,
+        ...call.shownRetention,
         items,
         nextCursor: found.length > limit && last !== undefined ? deps.cursors.mint(binding, { editedKey: last.lastEditedKey, id: last.id }) : null,
         matching: { value: matching, quality: 'exact' as const, scope: 'investigations-matching' as const },
@@ -498,7 +497,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (status !== undefined && deleted) throw new AppError('INVALID_REQUEST');
       if (limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit > MAX_INVESTIGATION_LIST_LIMIT) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_INVESTIGATION_LIST_LIMIT });
-      const retention = { deletedInvestigationsDays: retentionOf(deps.mapping).deletedInvestigationsDays };
+      // left out while the saved number cannot be read: a list never says a number that no deletion would use
+      const days = await deps.retention.shown();
+      const shownRetention = days === undefined ? {} : { retention: { deletedInvestigationsDays: days } };
       // the policy may read the store, so no connection is held while it answers: the sources are read and decided first, and the snapshot then reads the rows, `matching` and the counts of those sources together
       const liveIds = await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id));
       const signedIn = principal.grantsVersion !== undefined;
@@ -512,7 +513,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const withheld = withheldOf(deps.mapping, principal, access);
       const restrictedOf = (row: InvestigationRow) => restrictedViewFor(deps.mapping, row.sourceId, access.restrictionOn(row.sourceId));
       const everySourceIds = signedIn ? readable([...liveIds, ...deletedIds]) : undefined;
-      if (deleted) return listDeletedOf({ withheld, restrictedOf, principal, limit, position: position?.data, binding, retention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds), everySourceIds });
+      if (deleted) return listDeletedOf({ withheld, restrictedOf, principal, limit, position: position?.data, binding, shownRetention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds), everySourceIds });
       const sourceIds = readable(liveIds);
       return deps.store.readLibrary(async (reader) => {
         const filters = { ownerId: principal.id, sourceIds, status: status ?? 'open', sourceId, text, withheld: withheld.rows };
@@ -532,7 +533,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
           items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: await answeredSave(row.save, alikeFor(restrictedOf(row)), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null, ...(signedIn ? { owner: { name: row.ownerName } } : {}) });
         }
         return {
-          retention,
+          ...shownRetention,
           items,
           nextCursor: found.length > limit && last !== undefined ? deps.cursors.mint(binding, { editedKey: last.lastEditedKey, id: last.id }) : null,
           matching: { value: matching, quality: 'exact' as const, scope: 'investigations-matching' as const },

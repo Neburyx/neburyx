@@ -52,7 +52,7 @@ interface ListState {
 
 type Action =
   | { readonly type: 'first-started'; readonly oversight: boolean }
-  | { readonly type: 'first-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly savedViews: number; readonly all: number | undefined; readonly nextCursor: string | null; readonly retentionDays: number }
+  | { readonly type: 'first-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly savedViews: number; readonly all: number | undefined; readonly nextCursor: string | null; readonly retentionDays: number | undefined }
   | { readonly type: 'invalidated'; readonly refocus: boolean }
   | { readonly type: 'rows-dropped' }
   | { readonly type: 'more-started' }
@@ -155,7 +155,7 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     dispatch({ type: 'first-started', oversight });
     void boundedRead((signal) => readPage(undefined, signal), abort.signal).then((result) => {
       if (generation.current !== mine) return;
-      if (result.ok) dispatch({ type: 'first-answered', items: result.value.items, matching: result.value.matching.value, savedViews: result.value.counts.savedViews.count.value, all: result.value.counts.all?.value, nextCursor: result.value.nextCursor, retentionDays: result.value.retention.deletedInvestigationsDays });
+      if (result.ok) dispatch({ type: 'first-answered', items: result.value.items, matching: result.value.matching.value, savedViews: result.value.counts.savedViews.count.value, all: result.value.counts.all?.value, nextCursor: result.value.nextCursor, retentionDays: result.value.retention?.deletedInvestigationsDays });
       else dispatch({ type: 'failed', where: 'first', failure: result.failure });
     });
   }, [readPage, oversight]);

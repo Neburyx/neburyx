@@ -5,7 +5,6 @@ import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { InvestigationStore, OwnedListedInvestigation } from '../db/investigations-repository.js';
 import type { MappingModel } from '../mapping/model.js';
-import { retentionOf } from '../mapping/retention.js';
 import { personDecisionOf, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { LIST_SORT, listPositionSchema, shown, type InvestigationListCall } from './investigation-service.js';
 import type { SourceAccess } from './source-access.js';
@@ -13,6 +12,7 @@ import type { StoredReferences } from './stored-references.js';
 import { withheldOf } from './withheld-rows.js';
 import { restrictedViewFor } from './restricted-view.js';
 import { alikeFor, answeredSave } from './shown-save.js';
+import type { DeletedRetention } from '../settings/day-retention.js';
 
 const OVERSIGHT_LIST_ACTION = 'investigation.list.oversight';
 const OVERSIGHT_LIST_TARGET = 'GET /v1/investigations?oversight=true';
@@ -45,6 +45,7 @@ interface OversightListDeps extends AdministratorCheck {
   readonly cursors: CursorCodec;
   readonly store: InvestigationStore;
   readonly mapping: MappingModel;
+  readonly retention: DeletedRetention;
   readonly access: SourceAccess;
   readonly references: StoredReferences;
   /** The durable sink: a page is answered only once its event is stored. */
@@ -74,6 +75,7 @@ export function createOversightList(deps: OversightListDeps): OversightList {
     const position = cursor === undefined ? undefined : listPositionSchema.safeParse(deps.cursors.verify(cursor, binding));
     if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
     const withheld = withheldOf(deps.mapping, principal, access);
+    const days = await deps.retention.shown();
     const page = await deps.store.readLibrary(async (reader): Promise<OversightListResponse> => {
       const filters = { ownerId: null, sourceIds, status, sourceId, text, withheld: withheld.rows };
       const found = await reader.listInvestigations({ ...filters, limit: limit + 1, after: position?.data });
@@ -90,7 +92,7 @@ export function createOversightList(deps: OversightListDeps): OversightList {
         items.push(itemOf(row, principal, withheld.withholds(row), await answeredSave(row.save, alikeFor(restricted), () => reader.readSaveBasis(row.id, principal.id))));
       }
       return {
-        retention: { deletedInvestigationsDays: retentionOf(deps.mapping).deletedInvestigationsDays },
+        ...(days === undefined ? {} : { retention: { deletedInvestigationsDays: days } }),
         items,
         nextCursor: found.length > limit && last !== undefined ? deps.cursors.mint(binding, { editedKey: last.lastEditedKey, id: last.id }) : null,
         matching: { value: matching, quality: 'exact', scope: 'investigations-matching' },
