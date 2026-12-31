@@ -15,7 +15,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   PARTIAL_RESULT: ['retained', 'requested'],
   EVIDENCE_NOT_AVAILABLE: [],
   CONFLICTED_VIEW_VERSION: ['reason'],
-  CONFLICT: ['reason', 'status', 'sourceState', 'approvalMinutes', 'runId', 'savedListId', 'savedAt'],
+  CONFLICT: ['reason', 'status', 'sourceState', 'approvalMinutes', 'runId', 'savedListId', 'savedAt', 'retryAfterMs'],
   EXPORT_FAILED: [],
   ASK_UNSUPPORTED: ['reason'],
   ASK_INTENT_INVALID: [],
@@ -64,6 +64,7 @@ export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails 
   if (code === 'CONFLICT' && allowed['reason'] !== 'lookup-approval-expired') delete allowed['approvalMinutes'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'run-in-progress') delete allowed['runId'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'already-saved') for (const key of ['savedListId', 'savedAt']) delete allowed[key];
+  if (code === 'CONFLICT' && allowed['reason'] !== 'connection-test-too-soon') delete allowed['retryAfterMs'];
   if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large' && allowed['reason'] !== 'pack-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'maxEvents', 'exceeded']) delete allowed[key];
   // the refusal of a masked condition always names its property: without one it is a plain refusal, which a client can read
   if (code === 'INVALID_REQUEST' && allowed['reason'] === 'pattern-masked-condition' && allowed['property'] === undefined) delete allowed['reason'];

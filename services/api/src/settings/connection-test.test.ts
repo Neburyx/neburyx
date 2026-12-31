@@ -1,10 +1,11 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adminAiConnectionTestResponseSchema, type ProfileExtension, type ResolvedPrincipal } from '@neburyx/contracts';
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 import { buildApp } from '../app.js';
 import { parseServerSettings } from '../identity/server-settings.js';
@@ -18,6 +19,7 @@ import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { baseSource } from '../testing/mapping.js';
 import { USER_BASED } from '../testing/totp-key.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { CONNECTION_TEST_WAIT_MS, createConnectionTestSlot } from './connection-test.js';
 
 const URL = '/v1/admin/ai-data/connection-test';
 const webRoot = makeWebRoot();
@@ -70,12 +72,17 @@ interface Options {
   /** Called as each event is stored. */
   readonly stored?: (person: { role: ResolvedPrincipal['role'] }) => void;
   readonly env?: Readonly<Record<string, string>>;
+  /** Called each time the person is looked up. */
+  readonly signedIn?: (person: { role: ResolvedPrincipal['role'] }) => void;
 }
 
 async function started(options: Options = {}) {
   const real = await realProbes(options.env);
   const person: { role: ResolvedPrincipal['role'] } = { role: options.role === undefined ? 'administrator' : options.role };
-  const resolve = () => Promise.resolve(options.signedOut === true ? undefined : { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: person.role, grantsVersion: 1, grants: [] });
+  const resolve = () => {
+    options.signedIn?.(person);
+    return Promise.resolve(options.signedOut === true ? undefined : { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: person.role, grantsVersion: 1, grants: [] });
+  };
   const principals = { resolve, current: resolve, again: resolve };
   const identity: ProfileExtension = {
     name: 'stand-in-identity',
@@ -232,5 +239,137 @@ describe('POST /v1/admin/ai-data/connection-test', () => {
     expect(stub.bodies).toEqual([]);
     expect(events.filter(({ action }) => action.startsWith('ai.')).map(({ action }) => action)).toEqual(['ai.connection.test_attempted', 'ai.connection.test_attempted']);
     await app.close();
+  });
+});
+
+/** Holds the next request at the model until it is let go. */
+function heldModel() {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  stub.duringNext(() => held);
+  return release;
+}
+
+/** Moves the clock the wait is measured on, by as much as is added to it. */
+function movableClock() {
+  const real = performance.now.bind(performance);
+  let added = 0;
+  const spy = vi.spyOn(performance, 'now').mockImplementation(() => real() + added);
+  return { pass: (ms: number) => void (added += ms), restore: () => spy.mockRestore() };
+}
+
+describe('how a test that goes wrong is told', () => {
+  it('stores and answers the code of each failed call, with nothing the provider said', async () => {
+    stub.failNext(2);
+    const { app, test, events, lines } = await started();
+    const response = await test();
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json().outcomes.map(({ outcome }: { outcome: string }) => outcome)).toEqual(['provider-error', 'provider-error']);
+    for (const result of tests(events, 'ai.connection.test')) expect(result).toMatchObject({ result: 'failed', detail: { connectionTest: { outcome: 'provider-error', tokensIn: 'unknown', tokensOut: 'unknown' } } });
+    expect(`${response.body}${JSON.stringify(events)}${lines.join('')}`).not.toContain('told to fail');
+    await app.close();
+  });
+
+  it('says rejected and sends nothing where the key cannot be read, and lets the next test run at once', async () => {
+    const removed = join(keys, 'removed');
+    writeFileSync(removed, 'MARK-PROVIDER-KEY');
+    chmodSync(removed, 0o600);
+    const { app, test } = await started({ env: { NEBURYX_ASK_API_KEY_FILE: removed } });
+    rmSync(removed);
+    for (let press = 0; press < 2; press += 1) {
+      const response = await test();
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().outcomes.map(({ outcome }: { outcome: string }) => outcome)).toEqual(['rejected', 'rejected']);
+    }
+    expect(stub.bodies).toEqual([]);
+    await app.close();
+  });
+
+  it('refuses a second test while one runs, and calls nothing for it', async () => {
+    const release = heldModel();
+    const { app, test, events } = await started();
+    const first = test();
+    await vi.waitFor(() => expect(stub.bodies).toHaveLength(2));
+    const second = await test();
+    expect(second.statusCode, second.body).toBe(409);
+    expect(second.json().error).toMatchObject({ code: 'CONFLICT', retryable: true, details: { reason: 'connection-test-running' } });
+    expect(stub.bodies).toHaveLength(2);
+    release();
+    expect((await first).statusCode).toBe(200);
+    expect(events).toHaveLength(4);
+    await app.close();
+  });
+
+  it('refuses a test within 30 seconds of one that sent something, naming the whole seconds left, and allows one after', async () => {
+    const clock = movableClock();
+    const { app, test, events } = await started();
+    expect((await test()).statusCode).toBe(200);
+    clock.pass(10_500);
+    const soon = await test();
+    expect(soon.statusCode, soon.body).toBe(409);
+    expect(soon.json().error.details).toEqual({ reason: 'connection-test-too-soon', retryAfterMs: 20_000 });
+    expect(stub.bodies).toHaveLength(2);
+    expect(events).toHaveLength(4);
+    clock.pass(20_000);
+    expect((await test()).statusCode).toBe(200);
+    expect(stub.bodies).toHaveLength(4);
+    clock.restore();
+    await app.close();
+  });
+
+  it.each([1, 3])('frees the slot after a test whose event %i cannot be stored, and waits only if something was sent', async (refusedEvent) => {
+    const { app, test } = await started({ refusedEvent });
+    expect((await test()).statusCode).toBe(503);
+    const next = await test();
+    if (refusedEvent === 1) expect(next.statusCode, next.body).toBe(200);
+    else expect(next.json().error.details.reason).toBe('connection-test-too-soon');
+    await app.close();
+  });
+
+  it('frees the slot after a test refused at the look before sending', async () => {
+    let demote = true;
+    const { app, test } = await started({ stored: (person) => void (demote && (person.role = 'viewer')), signedIn: (person) => void (demote || (person.role = 'administrator')) });
+    expect((await test()).statusCode).toBeGreaterThanOrEqual(400);
+    expect(stub.bodies).toEqual([]);
+    demote = false;
+    const next = await test();
+    expect(next.statusCode, next.body).toBe(200);
+    await app.close();
+  });
+
+  it('ends the calls when the client goes away, and stores those still running as cancelled', async () => {
+    const release = heldModel();
+    const { app, events } = await started();
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    if (address === null || typeof address === 'string') throw new Error('the application has no port');
+    const client = httpRequest({ host: '127.0.0.1', port: address.port, path: URL, method: 'POST', headers: { host: 'localhost:8080' } });
+    client.on('error', () => undefined);
+    client.end();
+    // one model has answered and one is held: the finished one keeps its own outcome
+    await vi.waitFor(() => expect(stub.bodies).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    client.destroy();
+    await vi.waitFor(() => expect(tests(events, 'ai.connection.test')).toHaveLength(2));
+    expect(tests(events, 'ai.connection.test').map(({ detail }) => (detail && 'connectionTest' in detail ? detail.connectionTest.outcome : undefined)).sort()).toEqual(['cancelled', 'ok']);
+    release();
+    await app.close();
+  });
+});
+
+describe('the slot of the connection test', () => {
+  it('counts the wait from the end of a test that sent something, in whole seconds rounded up', () => {
+    let now = 1_000;
+    const slot = createConnectionTestSlot(() => now);
+    slot.claim();
+    expect(() => slot.claim()).toThrow('CONFLICT');
+    now += 5_000;
+    slot.release(true);
+    now += CONNECTION_TEST_WAIT_MS - 1;
+    expect(() => slot.claim()).toThrow(expect.objectContaining({ details: { reason: 'connection-test-too-soon', retryAfterMs: 1_000 } }));
+    now += 1;
+    slot.claim();
+    slot.release(false);
+    expect(() => slot.claim()).not.toThrow();
   });
 });

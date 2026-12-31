@@ -1132,7 +1132,7 @@ export function buildOpenApiDocument(
             '400': { description: 'INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '401': { description: 'UNAUTHENTICATED', content: jsonBody('ErrorResponse') },
             '403': { description: 'ACCESS_DENIED', content: jsonBody('ErrorResponse') },
-            '409': { description: 'The person or their access changed', content: jsonBody('ErrorResponse') },
+            '409': { description: 'CONFLICT: a test is already running (connection-test-running) or one has just run (connection-test-too-soon, with retryAfterMs), or the person or their access changed', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR', content: jsonBody('ErrorResponse') },
             '503': { description: 'AUDIT_UNAVAILABLE', content: jsonBody('ErrorResponse') },
           },

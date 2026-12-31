@@ -881,6 +881,8 @@ export interface AiConnectionReply {
   readonly outcome: AiConnectionOutcome;
   readonly tokensIn: number | 'unknown';
   readonly tokensOut: number | 'unknown';
+  /** Whether a request left for the provider. */
+  readonly sent: boolean;
 }
 
 /** One configured model, and the single short call that says whether it answers. */

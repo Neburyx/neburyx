@@ -67,7 +67,7 @@ export interface AiDataFacts {
 }
 
 /** How the test of one model ended. */
-export const AI_CONNECTION_OUTCOMES = ['ok', 'failed'] as const;
+export const AI_CONNECTION_OUTCOMES = ['ok', 'timed-out', 'unreachable', 'rejected', 'model-not-found', 'rate-limited', 'provider-error', 'unusable-reply', 'refused', 'cancelled'] as const;
 export type AiConnectionOutcome = (typeof AI_CONNECTION_OUTCOMES)[number];
 
 export const adminAiConnectionTestResponseSchema = z.strictObject({

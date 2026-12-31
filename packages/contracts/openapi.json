@@ -4801,7 +4801,7 @@
             "description": "ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "409": {
-            "description": "The person or their access changed",
+            "description": "CONFLICT: a test is already running (connection-test-running) or one has just run (connection-test-too-soon, with retryAfterMs), or the person or their access changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -36833,6 +36833,8 @@
                           "person-disabled",
                           "not-editable",
                           "sensitive-not-allowed",
+                          "connection-test-running",
+                          "connection-test-too-soon",
                           "read-showed-nothing",
                           "access-changed",
                           "export-source-changed",
@@ -38765,6 +38767,96 @@
                     },
                     "required": [
                       "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "A model connection test is already running. Wait for it to finish."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "connection-test-running"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "A model connection test has just run. Try again shortly."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "connection-test-too-soon"
+                      },
+                      "retryAfterMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "retryAfterMs"
                     ],
                     "additionalProperties": false
                   }
@@ -56780,7 +56872,15 @@
                   "type": "string",
                   "enum": [
                     "ok",
-                    "failed"
+                    "timed-out",
+                    "unreachable",
+                    "rejected",
+                    "model-not-found",
+                    "rate-limited",
+                    "provider-error",
+                    "unusable-reply",
+                    "refused",
+                    "cancelled"
                   ]
                 }
               },

@@ -3,7 +3,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify
 import { z } from 'zod';
 import { aiDataPolicyOf } from './ai-data.js';
 import { changeSetting } from './change.js';
-import { ADMIN_AI_CONNECTION_TEST_URL, testConnection } from './connection-test.js';
+import { ADMIN_AI_CONNECTION_TEST_URL, createConnectionTestSlot, testConnection } from './connection-test.js';
 import type { SettingsStore } from '../db/settings-repository.js';
 import { AppError } from '../errors.js';
 import { principalOf } from '../identity/request-principal.js';
@@ -61,13 +61,14 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     return adminAiDataResponseSchema.parse({ policy: aiDataPolicyOf({ facts: deps.aiData?.(), enablement: deps.enablement, configured: deps.configured() }) });
   });
+  const testSlot = createConnectionTestSlot();
   app.post(ADMIN_AI_CONNECTION_TEST_URL, { config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
     if (!noQuerySchema.safeParse(request.query).success || request.body !== undefined) throw new AppError('INVALID_REQUEST');
     const policy = aiDataPolicyOf({ facts: deps.aiData?.(), enablement: deps.enablement, configured: deps.configured() });
     const configured = policy?.features.flatMap((item) => (item.state === 'configured' ? [item.feature] : [])) ?? [];
     const probes = configured.length === 0 ? [] : (deps.probes?.(configured) ?? []);
-    return adminAiConnectionTestResponseSchema.parse(await testConnection({ probes, audit: deps.testAudit, beforeSend: deps.beforeWriteOf(request), principal: principalOf(request), traceId: request.id, signal: deps.signalOf(request) }));
+    return adminAiConnectionTestResponseSchema.parse(await testConnection({ slot: testSlot, probes, audit: deps.testAudit, beforeSend: deps.beforeWriteOf(request), principal: principalOf(request), traceId: request.id, signal: deps.signalOf(request) }));
   });
   app.put(`${ADMIN_SETTINGS_URL}/:key`, { config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);

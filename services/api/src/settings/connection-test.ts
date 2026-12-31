@@ -4,7 +4,36 @@ import type { AuditSink, Principal } from '../seams/seams.js';
 
 export const ADMIN_AI_CONNECTION_TEST_URL = '/v1/admin/ai-data/connection-test';
 
+/** How long after a test that sent something ended the next one is refused. */
+export const CONNECTION_TEST_WAIT_MS = 30_000;
+
+export interface ConnectionTestSlot {
+  /** Takes the slot, or refuses because a test is running or one ended too recently. */
+  claim(): void;
+  /** Frees the slot; the wait starts only after a test that sent something. */
+  release(sent: boolean): void;
+}
+
+/** One test at a time in this API process, and a wait between two. */
+export function createConnectionTestSlot(now: () => number = () => performance.now()): ConnectionTestSlot {
+  let running = false;
+  let until = 0;
+  return {
+    claim() {
+      if (running) throw new AppError('CONFLICT', { reason: 'connection-test-running' });
+      const left = until - now();
+      if (left > 0) throw new AppError('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: Math.ceil(left / 1_000) * 1_000 });
+      running = true;
+    },
+    release(sent) {
+      running = false;
+      if (sent) until = now() + CONNECTION_TEST_WAIT_MS;
+    },
+  };
+}
+
 interface ConnectionTestInput {
+  readonly slot: ConnectionTestSlot;
   readonly probes: readonly AiConnectionProbe[];
   /** The writer that stores an event before it returns. */
   readonly audit: AuditSink;
@@ -18,8 +47,20 @@ interface ConnectionTestInput {
 const counted = (count: AiConnectionReply['tokensIn']): TokenCount | 'unknown' => (count !== 'unknown' && isTokenCount(count) ? count : 'unknown');
 
 /** Calls each model once. An attempt is on record before anything is sent, and a result before anything is answered. */
-export async function testConnection({ probes, audit, beforeSend, principal, traceId, signal }: ConnectionTestInput): Promise<AdminAiConnectionTestResponse> {
-  if (probes.length === 0) return { testedAt: null, outcomes: [] };
+export async function testConnection({ slot, ...input }: ConnectionTestInput): Promise<AdminAiConnectionTestResponse> {
+  if (input.probes.length === 0) return { testedAt: null, outcomes: [] };
+  slot.claim();
+  let sent = false;
+  try {
+    return await recorded(input, () => {
+      sent = true;
+    });
+  } finally {
+    slot.release(sent);
+  }
+}
+
+async function recorded({ probes, audit, beforeSend, principal, traceId, signal }: Omit<ConnectionTestInput, 'slot'>, onSent: () => void): Promise<AdminAiConnectionTestResponse> {
   const who = { actorId: principal.id, actorRole: principal.role, traceId };
   const store = (event: AuditEvent): Promise<void> =>
     audit.record(event).catch(() => {
@@ -30,7 +71,9 @@ export async function testConnection({ probes, audit, beforeSend, principal, tra
   const called = await Promise.all(
     probes.map(async (probe) => {
       const from = performance.now();
-      const reply = await probe.send(signal);
+      // a probe that throws must not leave the others running behind a freed slot
+      const reply = await probe.send(signal).catch((): AiConnectionReply => ({ outcome: 'provider-error', tokensIn: 'unknown', tokensOut: 'unknown', sent: true }));
+      if (reply.sent) onSent();
       return { probe, reply, durationMs: Math.round(performance.now() - from) };
     }),
   );
