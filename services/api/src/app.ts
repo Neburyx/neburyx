@@ -130,6 +130,8 @@ import type { SourceTester } from './source-test/tester.js';
 import { FAILURE_SENTENCES, RULES_DIFFER_REASON } from './source-test/reasons.js';
 
 export interface AppOptions {
+  /** The days of the audit retention variable when the deployment sets it. */
+  readonly pinnedRetention?: number | undefined;
   readonly webRoot: string;
   readonly logger: FastifyBaseLogger;
   readonly store: AppStore;
@@ -874,6 +876,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     probes: options.extension?.aiConnectionProbes,
     testAudit: readAuditOf(options.seams ?? communitySeams()),
     signalOf,
+    pinnedRetention: options.pinnedRetention,
   });
 
   /** The signed-in Administrator of a console request; anyone else is refused and recorded. */

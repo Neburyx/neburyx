@@ -13,6 +13,7 @@ import { ChangeRow } from './change-list.js';
 import './ai-privacy.css';
 import { ChangedElsewhere } from './changed-elsewhere.js';
 import { ModelCard } from './ai-model-card.js';
+import { RetentionCard } from './retention-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
 
 const FEATURES: Readonly<Record<SettingKey, { readonly name: string; readonly about: string }>> = {
@@ -217,6 +218,7 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
       <ModelCard
         settings={items}
         features={<Features items={items} onSaved={(item) => setSaved((held) => ({ ...held, [item.key]: item }))} reload={reload} />}
+        retention={<RetentionCard retention={settings.retention} />}
         changes={
         <section className="ai-privacy-card" aria-labelledby="ai-changes-title">
           <h2 id="ai-changes-title">Latest changes</h2>
@@ -275,7 +277,7 @@ export function AiPrivacy() {
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
   return (
     <>
-      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on and where their data goes. Keys are never shown." />
+      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on, where their data goes and how long audit events are kept. Keys are never shown." />
       <Settings key={me.data.principal.id} />
     </>
   );

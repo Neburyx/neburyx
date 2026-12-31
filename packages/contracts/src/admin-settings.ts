@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { auditRetentionValueSchema } from './audit-retention.js';
 
 /** The AI features a deployment and the console can turn off. */
 export type AiFeature = 'ask' | 'summary' | 'assistant';
@@ -51,8 +52,20 @@ export const settingChangeSchema = z.strictObject({
 });
 export type SettingChange = z.infer<typeof settingChangeSchema>;
 
+/** How long audit events are kept, as the console shows it. */
+export const auditRetentionSettingSchema = z.strictObject({
+  /** The days in force; `null` when the saved value cannot be read and the deployment sets none. */
+  days: auditRetentionValueSchema.nullable(),
+  origin: z.enum(['deployment', 'console', 'default']).nullable(),
+  /** What is saved here, also while the deployment's value is in force; `null` when nothing is saved or it cannot be read. */
+  saved: auditRetentionValueSchema.nullable(),
+  savedUnreadable: z.boolean(),
+});
+export type AuditRetentionSetting = z.infer<typeof auditRetentionSettingSchema>;
+
 export const adminSettingsResponseSchema = z.strictObject({
   items: z.array(adminSettingSchema).max(SETTING_KEYS.length),
+  retention: auditRetentionSettingSchema,
   changes: z.array(settingChangeSchema).max(SETTING_CHANGES_LIMIT),
 });
 export type AdminSettingsResponse = z.infer<typeof adminSettingsResponseSchema>;

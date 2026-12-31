@@ -51,6 +51,18 @@
   color: var(--color-text-muted);
 }
 
+.ai-privacy-retention {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-8) var(--space-16);
+  margin: 0;
+}
+
+.ai-privacy-retention dd {
+  margin: 0;
+}
+
 .ai-privacy-card {
   padding: var(--space-16) var(--space-20);
   border: var(--border-width) solid var(--color-border);

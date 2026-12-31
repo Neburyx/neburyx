@@ -7,7 +7,7 @@ import { clientWith, me, renderApp, source } from '../test-utils.js';
 
 const admin = me({ identityMode: 'user_based' });
 const setting = (key: SettingKey, reason: SettingBlocker | null = null): AdminSetting => ({ key, on: reason !== 'console' && reason !== 'deployment', available: reason === null, reason, origin: reason === 'deployment' ? 'deployment' : reason === 'console' ? 'console' : 'default', changeable: reason === null || reason === 'console', version: 1, saved: null });
-const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], ...over });
+const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false }, ...over });
 type Reply = ApiResult<AdminSettingsResponse>;
 const ok = (value = settings()): Reply => ({ ok: true, value });
 const failed = (code: 'NETWORK_UNAVAILABLE' | 'ACCESS_DENIED'): Reply => ({ ok: false, failure: code === 'NETWORK_UNAVAILABLE' ? { code } : { code, message: 'You do not have access.', retryable: false, traceId: 'synthetic' } });
@@ -187,4 +187,34 @@ it('reads the status of the AI features again after a save, so this window follo
   const before = statusReads;
   await userEvent.click(ask);
   await waitFor(() => expect(statusReads).toBe(before + 1));
+});
+
+describe('the retention card', () => {
+  const card = async (retention: AdminSettingsResponse['retention']) => {
+    renderApp('/admin/ai-privacy', reading([ok(settings({ retention }))]).client);
+    return within(await screen.findByRole('region', { name: 'Retention' }));
+  };
+
+  it('shows how long audit events are kept and the minimum', async () => {
+    const shown = await card({ days: 730, origin: 'console', saved: 730, savedUnreadable: false });
+    expect(shown.getByText('Audit events').nextElementSibling?.textContent).toBe('730 days (minimum 90)');
+    expect(shown.queryByText(/deployment settings/)).toBeNull();
+  });
+
+  it.each([
+    [null, false, 'Set in the deployment settings'],
+    [730, false, 'Set in the deployment settings. Saved here: 730 days, which applies when the deployment setting is removed.'],
+    [null, true, 'Set in the deployment settings. The value saved here cannot be read.'],
+  ])('says that the deployment sets it, with what is saved here: %s %s', async (saved, savedUnreadable, text) => {
+    const shown = await card({ days: 400, origin: 'deployment', saved, savedUnreadable });
+    expect(shown.getByText(/deployment settings/).textContent).toBe(text);
+    expect(shown.getByText('Audit events').nextElementSibling?.textContent).toBe('400 days (minimum 90)');
+  });
+
+  it('shows no number when the saved value cannot be read, and leaves the switches', async () => {
+    const shown = await card({ days: null, origin: null, saved: null, savedUnreadable: true });
+    expect(shown.getByRole('alert').textContent).toContain('cannot be read');
+    expect(shown.queryByText(/minimum/)).toBeNull();
+    expect((await toggle('Ask')).checked).toBe(true);
+  });
 });

@@ -550,7 +550,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     seedFromStartup(reachability, results);
     const problem = (io.startupProblem ?? startupProblem)(results);
     if (problem !== undefined) throw new StartupStop(problem);
-    const auditRetention = createRetentionRead({ pinned: config.auditRetentionPinned ? config.auditRetentionDays : undefined, store: openedStore, logger: io.logger });
+    const pinnedRetention = config.auditRetentionPinned ? config.auditRetentionDays : undefined;
+    const auditRetention = createRetentionRead({ pinned: pinnedRetention, store: openedStore, logger: io.logger });
     const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger, retention: auditRetention, newId: uuidv7 }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger, auditRetention }) ?? [])];
     try {
       validateTasks(tasks);
@@ -579,6 +580,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       declaredTypesOf: servedTypes,
       extension,
       aiEnablement: enablement,
+      pinnedRetention,
       ...(identity === undefined ? {} : { identity }),
       server,
       extensionAvailable: extension === undefined && loader !== undefined,

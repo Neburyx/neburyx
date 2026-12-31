@@ -1,4 +1,4 @@
-import { DEFAULT_AUDIT_RETENTION_DAYS, type ReadRetention } from '@neburyx/contracts';
+import { DEFAULT_AUDIT_RETENTION_DAYS, type AuditRetentionSetting, type ReadRetention } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SettingsStore } from '../db/settings-repository.js';
 
@@ -31,4 +31,19 @@ export function createRetentionRead({ pinned, store, logger }: RetentionReadDeps
     }
     return saved === undefined ? { days: DEFAULT_AUDIT_RETENTION_DAYS, origin: 'default' } : { days: saved, origin: 'console' };
   };
+}
+
+/** What the console shows: the same order of precedence as a removal reads, with a saved value that cannot be read said as such and never replaced. */
+export async function shownRetention(pinned: number | undefined, store: Pick<SettingsStore, 'readSavedRetention'>): Promise<AuditRetentionSetting> {
+  let saved: number | undefined;
+  let savedUnreadable = false;
+  try {
+    saved = await store.readSavedRetention();
+  } catch {
+    savedUnreadable = true;
+  }
+  const held = { saved: saved ?? null, savedUnreadable };
+  if (pinned !== undefined) return { days: pinned, origin: 'deployment', ...held };
+  if (savedUnreadable) return { days: null, origin: null, ...held };
+  return saved === undefined ? { days: DEFAULT_AUDIT_RETENTION_DAYS, origin: 'default', ...held } : { days: saved, origin: 'console', ...held };
 }

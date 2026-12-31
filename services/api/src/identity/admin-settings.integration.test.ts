@@ -73,6 +73,22 @@ describe('the settings of the console', () => {
     expect(body.items[0]).toMatchObject({ version: 13, saved: true, origin: 'console' });
   });
 
+  it.each(MODES)('show the audit retention, saved or not, and take no write of it, in %s', async (mode) => {
+    const site = await install(mode);
+    const admin = await site.signIn(site.people.first);
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [admin.userId]);
+    const shown = async () => adminSettingsResponseSchema.parse((await site.call(admin, page)).json()).retention;
+    expect(await shown()).toEqual({ days: 365, origin: 'default', saved: null, savedUnreadable: false });
+    const refused = await site.call(admin, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value: 90, expectedVersion: 1 } });
+    expect(refused.statusCode).toBe(404);
+    expect(await site.sql("SELECT 1 FROM settings WHERE key = 'retention.audit_days'")).toEqual([]);
+    const save = (version: number, value: string) => site.sql("INSERT INTO settings (key, version, value, updated_by) VALUES ('retention.audit_days', $1, $2::jsonb, $3)", [version, value, admin.userId]);
+    await save(2, '730');
+    expect(await shown()).toEqual({ days: 730, origin: 'console', saved: 730, savedUnreadable: false });
+    await save(3, '89');
+    expect(await shown()).toEqual({ days: null, origin: null, saved: null, savedUnreadable: true });
+  });
+
   it.each(MODES)('hold on the server from the next request after they are saved, in %s', async (mode) => {
     const site = await install(mode);
     const person = await site.signIn(site.people.first);

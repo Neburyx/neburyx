@@ -56904,6 +56904,60 @@
               "$ref": "#/components/schemas/AdminSetting"
             }
           },
+          "retention": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 90,
+                    "maximum": 2147483647
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "deployment",
+                      "console",
+                      "default"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "saved": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 90,
+                    "maximum": 2147483647
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "savedUnreadable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "days",
+              "origin",
+              "saved",
+              "savedUnreadable"
+            ],
+            "additionalProperties": false
+          },
           "changes": {
             "maxItems": 10,
             "type": "array",
@@ -56955,6 +57009,7 @@
         },
         "required": [
           "items",
+          "retention",
           "changes"
         ],
         "additionalProperties": false

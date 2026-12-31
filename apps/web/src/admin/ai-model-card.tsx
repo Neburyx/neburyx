@@ -82,7 +82,7 @@ function Model({ policy, turnedOff, outcomes }: { readonly policy: AdminAiDataRe
   );
 }
 
-export function ModelCard({ settings, features, changes }: { readonly settings: readonly AdminSetting[]; readonly features: ReactNode; readonly changes: ReactNode }) {
+export function ModelCard({ settings, features, retention, changes }: { readonly settings: readonly AdminSetting[]; readonly features: ReactNode; readonly retention: ReactNode; readonly changes: ReactNode }) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminAiData(own), signal), [client]);
   const { state, reload } = useRequest(load);
@@ -98,7 +98,10 @@ export function ModelCard({ settings, features, changes }: { readonly settings: 
   if (refused)
     return (
       <>
-        <div className="ai-privacy-main">{features}</div>
+        <div className="ai-privacy-main">
+          {features}
+          {retention}
+        </div>
         <div className="ai-privacy-side">{changes}</div>
       </>
     );
@@ -125,6 +128,7 @@ export function ModelCard({ settings, features, changes }: { readonly settings: 
           )}
         </section>
         {policy === null ? null : <SentCard policy={policy} turnedOff={turnedOff} />}
+        {retention}
       </div>
       <div className="ai-privacy-side">
         {policy === null ? null : <ExamplesCard examples={policy.examples.filter((example) => example.needs !== 'summary' || drafting)} />}

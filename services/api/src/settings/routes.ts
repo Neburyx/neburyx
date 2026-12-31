@@ -10,6 +10,7 @@ import { principalOf } from '../identity/request-principal.js';
 import { requireAdministrator } from '../investigations/oversight-list.js';
 import type { AiEnablement } from '../profile/ai-enablement.js';
 import type { AuditSink, Seams } from '../seams/seams.js';
+import { shownRetention } from './retention.js';
 import { settingStates } from './state.js';
 
 export const ADMIN_SETTINGS_URL = '/v1/admin/settings';
@@ -34,6 +35,8 @@ export interface SettingsRoutesDeps {
   /** The writer that stores the events of a connection test before it returns. */
   readonly testAudit: AuditSink;
   readonly signalOf: (request: FastifyRequest) => AbortSignal;
+  /** The days of the retention variable when the deployment sets it. */
+  readonly pinnedRetention: number | undefined;
 }
 
 const ACTION = 'access.denied';
@@ -53,8 +56,8 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
   app.get(ADMIN_SETTINGS_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
-    const [saved, changes] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges()]);
-    return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), changes });
+    const [saved, changes, retention] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges(), shownRetention(deps.pinnedRetention, deps.store)]);
+    return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), retention, changes });
   });
   app.get(ADMIN_AI_DATA_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
