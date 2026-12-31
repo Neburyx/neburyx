@@ -112,6 +112,7 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'GET /v1/admin/audit': 'answers the audit trail, not an element of the source',
   'GET /v1/me': 'answers the person, not an element of the source',
   'GET /v1/admin/overview': 'answers numbers of the application database, no element of a source',
+  'GET /v1/admin/teams': 'answers the names of teams and counts of their members, not an element of a source',
   'GET /v1/admin/users': 'answers the accounts of the deployment and the names of sources, not an element of the source',
   'GET /v1/admin/invites': 'answers the invites of the deployment, not an element of a source',
   'DELETE /v1/admin/invites/:id': 'answers nothing: takes back one invite',

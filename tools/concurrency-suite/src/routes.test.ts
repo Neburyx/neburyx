@@ -60,6 +60,7 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
   'POST /v1/investigations/:id/evidence-packs': 'listed in rate-routes.test.ts: the route takes no request count of its own; each read of the capture takes its slot in the gate',
   'GET /v1/sources': 'reads no source',
   'GET /v1/admin/overview': 'reads no source',
+  'GET /v1/admin/teams': 'reads no source',
   'GET /v1/admin/users': 'reads no source',
   'GET /v1/admin/invites': 'reads no source',
   'DELETE /v1/admin/invites/:id': 'reads no source',

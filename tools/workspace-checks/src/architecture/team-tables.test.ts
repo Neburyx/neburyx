@@ -78,8 +78,51 @@ describe('the tables of teams named outside the sync', () => {
   });
 });
 
+describe('the console’s store of teams', () => {
+  const path = 'ee/auth/src/teams/console-teams.ts';
+  const store = () => loadTree(repoRoot, { include: ['ee/auth/src/teams'] }).find((file) => file.path === path)?.text ?? '';
+
+  it('is accepted as it is', () => {
+    expect(store()).toContain('FROM teams t');
+    expect(check(store(), path)).toEqual([]);
+  });
+
+  it.each([
+    'SELECT user_id FROM team_members',
+    'SELECT source_id FROM source_grants',
+    'SELECT 1 FROM sessions',
+    'UPDATE users SET role = $1',
+    'INSERT INTO public.users (id) VALUES ($1)',
+    'DELETE FROM users WHERE id = $1',
+  ])('reports a statement added to it: %s', (text) => {
+    expect(check(`${store()}\nexport const added = \`${text}\`;\n`, path).length).toBeGreaterThan(0);
+  });
+
+  it('reports its statement changed', () => {
+    const changed = store().replace('ORDER BY page.name, page.id', 'ORDER BY page.name');
+
+    expect(changed).not.toBe(store());
+    expect(check(changed, path).length).toBeGreaterThan(0);
+  });
+
+  it('accepts a read of an account and a lock on it', () => {
+    expect(check("client.query('SELECT role FROM users WHERE id = $1 FOR UPDATE', []);", path)).toEqual([]);
+  });
+
+  it.each(['services/api/src/identity/request-principal.ts', 'services/api/src/gate/gate.ts', 'ee/policy/src/policy.ts'])('reports %s importing it or naming its member', (file) => {
+    expect(check("import { createConsoleTeams } from '../../ee/auth/src/teams/console-teams.js';", file)).toMatchObject([{ rule: 'team-tables', file }]);
+    expect(check("const store = await import('./console-teams');", file)).toMatchObject([{ rule: 'team-tables', file }]);
+    expect(check('const teams = extension.consoleTeams?.();', file)).toMatchObject([{ rule: 'team-tables', file }]);
+  });
+
+  it('lets the wiring import it and the console name its member', () => {
+    expect(check("import { createConsoleTeams } from './teams/console-teams.js';\nexport const extension = { consoleTeams: () => createConsoleTeams };", 'ee/auth/src/identity.ts')).toEqual([]);
+    expect(check('teamPage({ teams: options.identity?.consoleTeams });', 'services/api/src/app.ts')).toEqual([]);
+  });
+});
+
 describe('the repository', () => {
-  it('names the tables of teams in the sync alone', () => {
+  it('names the tables of teams in the sync and the console’s store alone', () => {
     const files = loadTree(repoRoot, { include: TEAM_TABLE_SCAN_ROOTS });
     expect(files.length).toBeGreaterThan(100);
     expect(formatViolations(checkTeamTables(files))).toBe('');

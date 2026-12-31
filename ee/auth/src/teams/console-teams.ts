@@ -1,0 +1,51 @@
+import type { ConsoleTeams, TeamListRead, TeamListRequest } from '@neburyx/contracts';
+import type pg from 'pg';
+
+interface Row {
+  total: number;
+  anchor_name: string | null;
+  id: string | null;
+  name: string;
+  members: number;
+  created_at: Date | null;
+  synced_at: Date | null;
+}
+
+// The statements stay whole literals: the check of the team tables reads each one as it is written.
+async function list(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, { after, limit }: TeamListRequest): Promise<TeamListRead> {
+  const answer = await pool.query<Row>(
+    `WITH listed AS (
+       SELECT t.id, t.name, t.created_at, t.synced_at
+         FROM teams t
+        WHERE t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
+     ), anchor AS (
+       SELECT name, id FROM listed WHERE id = $3::uuid
+     )
+     SELECT counted.total, counted.anchor_name, page.id, page.name, page.created_at, page.synced_at,
+            (SELECT COUNT(*) FROM team_members m JOIN users u ON u.id = m.user_id
+              WHERE m.team_id = page.id
+                AND (u.issuer, u.subject) <> ('local', 'local')
+                AND (($1::text = 'user_based' AND u.issuer = 'local' AND NOT u.break_glass)
+                  OR ($1::text = 'sso' AND (u.issuer = $2 OR u.break_glass))))::integer AS members
+       FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
+                    (SELECT name FROM anchor) AS anchor_name) AS counted
+       LEFT JOIN LATERAL (
+         SELECT * FROM listed l
+          WHERE $3::uuid IS NULL OR (l.name, l.id) > (SELECT name, id FROM anchor)
+          ORDER BY l.name, l.id
+          LIMIT $4
+       ) AS page ON true
+      ORDER BY page.name, page.id`,
+    [mode, issuer ?? null, after ?? null, limit],
+  );
+  const [first] = answer.rows;
+  if (first === undefined) throw new Error('the team list answered nothing');
+  const sso = mode === 'sso';
+  const teams = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.name, memberCount: row.members, createdAt: sso ? null : (row.created_at?.toISOString() ?? null), syncedAt: sso ? (row.synced_at?.toISOString() ?? null) : null }]));
+  return { mode, total: first.total, teams, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
+}
+
+/** The teams as the console reads them. A team gives no access, so nothing that decides one may use this. */
+export function createConsoleTeams({ pool, mode, issuer }: { readonly pool: pg.Pool; readonly mode: 'user_based' | 'sso'; readonly issuer: string | undefined }): ConsoleTeams {
+  return { list: (request) => list(pool, mode, issuer, request) };
+}

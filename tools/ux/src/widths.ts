@@ -15,6 +15,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'console-overview.spec.ts',
   'console-role.spec.ts',
   'console-transfer.spec.ts',
+  'console-teams.spec.ts',
   'query-budgets.spec.ts',
   'source-gone.spec.ts',
   'source-rules-mismatch.spec.ts',

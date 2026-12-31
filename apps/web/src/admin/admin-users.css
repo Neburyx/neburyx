@@ -91,14 +91,6 @@
   gap: var(--space-16);
 }
 
-.admin-users-total {
-  margin: 0 auto 0 0;
-  padding-bottom: var(--space-8);
-  border-bottom: 2px solid var(--color-accent);
-  color: var(--color-accent);
-  font-weight: var(--font-weight-medium);
-}
-
 .admin-users-pages {
   display: flex;
   gap: var(--space-8);
@@ -401,4 +393,24 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
   line-height: var(--line-height-sheet-text);
+}
+
+.admin-team-banner {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-flyout);
+  background: var(--color-accent-surface);
+}
+
+.admin-team-readonly {
+  color: var(--color-text-secondary);
+}
+
+/* the name takes the room that is left and breaks; the figures and dates beside it stay on one line */
+.admin-team-table th:first-child {
+  width: 100%;
+}
+
+.admin-team-table :is(th, td):not(:first-child) {
+  white-space: nowrap;
 }

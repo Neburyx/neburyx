@@ -172,6 +172,7 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'user.recovery_link.revoke': 'Revoked recovery link',
   'user.grants.read': 'Viewed source grants',
   'user.list': 'Listed users',
+  'team.list': 'Listed teams',
   'user.password.change': 'Changed password',
   'user.password_reset': 'Issued password reset link',
   'user.password_reset.redeem': 'Redeemed password reset',

@@ -182,6 +182,7 @@ const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
   'POST /v1/admin/audit/exports': 'the permission check refuses the person before any stored event is read, and the refusal of a repeat under changed access is proved by the tests of the export',
   'GET /v1/admin/sources': 'the permission check refuses the person before any stored list or test result is read',
   'GET /v1/admin/overview': 'the permission check refuses the person before anything is read',
+  'GET /v1/admin/teams': 'the permission check refuses the person before any team is read',
   'GET /v1/admin/users': 'the permission check refuses the person before any account is read',
   'GET /v1/admin/invites': 'the permission check refuses the person before any invite is read',
   'DELETE /v1/admin/invites/:id': 'the permission check refuses the person before any invite is touched',

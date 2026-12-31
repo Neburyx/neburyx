@@ -828,7 +828,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
     exportFiles: idleExportDeps().files,
     // the export download sits with the routes that need a gate
     gate: testSourceGate(mapping, { seams }).gate,
-    identity: { ...local.identity, directoryAccountKind: async () => 'ordinary' as const, personGrants: { read: async () => ({ role: 'viewer', disabled: false, version: 1, grants: [] }), save: async () => ({ outcome: 'saved' as const, version: 2 }) }, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, version: 1, grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
+    identity: { ...local.identity, directoryAccountKind: async () => 'ordinary' as const, personGrants: { read: async () => ({ role: 'viewer', disabled: false, version: 1, grants: [] }), save: async () => ({ outcome: 'saved' as const, version: 2 }) }, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, version: 1, grants: [] }] }), consoleTeams: () => ({ list: async () => ({ mode: 'user_based' as const, total: 1, teams: [{ id: OVERSEER, name: marked('team'), memberCount: 1, createdAt: null, syncedAt: null }] }) }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
     server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
     mapping: { ...mapping, auth: local.auth },
     store: memoryStoreWith({ sources }),
@@ -849,6 +849,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   });
   await scenario('GET /v1/exports/:id/download', async () => ok(await send(consoleApp, 'GET', `/v1/exports/${auditExportId}/download`, undefined, { host: 'localhost:8080' })));
   await scenario('GET /v1/admin/overview', async () => ok(await send(consoleApp, 'GET', '/v1/admin/overview', undefined, { host: 'localhost:8080' })));
+  await scenario('GET /v1/admin/teams', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/teams', undefined, { host: 'localhost:8080' })).body).toContain(marked('team')));
   await scenario('GET /v1/admin/users', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/users', undefined, { host: 'localhost:8080' })).body).toContain(marked('name')));
   await scenario('PUT /v1/admin/policies/limits', () => send(consoleApp, 'PUT', `/v1/admin/policies/limits?${MARKER}=${MARKER}`, { sourceId: MARKER, limits: {}, expectedVersion: 0, [MARKER]: MARKER }, { host: 'localhost:8080' }));
   await scenario('GET /v1/admin/policies/limits', async () => ok(await send(consoleApp, 'GET', '/v1/admin/policies/limits?sourceId=demo', undefined, { host: 'localhost:8080' })));

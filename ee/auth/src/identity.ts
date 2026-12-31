@@ -1,6 +1,7 @@
 import { accessTotals } from './accounts/access-totals.js';
 import { createAccountChanges } from './accounts/account-changes.js';
 import { directoryAccountKind, userDirectory } from './accounts/user-directory.js';
+import { createConsoleTeams } from './teams/console-teams.js';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
@@ -251,6 +252,10 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     accountChanges: () => {
       if (mode !== 'user_based' || consolePool === undefined || writer === undefined) return undefined;
       return createAccountChanges({ pool: consolePool, writer });
+    },
+    consoleTeams: () => {
+      if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) return undefined;
+      return createConsoleTeams({ pool: database.pool, mode, issuer });
     },
     userInvites: () => {
       if (mode !== 'user_based' || database === undefined || consolePool === undefined || writer === undefined) return undefined;

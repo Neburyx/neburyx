@@ -412,6 +412,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'POST /v1/auth/links/verify': 'sign-in: reads no source',
   'GET /v1/admin/sources': 'only an Administrator is answered, so the rule of this file hides nothing from whoever asks: its counts under a rule on the Administrator role are proved below',
   'GET /v1/admin/overview': 'counts of accounts: reads no source and holds no type name',
+  'GET /v1/admin/teams': 'team names and counts: reads no source and holds no type name',
   'GET /v1/admin/users': 'accounts and the names of sources: reads no source and holds no type name',
   'GET /v1/admin/invites': 'invites: holds no type name',
   'DELETE /v1/admin/invites/:id': 'answers no body: holds no type name',

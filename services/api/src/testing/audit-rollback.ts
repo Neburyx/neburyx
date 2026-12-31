@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 export const ROLLED_BACK_MIGRATIONS: readonly string[] = ['0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention', '0042-title-source-and-saved-access', '0043-replayed-refusals', '0047-export-references', '0049-view-name-generated', '0050-recorded-type-rules', '0052-settings', '0053-account-version'];
 
 /** The migrations of the AI extension the script takes out of its history, so that the next migrate applies them again. */
-export const ROLLED_BACK_EE_MIGRATIONS: readonly string[] = ['0046-agent-run-check-cause', '0048-agent-run-hidden-types', '0051-source-limits', '0054-assistant-thread-retention'];
+export const ROLLED_BACK_EE_MIGRATIONS: readonly string[] = ['0046-agent-run-check-cause', '0048-agent-run-hidden-types', '0051-source-limits', '0054-assistant-thread-retention', '0055-team-names'];
 
 /** The one SQL block of `docs/audit-storage.md`: the script an operator runs to go back to the release before. */
 export function auditRollbackScript(): string {

@@ -21,7 +21,7 @@ const NOT_A_CHANGE = [
   'pattern.share', 'pattern.unshare', 'pattern.validate', 'request.replay', 'request.withheld', 'screening.read', 'sensitive.access', 'source.capabilities', 'source.connectivity',
   'source.degree_probe', 'source.link', 'source.list', 'source.privileges', 'source.profile', 'source.schema_draft_constraints', 'source.schema_draft_indexes', 'source.schema_draft_tokens',
   'source.schema_indexes', 'source.schema_tokens', 'source.stable_id_duplicates', 'source.test', 'source.write_probe', 'sources.stored-check', 'team.membership.changed', 'template.list',
-  'user.authenticator_reset.redeem', 'user.grants.read', 'user.invite.list', 'user.list', 'user.password.change', 'user.password_reset.redeem',
+  'user.authenticator_reset.redeem', 'user.grants.read', 'user.invite.list', 'user.list', 'team.list', 'user.password.change', 'user.password_reset.redeem',
 ];
 
 const documented = [...new Set([...readFileSync(new URL('../../../../docs/audit-events.md', import.meta.url), 'utf8').matchAll(/^\| `([a-z][^`]*)`/gm)].map(([, action]) => action ?? ''))];

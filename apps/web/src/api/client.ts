@@ -48,7 +48,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchMoreAnswerSchema,
   searchResultSchema,
   sourceProfileSchema,
-  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, adminInviteCreatedSchema,
+  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminTeamsResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, adminInviteCreatedSchema,
   adminInvitesResponseSchema, adminAccountSavedSchema, adminRecoveryLinkSchema,
   type AdminInvitesResponse,
   adminLimitsResponseSchema,
@@ -183,7 +183,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminAccountSaved, type AdminRecoveryLink, AdminRoleRequest, type AdminStatusRequest, type AdminTransferRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminTeamsResponse, type AdminAccountSaved, type AdminRecoveryLink, AdminRoleRequest, type AdminStatusRequest, type AdminTransferRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
   type AdminLimitsResponse,
   type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
@@ -311,6 +311,7 @@ export interface ApiClient {
   downloadAuditExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
   getAdminOverview(signal?: AbortSignal): Promise<ApiResult<AdminOverviewResponse>>;
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
+  getAdminTeams(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminTeamsResponse>>;
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
   putAdminLimits(body: AdminLimitsWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminLimitsWriteResponse>>;
@@ -887,6 +888,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),
     getAdminSources: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/sources' : `/v1/admin/sources?cursor=${encodeURIComponent(cursor)}`, adminSourcesResponseSchema, signal),
+    getAdminTeams: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/teams' : `/v1/admin/teams?cursor=${encodeURIComponent(cursor)}`, adminTeamsResponseSchema, signal),
     getAdminUsers: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/users' : `/v1/admin/users?cursor=${encodeURIComponent(cursor)}`, adminUsersResponseSchema, signal),
     postAdminInvite: (body, signal) => request(fetcher, '/v1/admin/users', adminInviteCreatedSchema, signal, 'POST', body, { noStore: true }),
     getAdminInvites: (cursor, signal, issuedBy) => {

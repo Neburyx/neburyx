@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -39,6 +40,8 @@ describe('the tables of teams', () => {
       ['name', 'text'],
       ['synced_at', 'timestamp with time zone'],
       ['version', 'integer'],
+      ['created_at', 'timestamp with time zone'],
+      ['name_key', 'text'],
     ]);
     expect(await columnsOf('team_members')).toEqual([
       ['team_id', 'uuid'],
@@ -57,5 +60,19 @@ describe('the tables of teams', () => {
     await expect(team('0192f000-0000-7000-8000-0000000000a6', 'sso', null)).rejects.toThrow(/teams_group_of_sso_only/);
     await expect(team('0192f000-0000-7000-8000-0000000000a7', 'local', 'named')).rejects.toThrow(/teams_group_of_sso_only/);
     await expect(team('0192f000-0000-7000-8000-0000000000a8', 'other', null)).rejects.toThrow(/teams_origin_known/);
+  });
+
+  it('keeps two teams made in the application from sharing a name’s form, and lets teams with none and teams of the provider be', async () => {
+    const keyed = (id: string, origin: string, group: string | null, key: string | null) => rows(database.appUrl, 'INSERT INTO teams (id, origin, external_group_id, name, name_key) VALUES ($1, $2, $3, $4, $5)', [id, origin, group, group ?? 'a team', key]);
+    await keyed('0192f000-0000-7000-8000-0000000000b1', 'local', null, 'fraud ops');
+    await keyed('0192f000-0000-7000-8000-0000000000b2', 'sso', 'fraud ops', 'fraud ops');
+
+    await expect(keyed('0192f000-0000-7000-8000-0000000000b3', 'local', null, 'fraud ops')).rejects.toThrow(/teams_local_name_key/);
+  });
+
+  it('can be applied again over its own columns, and changes no stored value', async () => {
+    const before = await rows(database.ownerUrl, 'SELECT * FROM teams ORDER BY id');
+    await rows(database.ownerUrl, readFileSync(join(EE_MIGRATIONS, '0055-team-names.sql'), 'utf8'));
+    expect(await rows(database.ownerUrl, 'SELECT * FROM teams ORDER BY id')).toEqual(before);
   });
 });

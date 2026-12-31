@@ -13,6 +13,8 @@ import type { AdminView, AdminViews } from './admin-tabs.js';
 import { AdminTabs } from './admin-tabs.js';
 import { PendingInvites } from './pending-invites.js';
 import { useReadAgain } from './use-read-again.js';
+import { Teams } from './teams.js';
+import { TEAMS_COPY } from './teams-copy.js';
 import { AccessDrawer, type OwnAccess } from './access-drawer.js';
 import { InviteUserDialog } from './invite-user.js';
 import { INVITE_COPY } from './invites-copy.js';
@@ -194,13 +196,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
   return (
     <div className="admin-users-page" ref={controls}>
       <div className="admin-users-toolbar">
-        {userBased ? (
-          <AdminTabs {...views} users={answer.total.value} invites={answer.openInvites} />
-        ) : (
-          <p className="admin-users-total">
-            {USERS_COPY.table} · {answer.total.value}
-          </p>
-        )}
+        <AdminTabs {...views} users={answer.total.value} invites={answer.openInvites} />
         <button
           type="button"
           className="secondary"
@@ -350,16 +346,16 @@ function Directory({ onOwnAccess, views, onCounts, onInvite, after }: Pick<PageP
 }
 
 /** The accounts and, where this deployment keeps them itself, the invites. */
-function Views({ userBased, onOwnAccess }: { readonly userBased: boolean; readonly onOwnAccess: PageProps['onOwnAccess'] }) {
-  const [view, show] = useState<AdminView>('users');
+function Views({ userBased, onOwnAccess, view, show }: { readonly userBased: boolean; readonly onOwnAccess: PageProps['onOwnAccess']; readonly view: AdminView; readonly show: (view: AdminView) => void }) {
   const [users, setUsers] = useState<number>();
   const [invites, setInvites] = useState<number>();
+  const [teams, setTeams] = useState<number>();
   const counted = useCallback((accounts: number, open: number | undefined) => {
     setUsers(accounts);
     setInvites(open);
   }, []);
   const switched = useRef(false);
-  const views: AdminViews = { view, show, users, invites, switched };
+  const views: AdminViews = { view, show, users, invites, teams, invited: userBased, switched };
   // the invite dialog is held here, since the list it was opened from gives way to the pending one behind it
   const [inviting, setInviting] = useState(false);
   const made = useRef(false);
@@ -373,6 +369,7 @@ function Views({ userBased, onOwnAccess }: { readonly userBased: boolean; readon
     made.current = false;
     setInviting(true);
   };
+  if (view === 'teams') return <Teams views={views} onTotal={setTeams} />;
   return (
     <>
       {view === 'invites' && userBased ? (
@@ -398,11 +395,19 @@ function Views({ userBased, onOwnAccess }: { readonly userBased: boolean; readon
   );
 }
 
+function headingLines(mode: 'none' | 'sso' | 'user_based', view: AdminView): { readonly description?: string; readonly tag?: string } {
+  if (mode === 'none') return {};
+  if (mode === 'user_based') return { description: PAGE_LINES.user_based, tag: USERS_COPY.userBased };
+  return view === 'teams' ? { description: TEAMS_COPY.ssoPageLine, tag: TEAMS_COPY.ssoTag } : { description: PAGE_LINES.sso };
+}
+
 export function AdminUsers() {
   const { me, reloadMe, adminRefusal } = useShellData();
   const allowed = useAdministrationWhenProvided();
   // held here: a change of the caller's own access starts everything below again
   const [ownAccess, setOwnAccess] = useState<PageNotice>();
+  // held here too: the page's line says what the view below it shows
+  const [view, setView] = useState<AdminView>('users');
   if (adminRefusal !== undefined) return <FailureBox failure={adminRefusal} retry={{ name: RETRY_NAMES.users, run: reloadMe }} />;
   if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
@@ -410,9 +415,9 @@ export function AdminUsers() {
   const version = JSON.stringify([me.data.principal.id, me.data.identityMode, me.data.principal.role, me.data.sources]);
   return (
     <div className="admin-users">
-      <PageHeading title={USERS_COPY.title} source={null} focused {...(me.data.identityMode === 'none' ? {} : { description: PAGE_LINES[me.data.identityMode] })} {...(me.data.identityMode === 'user_based' ? { tag: USERS_COPY.userBased } : {})} />
+      <PageHeading title={USERS_COPY.title} source={null} focused {...headingLines(me.data.identityMode, view)} />
       {ownAccess === undefined ? null : <p role="status">{ownAccess === 'change-refused' ? ROLE_COPY.accessChanged : GRANTS_COPY[ownAccess]}</p>}
-      <Views key={version} userBased={me.data.identityMode === 'user_based'} onOwnAccess={setOwnAccess} />
+      <Views key={version} userBased={me.data.identityMode === 'user_based'} onOwnAccess={setOwnAccess} view={view} show={setView} />
     </div>
   );
 }

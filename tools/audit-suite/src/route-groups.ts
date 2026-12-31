@@ -41,6 +41,7 @@ export const ROUTE_GROUPS = {
       'POST /v1/admin/audit/exports',
       'GET /v1/admin/sources',
       'GET /v1/admin/overview',
+      'GET /v1/admin/teams',
       'GET /v1/admin/users',
       'GET /v1/admin/invites',
       'DELETE /v1/admin/invites/:id',

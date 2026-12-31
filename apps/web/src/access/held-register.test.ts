@@ -166,6 +166,7 @@ const APP = [
   'evidencePackStatus',
   'listOwnedViews',
   'getAdminUsers',
+  'getAdminTeams',
   'getAdminUserGrants',
   'putAdminUserGrants',
   'putAdminUserRole',

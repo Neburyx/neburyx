@@ -25,6 +25,7 @@ import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
 import type { MeResponse } from './me.js';
 import type { PolicyContext, PolicyProvider, ResolvedPrincipal } from './policy.js';
+import type { AdminTeam } from './admin-teams.js';
 
 /** What a list route binds a cursor to; a request that differs in any member cannot use the cursor. `source` is null for a list that is not scoped to one source. */
 export interface ExtensionCursorBinding {
@@ -1035,6 +1036,24 @@ export interface AiConnectionProbe {
   readonly send: (signal: AbortSignal) => Promise<AiConnectionReply>;
 }
 
+export interface TeamListRequest {
+  /** The team the page starts after. */
+  readonly after: string | undefined;
+  readonly limit: number;
+}
+
+export interface TeamListRead {
+  readonly mode: 'user_based' | 'sso';
+  readonly total: number;
+  readonly teams: readonly AdminTeam[];
+  /** The name the team named by `after` has now; absent when it is no longer listed, and then there are no teams. */
+  readonly anchorName?: string | undefined;
+}
+
+export interface ConsoleTeams {
+  readonly list: (request: TeamListRequest) => Promise<TeamListRead>;
+}
+
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
@@ -1053,6 +1072,8 @@ export interface ProfileExtension {
   /** Undefined where people do not sign in with accounts of the deployment's own, and before the stores are open. */
   readonly userInvites?: () => UserInvitesStore | undefined;
   readonly accountChanges?: () => AccountChangesStore | undefined;
+  /** The teams for the console and nothing else: a team gives no access. Undefined with no sign-in and before the stores are open. */
+  readonly consoleTeams?: () => ConsoleTeams | undefined;
   /** Read once, after `configure`, from the sign-in code alone: the policy that decides every request when an identity mode is set. A start with a mode and without it is refused; with no mode it is never read, and the Community policy answers. */
   readonly policyProvider?: (context: PolicyContext) => PolicyProvider | undefined;
   /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */
