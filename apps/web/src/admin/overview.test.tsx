@@ -172,7 +172,8 @@ describe('Sources refresh', () => {
     await userEvent.setup().click(await screen.findByRole('link', { name: /View source · Source target/ }));
     expect(await screen.findByText(/target.demo.test/)).toBeTruthy();
     expect(pages).toEqual([undefined, 'second']);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Source target' }));
+    const chosen = screen.getByRole('button', { name: 'Source target' });
+    await waitFor(() => expect(document.activeElement).toBe(chosen));
   });
 
   // SessionWatch conceals the old document before it leaves. The test router stays in that document.
