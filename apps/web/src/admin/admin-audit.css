@@ -222,7 +222,7 @@
 
 /* the panel stands beside the table, not over it */
 .audit-with-panel,
-:has(> .audit-with-panel) > .audit-filters {
+:has(> .audit-with-panel) > :is(.page-heading, .audit-filters) {
   padding-inline-end: var(--audit-panel-width);
 }
 

@@ -17,6 +17,8 @@ test('the audit log is read, narrowed and opened by keyboard', async ({ page }) 
   // the panel stands beside the table: nothing of a row is under it
   const [panelBox, tableBox] = [await panel.boundingBox(), await table.boundingBox()];
   expect((tableBox?.x ?? 0) + (tableBox?.width ?? 0)).toBeLessThanOrEqual(panelBox?.x ?? 0);
+  const sentence = await page.getByText('Recorded events on the sources you can read.').boundingBox();
+  expect((sentence?.x ?? 0) + (sentence?.width ?? 0)).toBeLessThanOrEqual(panelBox?.x ?? 0);
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(row).toBeFocused();
