@@ -1,4 +1,5 @@
 import { adminUserGrantsResponseSchema, adminUsersResponseSchema, type AdminUserGrantsResponse } from '@neburyx/contracts';
+import { grantAccess, listGrants, revokeAccess } from '@neburyx/ee-policy/testing';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { maskValue } from '../gate/redact/mask.js';
@@ -145,6 +146,27 @@ describe('the grants of one person', () => {
     expect(adminUsersResponseSchema.parse((await site.call(admin, { method: 'GET', url: '/v1/admin/users' })).json()).items.length).toBeGreaterThan(0);
   });
 
+  it('records the change the host command records, with the Administrator in place of the system', async () => {
+    const { site, admin, other } = await started('user_based');
+    await site.sql('DELETE FROM source_grants WHERE user_id = $1', [other.userId]);
+    const { version } = await read(site, admin, other.userId);
+    expect((await save(site, admin, other.userId, version, [change('demo', true, true)])).statusCode).toBe(200);
+    const rows = () => site.sql("SELECT actor_id, actor_role, result, resource_type, source_id, detail FROM audit_events WHERE action = 'admin.grants.update' AND resource_ref = $1 ORDER BY at, id", [other.userId]);
+    const [byConsole] = await rows();
+    await site.sql('DELETE FROM source_grants WHERE user_id = $1', [other.userId]);
+    const written: unknown[] = [];
+    const pool = new pg.Pool({ connectionString: site.database.appUrl });
+    try {
+      await grantAccess(pool, { person: other.userId, sourceId: 'demo', viewSensitive: true }, { writer: { record: async (event) => { written.push(event); } }, newId: () => 'host-trace' });
+    } finally {
+      await pool.end();
+    }
+    const after = await read(site, admin, other.userId);
+    const { grantChange } = byConsole?.['detail'] as { grantChange: { change: string; viewSensitive: boolean } };
+    expect([byConsole?.['actor_id'], byConsole?.['actor_role'], byConsole?.['result'], byConsole?.['resource_type'], byConsole?.['source_id']]).toEqual([admin.userId, 'administrator', 'success', 'user', 'demo']);
+    expect(written).toEqual([expect.objectContaining({ actorRole: 'system', result: 'success', resourceType: 'user', resourceRef: other.userId, sourceId: 'demo', detail: { grantChange: { change: grantChange.change, viewSensitive: grantChange.viewSensitive, grantsVersion: after.version } } })]);
+  });
+
   it('stores an own change and refuses its answer to an Administrator who stopped being one while it was saved', async () => {
     const { site, admin } = await started('user_based');
     const own = await read(site, admin, admin.userId);
@@ -184,6 +206,34 @@ describe('the grants of one person', () => {
     expect(answer && failure(answer)).toEqual([409, 'CONFLICT', 'read-access-changed']);
     expect(await grantsOf(site, other.userId)).toHaveLength(2);
     expect(await events(site, other.userId)).toHaveLength(0);
+  });
+
+  it('shows a change of the page to the host listing, and refuses a save made before a change by the host command', async () => {
+    const { site, admin, other } = await started('user_based');
+    const { version } = await read(site, admin, other.userId);
+    expect((await save(site, admin, other.userId, version, [change('second', false)])).statusCode).toBe(200);
+    const pool = new pg.Pool({ connectionString: site.database.appUrl });
+    try {
+      expect((await listGrants(pool, other.userId))?.[0]?.grants).toEqual([{ sourceId: 'demo', viewSensitive: false }]);
+      const opened = await read(site, admin, other.userId);
+      await revokeAccess(pool, { person: other.userId, sourceId: 'demo' }, { writer: { record: async () => undefined }, newId: () => 'host-trace' });
+      expect(failure(await save(site, admin, other.userId, opened.version, [change('second', true)]))).toEqual([409, 'CONFLICT', 'grants-changed']);
+    } finally {
+      await pool.end();
+    }
+    expect(await grantsOf(site, other.userId)).toEqual([]);
+  });
+
+  it.each(['viewer', 'investigator'])('applies a grant added or removed by the page to the next read of the open session of a %s', async (role) => {
+    const { site, admin, other } = await started('user_based');
+    await site.sql('UPDATE users SET role = $2 WHERE id = $1', [other.userId, role]);
+    const readOfSource = () => site.call(other, { method: 'GET', url: '/v1/sources/second/profile' });
+    expect((await readOfSource()).statusCode).toBe(200);
+    const { version } = await read(site, admin, other.userId);
+    expect((await save(site, admin, other.userId, version, [change('second', false)])).statusCode).toBe(200);
+    expect(failure(await readOfSource())).toEqual([404, 'NOT_FOUND', undefined]);
+    expect((await save(site, admin, other.userId, version + 1, [change('second', true)])).statusCode).toBe(200);
+    expect((await readOfSource()).statusCode).toBe(200);
   });
 
   it('lets two administrators change each other at once without a deadlock', async () => {
