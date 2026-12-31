@@ -114,6 +114,18 @@ describe('a page size on an expansion', () => {
     expect(state.loadedGraph().edges).toHaveLength(1);
   });
 
+  it.each([
+    ['its limits were saved', (held: ReturnType<typeof rig>) => held.store.forgetCeiling('a')],
+    ['another investigation is shown', (held: ReturnType<typeof rig>) => held.state.show({ id: 'i-2', sourceId: 'a', record: { title: 't', caseRef: null, status: 'open', readOnly: false, sourceState: 'available', save: { kind: 'unsaved' }, version: 1 }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, [])],
+  ])('drops a remembered ceiling once %s, so that a raised limit holds nothing down', async (_, later) => {
+    const held = rig(() => refused('QUERY_BUDGET_EXCEEDED', 30));
+    held.store.setPageSize(anchor, 40);
+    await held.store.expand(anchor, ['kind-b']);
+    expect(held.store.ceilingOf('a')).toBe(30);
+    later(held);
+    expect(held.store.ceilingOf('a')).toBe(PAGE_CEILING);
+  });
+
   it('keeps the loaded graph and the chosen page size when a request fails', async () => {
     const { state, store } = rig((_, at) => (at === 1 ? ok(answer('r1', 'v1.c.m')) : refused('CURSOR_INVALIDATED')));
     store.setPageSize(anchor, 7);

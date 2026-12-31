@@ -141,6 +141,8 @@ export interface ExpandStore {
   expand(ref: ElementRef, neighborTypes: readonly string[], relTypes?: readonly string[], batch?: ExpandBatch): Promise<ExpandOutcome>;
   /** The page size the person may choose for the source: whole, from 1 to this. */
   ceilingOf(sourceId: string): number;
+  /** Drops the page ceiling a refusal named for a source, once its limits may have changed. */
+  forgetCeiling(sourceId: string): void;
   /** Checks a page size and, when it is acceptable, keeps it for the node; nothing is kept and the reason is returned otherwise. */
   setPageSize(ref: ElementRef, value: number): PageSizeCheck;
   /** The relationship types the loaded chain of a neighbor type was started with; undefined for all sourced types or when there is no chain. */
@@ -251,6 +253,8 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     const left = shown;
     shown = next;
     if (workspaceOf(next) === workspaceOf(left)) return;
+    // a ceiling is remembered for one workspace: someone may have raised it since, and a lower one is named again at the next refusal
+    ceilings.clear();
     notes.setState([]);
     if (left.id !== null) return;
     const ofLeft = (epoch: string): boolean => partsOf(epoch)[0] === workspaceOf(left);
@@ -602,6 +606,9 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
     expand: (ref, neighborTypes, relTypes, batch) => run(ref, { kind: 'first', types: neighborTypes, relTypes, batch }),
     load: (ref, plan) => run(ref, { kind: 'pages', first: plan.first, more: plan.more, relTypes: plan.relTypes, refinement: plan.refinement }),
     ceilingOf,
+    forgetCeiling(sourceId) {
+      ceilings.delete(sourceId);
+    },
     setPageSize(ref, value) {
       const ceiling = ceilingOf(ref.sourceId);
       if (!Number.isInteger(value)) return { ok: false, reason: 'not-whole', ceiling };

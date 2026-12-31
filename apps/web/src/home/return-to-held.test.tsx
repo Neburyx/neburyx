@@ -25,6 +25,7 @@ function recording(client: ApiClient) {
     downloadAuditExport: (id, signal) => (calls.push('downloadAuditExport'), client.downloadAuditExport(id, signal)),
     getAdminUsers: (cursor, signal) => client.getAdminUsers(cursor, signal),
     getAdminLimits: (sourceId, signal) => client.getAdminLimits(sourceId, signal),
+    putAdminLimits: (body, signal) => client.putAdminLimits(body, signal),
     getAdminSettings: (signal) => client.getAdminSettings(signal),
     putAdminSetting: (key, body, signal) => client.putAdminSetting(key, body, signal),
     evidencePackStatus: (signal) => client.evidencePackStatus(signal),

@@ -13,4 +13,5 @@ export const RETRY_NAMES = {
   savedPatterns: 'Try again to read the saved patterns',
   settings: 'Try again to read the settings',
   saveSetting: 'Try again to save the setting',
+  saveLimits: 'Try again to save the limits',
 } as const;

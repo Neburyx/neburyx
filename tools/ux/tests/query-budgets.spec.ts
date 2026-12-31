@@ -4,7 +4,7 @@ import { signedInForAdminSources, signedInForQueryBudgets } from './support/cons
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
-test('opens Query budgets by keyboard and reads the limits with no way to change them', async ({ context, page }) => {
+test('opens Query budgets by keyboard and reads the limits and their history', async ({ context, page }) => {
   await signedInForQueryBudgets(context);
   await page.goto('/admin');
   const entry = page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'Query budgets' });
@@ -17,21 +17,50 @@ test('opens Query budgets by keyboard and reads the limits with no way to change
   const picker = page.getByRole('combobox', { name: 'Limits for' });
   const card = page.getByRole('region', { name: 'Limits for' });
   await expect(card).toContainText('Product ceiling 10 s · Source ceiling 8 s');
-  await expect(card).toContainText('Heavy-operation warning threshold');
-  await expect(card.locator('input, button')).toHaveCount(0);
+  await expect(card).toContainText('Ceiling 500, the default; the configuration file can raise it');
   await page.keyboard.press('Tab');
   await expect(picker).toBeFocused();
   const history = page.getByRole('region', { name: 'Change history' });
   await expect(history.getByRole('listitem').filter({ hasText: 'v3' })).toContainText('Timeout 5 s → 8 s');
   const older = history.getByRole('button', { name: 'Show older' });
-  await page.keyboard.press('Tab');
+  // the eight fields and the two buttons come between the picker and the history
+  for (let stop = 0; stop < 11; stop += 1) await page.keyboard.press('Tab');
   await expect(older).toBeFocused();
   await expectFocusVisible(page);
   await page.keyboard.press('Enter');
   await expect(history).toContainText('First saved version');
   await expect(older).toHaveCount(0);
   await expect(history.getByRole('listitem').filter({ hasText: 'First saved version' }).first()).toBeFocused();
+  await title.scrollIntoViewIfNeeded();
   await expectInsideViewport(page, { title, card });
+});
+
+test('changes a limit by keyboard: an impossible value is not sent, and a saved one is read back', async ({ context, page }) => {
+  const { writes } = await signedInForQueryBudgets(context);
+  await page.goto('/admin/query-budgets');
+  const card = page.getByRole('region', { name: 'Limits for' });
+  const timeout = card.getByRole('textbox', { name: 'Request timeout' });
+  await expect(timeout).toHaveValue('8');
+  await timeout.fill('9');
+  await expect(card).toContainText('Your unsaved value · was 8 s');
+  await timeout.press('Enter');
+  await expect(card).toContainText('Enter seconds from 0.001 to 8.');
+  await expect(timeout).toBeFocused();
+  await expectFocusVisible(page);
+  expect(writes).toEqual([]);
+  await timeout.fill('3.25');
+  await timeout.press('Enter');
+  await expect(card.getByRole('status')).toHaveText('Saved');
+  await expect(timeout).toHaveValue('3.25');
+  await expect(card).toContainText('Saved limits');
+  await expect(card).not.toContainText('unsaved');
+  expect(writes).toEqual([{ sourceId: expect.any(String), limits: { timeoutMs: 3250 }, expectedVersion: 3 }]);
+  await card.getByRole('textbox', { name: 'Path results cap' }).fill('4');
+  await card.getByRole('button', { name: 'Discard' }).press('Enter');
+  await expect(card.getByRole('textbox', { name: 'Path results cap' })).toHaveValue('5');
+  const save = card.getByRole('button', { name: 'Save changes' });
+  await save.scrollIntoViewIfNeeded();
+  await expectInsideViewport(page, { save }, { bottom: true });
 });
 
 test('reaches the limits of the source selected in Sources', async ({ context, page }) => {

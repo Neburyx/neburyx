@@ -17,9 +17,6 @@
   font-size: var(--font-size-dialog-title);
 }
 
-.budget-limit-list {
-  margin: 0;
-}
 
 .budget-limit {
   display: flex;
@@ -32,25 +29,91 @@
 
 .budget-limit:last-child {
   border-bottom: 0;
-  padding-bottom: 0;
 }
 
-.budget-limit dt {
+.budget-limit-name {
   font-weight: var(--font-weight-medium);
   min-width: 0;
 }
 
-.budget-limit dd {
-  margin: 0;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
+.budget-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-12);
 }
 
-.budget-limit span {
+/* the input is the whole box, so that its focus ring is the box's; the unit lies over it */
+.budget-input {
+  position: relative;
+  width: 7.5rem;
+  height: 2.25rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+}
+
+.budget-input input {
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--space-12);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.budget-unit {
+  position: absolute;
+  inset: 0 var(--space-12) 0 calc(var(--space-12) + var(--border-width));
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.budget-unit::before {
+  content: attr(data-value);
+  visibility: hidden;
+}
+
+.budget-input abbr {
+  text-decoration: none;
+}
+
+.budget-input[data-unsaved] input {
+  border-color: var(--color-accent);
+  background: var(--color-accent-surface);
+}
+
+.budget-input input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.budget-limit-name span,
+.budget-field > span {
   display: block;
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
   font-weight: var(--font-weight-regular);
+}
+
+.budget-limit-name .budget-unsaved {
+  color: var(--color-accent);
+}
+
+.budget-limit-name .budget-error {
+  color: var(--color-danger);
+}
+
+.budget-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-10);
+  padding-top: var(--space-16);
 }
 
 .budget-columns {

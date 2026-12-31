@@ -11,6 +11,8 @@ import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, overviewSources, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { COPY } from '../sources/copy.js';
+import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
+import { IN_SECONDS, readDraft, textOf, type LimitDraft } from './budget-draft.js';
 import { ChangeRow } from './change-list.js';
 import { LIMIT_NAMES } from './limit-names.js';
 import './admin-budgets.css';
@@ -36,24 +38,161 @@ const ORIGINS: Record<AdminLimit['origin'], string> = {
   ceiling: 'Product ceiling',
 };
 
-function LimitRow({ limit }: { readonly limit: AdminLimit }) {
-  const { label, format, note } = LIMITS[limit.key];
-  const bounds = [
-    limit.productCeiling === null ? undefined : `Product ceiling ${format(limit.productCeiling)}`,
-    limit.mappingCeiling === null ? undefined : `Source ceiling ${format(limit.mappingCeiling)}`,
-    note,
-  ].filter((part) => part !== undefined);
+/** The threshold has a ceiling of the configuration file and none of the product's. */
+function boundsOf({ key, productCeiling, mappingCeiling }: AdminLimit): (string | undefined)[] {
+  const { format } = LIMITS[key];
+  if (key === 'heavyOpThreshold') {
+    if (mappingCeiling !== null) return [`Ceiling ${format(mappingCeiling)}, set in the configuration file`];
+    return [productCeiling === null ? undefined : `Ceiling ${format(productCeiling)}, the default; the configuration file can raise it`];
+  }
+  return [productCeiling === null ? undefined : `Product ceiling ${format(productCeiling)}`, mappingCeiling === null ? undefined : `Source ceiling ${format(mappingCeiling)}`];
+}
+
+interface LimitRowProps {
+  readonly limit: AdminLimit;
+  readonly text: string | undefined;
+  readonly error: string | undefined;
+  readonly edited: boolean;
+  readonly busy: boolean;
+  readonly type: (text: string) => void;
+}
+
+function LimitRow({ limit, text, error, edited, busy, type }: LimitRowProps) {
+  const { key } = limit;
+  const { label, format, note } = LIMITS[key];
+  const id = `budget-${key}`;
+  const bounds = [...boundsOf(limit), note].filter((part) => part !== undefined);
+  const unit = IN_SECONDS.has(key) ? 's' : undefined;
   return (
     <div className="budget-limit">
-      <dt>
-        {label}
-        <span>{bounds.join(' · ')}</span>
-      </dt>
-      <dd>
-        <strong>{format(limit.value)}</strong>
-        <span>{ORIGINS[limit.origin]}</span>
-      </dd>
+      <div className="budget-limit-name">
+        <label htmlFor={id}>{label}</label>
+        <span id={`${id}-bounds`}>{bounds.join(' · ')}</span>
+        {edited ? <span className="budget-unsaved">Your unsaved value · was {format(limit.value)}</span> : null}
+        {error === undefined ? null : (
+          <span className="budget-error" id={`${id}-error`}>
+            {error}
+          </span>
+        )}
+      </div>
+      <div className="budget-field">
+        <span id={`${id}-origin`}>{ORIGINS[limit.origin]}</span>
+        <div className="budget-input" data-unsaved={edited ? true : undefined}>
+          <input
+            id={id}
+            inputMode={unit === undefined ? 'numeric' : 'decimal'}
+            autoComplete="off"
+            value={text ?? textOf(key, limit.value)}
+            readOnly={busy}
+            aria-invalid={error !== undefined}
+            aria-describedby={`${id}-bounds ${id}-origin${unit === undefined ? '' : ` ${id}-unit`}${error === undefined ? '' : ` ${id}-error`}`}
+            onChange={(event) => type(event.target.value)}
+          />
+          {unit === undefined ? null : (
+            // the unit follows the typed value: what stands before it is as wide as the value, and shows nothing
+            <span className="budget-unit" data-value={text ?? textOf(key, limit.value)}>
+              <abbr id={`${id}-unit`} title="seconds">
+                {unit}
+              </abbr>
+            </span>
+          )}
+        </div>
+      </div>
     </div>
+  );
+}
+
+interface FormProps {
+  readonly sourceId: string;
+  readonly answer: AdminLimitsResponse;
+  readonly draft: LimitDraft | undefined;
+  readonly keep: (draft: LimitDraft | undefined) => void;
+  readonly reading: boolean;
+  readonly refused: (failure: ApiFailure) => void;
+  /** Told that a save stored something, so that what was read under the old limits is read again. */
+  readonly saved: () => void;
+}
+
+function LimitForm({ sourceId, answer, draft, keep, reading, refused, saved }: FormProps) {
+  const client = useApiClient();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure>();
+  const [done, setDone] = useState(false);
+  const busy = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  // what was saved stands as typed until a read holds it, so that no older value shows in between
+  const over = draft?.savedAs !== undefined && answer.version >= draft.savedAs;
+  const texts = draft === undefined || over ? {} : draft.texts;
+  const { changed, errors, edited } = readDraft(answer.limits, texts);
+  const valid = Object.keys(errors).length === 0;
+  const submit = async () => {
+    if (busy.current || reading) return;
+    if (!valid) {
+      form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
+    if (draft === undefined || Object.keys(changed).length === 0) return;
+    busy.current = true;
+    setSaving(true);
+    setFailure(undefined);
+    setDone(false);
+    const result = await client.putAdminLimits({ sourceId, limits: changed, expectedVersion: draft.version });
+    busy.current = false;
+    setSaving(false);
+    if (result.ok) {
+      keep({ ...draft, savedAs: result.value.version });
+      setDone(true);
+      saved();
+    } else if (isRefused(result.failure) || result.failure.code === 'NOT_FOUND') {
+      keep(undefined);
+      refused(result.failure);
+    } else setFailure(result.failure);
+  };
+  return (
+    <form
+      ref={form}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      {failure === undefined ? null : <FailureBox failure={failure} prefix="Could not save the limits. " retry={{ name: RETRY_NAMES.saveLimits, run: () => void submit() }} />}
+      <div className="budget-limit-list">
+        {answer.limits.map((limit) => (
+          <LimitRow
+            key={limit.key}
+            limit={limit}
+            text={texts[limit.key]}
+            error={errors[limit.key]}
+            edited={edited.has(limit.key)}
+            busy={saving}
+            type={(text) => {
+              setDone(false);
+              keep({ version: draft === undefined || over ? answer.version : draft.version, texts: { ...texts, [limit.key]: text } });
+            }}
+          />
+        ))}
+      </div>
+      <div className="budget-actions">
+        <button type="submit" className="primary" aria-disabled={saving || reading} aria-busy={saving}>
+          Save changes
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          aria-disabled={saving}
+          onClick={() => {
+            if (busy.current) return;
+            setFailure(undefined);
+            keep(undefined);
+          }}
+        >
+          Discard
+        </button>
+        <span role="status">{saving ? 'Saving…' : done ? 'Saved' : ''}</span>
+      </div>
+    </form>
   );
 }
 
@@ -168,18 +307,27 @@ function History({ sourceId, newest, refused, reload, refocus }: HistoryProps) {
               )}
             </>
           )}
-          <p className="budget-note">Every saved version is kept with who saved it and when.</p>
         </>
       )}
+      <p className="budget-note">Limits can be lowered or raised up to the product ceiling. A change applies to new requests only and is recorded in the audit log.</p>
     </section>
   );
 }
 
-function Limits({ sourceId, picker, gone }: { readonly sourceId: string; readonly picker: ReactNode; readonly gone: (sourceId: string) => void }) {
+interface LimitsProps {
+  readonly sourceId: string;
+  readonly picker: ReactNode;
+  readonly gone: (sourceId: string) => void;
+  readonly draft: LimitDraft | undefined;
+  readonly keep: (draft: LimitDraft | undefined) => void;
+}
+
+function Limits({ sourceId, picker, gone, draft, keep }: LimitsProps) {
   const client = useApiClient();
+  const expansions = useExpandStoreWhenProvided();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminLimits(sourceId, own), signal), [client, sourceId]);
   const { state, reload } = useRequest(load);
-  const { reloadMe, refuseAdminRead } = useShellData();
+  const { reloadMe, reloadSources, refuseAdminRead } = useShellData();
   const answer = answeredData(state);
   const failure = retainedFailure(state);
   const refused = failure !== undefined && isRefused(failure);
@@ -198,17 +346,19 @@ function Limits({ sourceId, picker, gone }: { readonly sourceId: string; readonl
   useLayoutEffect(() => {
     if (!loading && failure !== undefined && (isRefused(failure) || failure.code === 'NOT_FOUND')) refuse(failure);
   }, [failure, loading, refuse]);
+  const saved = () => {
+    expansions?.forgetCeiling(sourceId);
+    reload();
+    // the sources state limits of their own, which other pages show
+    reloadSources();
+  };
   return (
     <div className="budget-columns">
       <section className="budget-card" aria-labelledby="budget-title">
         {picker}
         {failure === undefined ? null : <FailureBox failure={failure} {...(shown === undefined ? {} : { prefix: 'Showing the last answer.' })} retry={{ name: RETRY_NAMES.limits, run: refused ? reloadMe : reload }} />}
         {shown !== undefined ? (
-          <dl className="budget-limit-list">
-            {shown.limits.map((limit) => (
-              <LimitRow key={limit.key} limit={limit} />
-            ))}
-          </dl>
+          <LimitForm sourceId={sourceId} answer={shown} draft={draft} keep={keep} reading={loading} refused={refuse} saved={saved} />
         ) : failure === undefined ? (
           <p role="status">Loading</p>
         ) : null}
@@ -268,6 +418,8 @@ export function AdminBudgets() {
   );
   const refocus = useRef(false);
   const [left, setLeft] = useState<readonly string[]>([]);
+  // kept by source, so that looking at another one loses nothing that was typed
+  const [drafts, setDrafts] = useState<Readonly<Record<string, LimitDraft | undefined>>>({});
   const gone = useCallback(
     (sourceId: string) => {
       setLeft((before) => (before.includes(sourceId) ? before : [...before, sourceId]));
@@ -297,7 +449,7 @@ export function AdminBudgets() {
       {me.data.sources.length > 0 && listed === undefined ? (
         failure === undefined ? <p role="status">{COPY.loadingSources}</p> : <FailureBox failure={failure} retry={{ name: RETRY_NAMES.sources, run: reloadSources }} />
       ) : null}
-      {listed === undefined || chosen === undefined ? null : <Limits key={chosen.id} sourceId={chosen.id} gone={gone} picker={<SourcePicker sources={listed} chosen={chosen} choose={choose} refocus={refocus} />} />}
+      {listed === undefined || chosen === undefined ? null : <Limits key={chosen.id} sourceId={chosen.id} gone={gone} draft={drafts[chosen.id]} keep={(draft) => setDrafts((held) => ({ ...held, [chosen.id]: draft }))} picker={<SourcePicker sources={listed} chosen={chosen} choose={choose} refocus={refocus} />} />}
     </>
   );
 }

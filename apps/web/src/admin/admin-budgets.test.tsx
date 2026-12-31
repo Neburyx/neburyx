@@ -27,27 +27,139 @@ function open(person: MeResponse = admin, getAdminLimits: ApiClient['getAdminLim
   const client = { ...clientWith({ me: person, sources: [source('demo'), source('other'), source('hidden')] }), getAdminLimits };
   return renderApp({ pathname: '/admin/query-budgets', state }, client);
 }
-const row = (label: string) => screen.getByText(label, { exact: false, selector: 'dt' }).parentElement as HTMLElement;
+const row = (label: string) => screen.getByText(label, { exact: false, selector: 'label' }).closest('.budget-limit') as HTMLElement;
+const field = (label: string) => screen.getByRole<HTMLInputElement>('textbox', { name: label });
 
 describe('the Query budgets page', () => {
-  it('shows every limit as text with its ceilings and origin, and offers no editing', async () => {
+  it('shows every limit in a field with its unit, ceilings and origin', async () => {
     open();
-    await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
+    await screen.findByText('Request timeout', { exact: false, selector: 'label' });
     expect(screen.getByRole('heading', { level: 1, name: 'Query budgets' })).toBe(document.activeElement);
-    expect(row('Neighbors per expansion page').textContent).toBe('Neighbors per expansion pageProduct ceiling 50 · Source ceiling 3030Configuration file');
-    expect(row('Max hops for paths').textContent).toBe('Max hops for pathsProduct ceiling 43Product default');
-    expect(row('Request timeout').textContent).toBe('Request timeoutProduct ceiling 10 s · Source ceiling 8 s8 sConfiguration file');
-    expect(row('Path results cap').textContent).toBe('Path results capProduct ceiling 255Product default');
-    expect(row('Concurrent reads per user').textContent).toBe('Concurrent reads per userProduct ceiling 8 · per source, per user2Product default');
-    expect(row('Concurrent reads per source').textContent).toBe('Concurrent reads per sourceProduct ceiling 256 · all users together32Product default');
-    expect(row('Wait for a read slot').textContent).toBe('Wait for a read slotProduct ceiling 5 s · then "source busy, retry"2 sProduct default');
-    expect(row('Heavy-operation warning threshold').textContent).toBe('Heavy-operation warning thresholdSource ceiling 100,000 · matches before a read asks to be confirmed100,000Configuration file');
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
-    expect(screen.queryAllByRole('spinbutton')).toHaveLength(0);
-    expect(document.querySelector('.budget-card')?.textContent).not.toMatch(/save|discard|edit|change|lowered|raised/i);
+    const shown = (label: string) => [field(label).value, row(label).textContent];
+    expect(shown('Neighbors per expansion page')).toEqual(['30', 'Neighbors per expansion pageProduct ceiling 50 · Source ceiling 30Configuration file']);
+    expect(shown('Max hops for paths')).toEqual(['3', 'Max hops for pathsProduct ceiling 4Product default']);
+    expect(shown('Request timeout')).toEqual(['8', 'Request timeoutProduct ceiling 10 s · Source ceiling 8 sConfiguration files']);
+    expect(shown('Path results cap')).toEqual(['5', 'Path results capProduct ceiling 25Product default']);
+    expect(shown('Concurrent reads per user')).toEqual(['2', 'Concurrent reads per userProduct ceiling 8 · per source, per userProduct default']);
+    expect(shown('Concurrent reads per source')).toEqual(['32', 'Concurrent reads per sourceProduct ceiling 256 · all users togetherProduct default']);
+    expect(shown('Wait for a read slot')).toEqual(['2', 'Wait for a read slotProduct ceiling 5 s · then "source busy, retry"Product defaults']);
+    expect(shown('Heavy-operation warning threshold')).toEqual(['100000', 'Heavy-operation warning thresholdCeiling 100,000, set in the configuration file · matches before a read asks to be confirmedConfiguration file']);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy();
+    expect(screen.getByText('Limits can be lowered or raised up to the product ceiling. A change applies to new requests only and is recorded in the audit log.')).toBeTruthy();
     expect(screen.getByText('No change has been saved.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Query budgets' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('Synthetic data')).toBeTruthy();
+  });
+
+  it('says of the threshold that the configuration file can raise the default', async () => {
+    open(admin, async (id) => ({ ok: true, value: { sourceId: id, version: 0, history: none, limits: limits.map((limit) => (limit.key === 'heavyOpThreshold' ? { ...limit, value: 500, origin: 'default' as const, productCeiling: 500, mappingCeiling: null } : limit)) } }));
+    await screen.findByText('Request timeout', { exact: false, selector: 'label' });
+    expect(row('Heavy-operation warning threshold').textContent).toContain('Ceiling 500, the default; the configuration file can raise it');
+  });
+
+  const written = (version: number) => ({ ok: true as const, value: { sourceId: 'demo', version } });
+  const save = () => screen.getByRole('button', { name: 'Save changes' });
+  const type = async (label: string, text: string) => {
+    await userEvent.clear(field(label));
+    if (text !== '') await userEvent.type(field(label), text);
+  };
+  function openToSave(put: ApiClient['putAdminLimits'], read: ApiClient['getAdminLimits'] = async (id) => answer(id)) {
+    const client = { ...clientWith({ me: two, sources: [source('demo'), source('other')] }), getAdminLimits: read, putAdminLimits: put };
+    return renderApp({ pathname: '/admin/query-budgets' }, client);
+  }
+  const loaded = () => screen.findByText('Request timeout', { exact: false, selector: 'label' });
+
+  it('saves only the changed limits, in stored units, against the version that was open, and shows what is read after', async () => {
+    let version = 0;
+    const put = vi.fn<ApiClient['putAdminLimits']>(async () => written((version = 1)));
+    const read: ApiClient['getAdminLimits'] = async (id) =>
+      version === 0 ? answer(id) : { ok: true, value: { sourceId: id, version, history: { items: [saved(1, 8000, 3250)], nextCursor: null }, limits: limits.map((limit) => (limit.key === 'timeoutMs' ? { ...limit, value: 3250, origin: 'saved' as const } : limit)) } };
+    openToSave(put, read);
+    await loaded();
+    await type('Request timeout', '3.25');
+    await type('Max hops for paths', '3');
+    expect(row('Request timeout').textContent).toContain('Your unsaved value · was 8 s');
+    expect(row('Max hops for paths').textContent).not.toContain('unsaved');
+    await userEvent.click(save());
+    await screen.findByText('Saved', { selector: '[role="status"]' });
+    expect(put.mock.calls.map(([body]) => body)).toEqual([{ sourceId: 'demo', limits: { timeoutMs: 3250 }, expectedVersion: 0 }]);
+    await waitFor(() => expect(row('Request timeout').textContent).toContain('Saved limits'));
+    expect(field('Request timeout').value).toBe('3.25');
+    expect(row('Request timeout').textContent).not.toContain('unsaved');
+    expect(lines()).toHaveLength(1);
+  });
+
+  it.each([
+    ['Neighbors per expansion page', '31', 'Enter a whole number from 1 to 30.'],
+    ['Neighbors per expansion page', '0', 'Enter a whole number from 1 to 30.'],
+    ['Max hops for paths', '2.5', 'Enter a whole number from 1 to 4.'],
+    ['Max hops for paths', '', 'Enter a whole number from 1 to 4.'],
+    ['Request timeout', '8.001', 'Enter seconds from 0.001 to 8.'],
+    ['Request timeout', '1.0005', 'Enter seconds from 0.001 to 8.'],
+    ['Heavy-operation warning threshold', '100001', 'Enter a whole number from 1 to 100,000.'],
+    ['Concurrent reads per source', '1', 'Per user cannot be more than per source (1).'],
+  ])('sends nothing while %s is %j, and says why at the limit', async (label, text, message) => {
+    const put = vi.fn<ApiClient['putAdminLimits']>(async () => written(1));
+    openToSave(put);
+    await loaded();
+    await type(label, text);
+    expect(screen.getByText(message)).toBeTruthy();
+    await userEvent.click(save());
+    expect(put).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('sends nothing when nothing differs, and Discard puts the values in force back', async () => {
+    const put = vi.fn<ApiClient['putAdminLimits']>(async () => written(1));
+    openToSave(put);
+    await loaded();
+    await userEvent.click(save());
+    await type('Max hops for paths', '2');
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(field('Max hops for paths').value).toBe('3');
+    expect(row('Max hops for paths').textContent).not.toContain('unsaved');
+    await userEvent.click(save());
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed for each source while another one is looked at', async () => {
+    openToSave(vi.fn());
+    await loaded();
+    await type('Max hops for paths', '2');
+    const picker = () => screen.getByRole('combobox', { name: 'Limits for' });
+    await userEvent.selectOptions(picker(), 'other');
+    await loaded();
+    expect(field('Max hops for paths').value).toBe('3');
+    await userEvent.selectOptions(picker(), 'demo');
+    await loaded();
+    expect(field('Max hops for paths').value).toBe('2');
+  });
+
+  it('sends one save for two presses, and keeps what was typed when it fails, with a retry', async () => {
+    let settle: (result: Awaited<ReturnType<ApiClient['putAdminLimits']>>) => void = () => {};
+    const put = vi.fn<ApiClient['putAdminLimits']>(() => new Promise((resolve) => (settle = resolve)));
+    openToSave(put);
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await userEvent.click(save());
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Saving…')).toBeTruthy();
+    await act(async () => settle({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }));
+    expect(screen.getByRole('alert').textContent).toMatch(/^Could not save the limits\. /);
+    expect(field('Max hops for paths').value).toBe('2');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again to save the limits' }));
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['ACCESS_DENIED', 'UNAUTHENTICATED'] as const)('removes every limit and source name when a save answers %s', async (code) => {
+    openToSave(async () => ({ ok: false, failure: { code, message: 'refused', retryable: false, traceId: 't' } }));
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(screen.queryByText('Source demo')).toBeNull();
   });
 
   it('lists the saved versions newest first, old to new, and reads the older ones on request', async () => {
@@ -78,7 +190,7 @@ describe('the Query budgets page', () => {
   it('lists only the granted sources and reads the one asked for', async () => {
     const read = vi.fn(async (id: string) => answer(id));
     open(two, read);
-    await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
+    await screen.findByText('Request timeout', { exact: false, selector: 'label' });
     expect(screen.getAllByRole('option').map((each) => each.textContent)).toEqual(['Source demo', 'Source other']);
     expect(read).toHaveBeenLastCalledWith('demo', expect.anything());
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Limits for' }), 'other');
@@ -89,14 +201,14 @@ describe('the Query budgets page', () => {
   it('opens on the source a link names, and on the first one for a source that is not granted', async () => {
     const read = vi.fn(async (id: string) => answer(id));
     open(two, read, { sourceId: 'other' });
-    await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
+    await screen.findByText('Request timeout', { exact: false, selector: 'label' });
     expect(read.mock.calls.map(([id]) => id)).toEqual(['other']);
   });
 
   it('never reads a source that is not granted', async () => {
     const read = vi.fn(async (id: string) => answer(id));
     open(two, read, { sourceId: 'hidden' });
-    await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
+    await screen.findByText('Request timeout', { exact: false, selector: 'label' });
     expect(read.mock.calls.map(([id]) => id)).toEqual(['demo']);
   });
 
@@ -105,28 +217,28 @@ describe('the Query budgets page', () => {
     open(two, (id) => new Promise((resolve) => pending.set(id, resolve)));
     await waitFor(() => expect(pending.has('demo')).toBe(true));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Limits for' }), 'other');
-    expect(screen.queryByText('Request timeout', { exact: false, selector: 'dt' })).toBeNull();
+    expect(screen.queryByText('Request timeout', { exact: false, selector: 'label' })).toBeNull();
     await act(async () => pending.get('demo')?.(answer('demo')));
-    expect(screen.queryByText('Request timeout', { exact: false, selector: 'dt' })).toBeNull();
+    expect(screen.queryByText('Request timeout', { exact: false, selector: 'label' })).toBeNull();
     await act(async () => pending.get('other')?.(answer('other')));
-    expect(screen.getByText('Request timeout', { exact: false, selector: 'dt' })).toBeTruthy();
+    expect(screen.getByText('Request timeout', { exact: false, selector: 'label' })).toBeTruthy();
   });
 
   it('shows the failure with a retry that reads again', async () => {
     let fail = true;
     open(admin, async (id) => (fail ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : answer(id)));
     const retry = await screen.findByRole('button', { name: 'Try again to read the limits' });
-    expect(screen.queryByText('Request timeout', { exact: false, selector: 'dt' })).toBeNull();
+    expect(screen.queryByText('Request timeout', { exact: false, selector: 'label' })).toBeNull();
     fail = false;
     await userEvent.click(retry);
-    expect(await screen.findByText('Request timeout', { exact: false, selector: 'dt' })).toBeTruthy();
+    expect(await screen.findByText('Request timeout', { exact: false, selector: 'label' })).toBeTruthy();
   });
 
   it.each(['ACCESS_DENIED', 'UNAUTHENTICATED'] as const)('removes every limit and source name after %s', async (code) => {
     const failure = { code, message: 'refused', retryable: false, traceId: 't' };
     open(two, async () => ({ ok: false, failure }));
     await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
-    expect(screen.queryByText('Request timeout', { exact: false, selector: 'dt' })).toBeNull();
+    expect(screen.queryByText('Request timeout', { exact: false, selector: 'label' })).toBeNull();
     expect(screen.queryByText('Source demo')).toBeNull();
   });
 
@@ -175,7 +287,7 @@ describe('the Query budgets page', () => {
     const read = vi.fn(async (id: string) => (id === 'demo' ? refusal('NOT_FOUND') : answer(id)));
     open(two, read);
     await screen.findByText('A source is no longer available to you.');
-    await screen.findByText('Request timeout', { exact: false, selector: 'dt' });
+    await screen.findByText('Request timeout', { exact: false, selector: 'label' });
     expect(screen.getAllByRole('option').map((each) => each.textContent)).toEqual(['Source other']);
     expect(screen.queryByText('Source demo')).toBeNull();
     expect(read.mock.calls.map(([id]) => id)).toEqual(['demo', 'other']);
@@ -219,7 +331,7 @@ describe('the Query budgets page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Reload history' }));
     const retry = await screen.findByRole('button', { name: 'Try again to read the limits' });
     expect(screen.getByRole('alert').textContent).toMatch(/^Showing the last answer\./);
-    expect(row('Request timeout').textContent).toContain('8 s');
+    expect(field('Request timeout').value).toBe('8');
     expect(lines()).toHaveLength(1);
     expect(retry).toBeTruthy();
   });

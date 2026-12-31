@@ -50,6 +50,9 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   sourceProfileSchema,
   adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema,
   adminLimitsResponseSchema,
+  adminLimitsWriteResponseSchema,
+  type AdminLimitsWriteRequest,
+  type AdminLimitsWriteResponse,
   adminSettingsResponseSchema,
   adminSettingSchema,
   type AdminSetting,
@@ -295,6 +298,7 @@ export interface ApiClient {
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
+  putAdminLimits(body: AdminLimitsWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminLimitsWriteResponse>>;
   getAdminSettings(signal?: AbortSignal): Promise<ApiResult<AdminSettingsResponse>>;
   putAdminSetting(key: SettingKey, body: SettingWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminSetting>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
@@ -852,6 +856,10 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const older = cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`;
       const result = await request(fetcher, `/v1/admin/policies/limits?sourceId=${encodeURIComponent(sourceId)}${older}`, adminLimitsResponseSchema, signal);
       return result.ok && result.value.sourceId !== sourceId ? failed('SCHEMA_MISMATCH') : result;
+    },
+    putAdminLimits: async (body, signal) => {
+      const result = await request(fetcher, '/v1/admin/policies/limits', adminLimitsWriteResponseSchema, signal, 'PUT', body);
+      return result.ok && result.value.sourceId !== body.sourceId ? failed('SCHEMA_MISMATCH') : result;
     },
     getAdminSettings: (signal) => request(fetcher, '/v1/admin/settings', adminSettingsResponseSchema, signal),
     putAdminSetting: (key, body, signal) => request(fetcher, `/v1/admin/settings/${encodeURIComponent(key)}`, adminSettingSchema, signal, 'PUT', body),
