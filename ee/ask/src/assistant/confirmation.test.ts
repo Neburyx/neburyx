@@ -122,7 +122,7 @@ describe('a heavy step of the loop waits for the analyst', () => {
   it('keeps no value the person may not be told in the plan, and replays that step as not read', async () => {
     const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
     const hiddenTypes = () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] });
-    const entity = ok(JSON.stringify({ tool: 'entity', values: { entityType: 'gizmo', stableId: 'Z-9' } }));
+    const entity = ok(JSON.stringify({ tool: 'entity', values: { entityType: 'gizmo', stableId: 'Z~9' } }));
     const read = runOf();
     const run = (continuing: boolean, asked: unknown) => (JSON.stringify(asked).includes('gizmo') ? { status: 'refused' as const, refusal: { code: 'NOT_FOUND' as const } } : read(continuing, asked));
     const pending = createMemoryAssistantPendingStore();
@@ -131,10 +131,10 @@ describe('a heavy step of the loop waits for the analyst', () => {
     if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
     const signed = openedPayload(sign, first.plan.split('.')[1] ?? '');
     expect(signed).toContain('"tool":"entity"');
-    expect(signed).not.toMatch(/gizmo|Z-9/);
+    expect(signed).not.toMatch(/gizmo|Z~9/);
     const answer = await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { hiddenTypes })));
     expect(answer).toMatchObject({ status: 'answered', reads: expect.arrayContaining([{ tool: 'entity', kind: 'intent', read: false }]) });
-    expect(JSON.stringify([first, answer])).not.toMatch(/gizmo|Z-9/);
+    expect(JSON.stringify([first, answer])).not.toMatch(/gizmo|Z~9/);
   });
 
   it('waits for the analyst for a first read that is heavy, with the step it would read and nothing read', async () => {
