@@ -15,6 +15,8 @@ export interface Call {
   readonly mode?: Mode;
   /** The installation is configured for the break-glass account beside single sign-on. */
   readonly breakGlass?: boolean;
+  /** The call reads nothing of a graph, so hiding a type adds no read of its own to what it writes. */
+  readonly readsNoGraph?: boolean;
   /** Makes what the call needs, and gives the call itself, whose events are the ones counted. */
   readonly arrange: (app: Installation) => Promise<Request>;
   readonly status: number;

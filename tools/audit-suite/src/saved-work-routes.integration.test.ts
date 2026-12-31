@@ -291,6 +291,8 @@ const CALLS: Calls = {
       own('by its owner', 200, [privileged('export.download')], exportDownload, holds(MARKED_PROPERTY)),
       {
         what: 'of the audit log, by the Administrator who made it',
+        // a stored file, judged by the rules it was made under: where those changed it is refused, never read again
+        readsNoGraph: true,
         arrange: async (app) => {
           const world: World = { app, session: await app.signIn(app.people.first) };
           await app.sql(`UPDATE users SET role = 'administrator' WHERE id = $1`, [world.session.userId]);

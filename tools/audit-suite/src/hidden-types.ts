@@ -19,7 +19,7 @@ export function whereHidden(group: readonly string[], calls: Calls): Calls {
   return Object.fromEntries(
     group
       .filter((row) => row in HIDDEN_ONLY)
-      .map((row) => [row, { success: (calls[row]?.success ?? []).map((call) => ({ ...call, events: [...call.events, ...addedTo(row).map((action) => durable(action))] })) }]),
+      .map((row) => [row, { success: (calls[row]?.success ?? []).map((call) => ({ ...call, events: [...call.events, ...(call.readsNoGraph === true ? [] : addedTo(row)).map((action) => durable(action))] })) }]),
   );
 }
 
