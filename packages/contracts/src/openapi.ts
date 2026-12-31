@@ -1042,15 +1042,18 @@ export function buildOpenApiDocument(
           operationId: 'listAdminAuditEvents',
           summary: 'The audit events a signed-in Administrator may see',
           description:
-            'Newest first, for whole UTC days, today unless `from` and `to` say otherwise, at most 31 days in one request. Events of a source the person holds no grant on, or of an investigation they cannot see, are left out without a count. A continuation is valid for 30 minutes, for this person, this range and this limit, while their access stays as it was.',
+            'Newest first, for whole UTC days, today unless `from` and `to` say otherwise, at most 31 days in one request. Events of a source the person holds no grant on, or of an investigation they cannot see, are left out without a count. A continuation is valid for 30 minutes, for this person, this range, this limit and these filters, while their access stays as it was.',
           parameters: [
             { name: 'from', in: 'query', required: false, description: 'The first UTC day.', schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
             { name: 'to', in: 'query', required: false, description: 'The last UTC day, included.', schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
             { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
             { name: 'cursor', in: 'query', required: false, description: 'The previous page’s nextCursor.', schema: { type: 'string', minLength: 1, maxLength: 2048 } },
+            { name: 'actorId', in: 'query', required: false, description: 'Only events of this actor.', schema: { type: 'string', format: 'uuid' } },
+            { name: 'action', in: 'query', required: false, description: 'Only events of this action.', schema: { type: 'string', minLength: 1, maxLength: 100 } },
+            { name: 'result', in: 'query', required: false, description: 'Only events that ended this way.', schema: { type: 'string', enum: ['success', 'denied', 'partial', 'refused', 'failed'] } },
           ],
           responses: {
-            '200': { description: 'A page of events', content: jsonBody('AdminAuditResponse') },
+            '200': { description: 'A page of events, with the people and actions the range can be narrowed to', content: jsonBody('AdminAuditResponse') },
             '400': { description: 'INVALID_REQUEST: an unreadable date, a range that ends before it starts or is longer than 31 days, or a limit that is not a positive whole number', content: jsonBody('ErrorResponse') },
             '401': { description: 'UNAUTHENTICATED', content: jsonBody('ErrorResponse') },
             '403': { description: 'ACCESS_DENIED', content: jsonBody('ErrorResponse') },

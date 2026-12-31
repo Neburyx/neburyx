@@ -84,13 +84,15 @@ describe('GET /v1/admin/audit', () => {
   it('answers an Administrator with the resolved range and records the page', async () => {
     const { result, events } = await answerTo('/v1/admin/audit?from=2026-03-01&to=2026-03-02');
     expect(result.statusCode, result.body).toBe(200);
-    expect(adminAuditResponseSchema.parse(result.json())).toEqual({ from: '2026-03-01', to: '2026-03-02', items: [], nextCursor: null });
+    expect(adminAuditResponseSchema.parse(result.json())).toEqual({ from: '2026-03-01', to: '2026-03-02', items: [], nextCursor: null, choices: { actors: { items: [], complete: true }, actions: { items: [], complete: true } } });
     expect(events).toMatchObject([{ action: 'audit.list', result: 'success' }]);
   });
 
   it.each([
     ['?source=demo', 400, 'INVALID_REQUEST'],
     ['?from=yesterday', 400, 'INVALID_REQUEST'],
+    ['?actorId=someone', 400, 'INVALID_REQUEST'],
+    ['?result=fine', 400, 'INVALID_REQUEST'],
     ['?limit=101', 422, 'QUERY_BUDGET_EXCEEDED'],
     ['?cursor=not-a-cursor', 409, 'CURSOR_INVALIDATED'],
   ] as const)('answers %s with %s', async (query, status, code) => {

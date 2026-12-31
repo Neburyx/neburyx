@@ -4,7 +4,7 @@ import { ANONYMOUS_ACTOR_ID, SYSTEM_ACTOR_ID, type AdminAuditResponse } from '@n
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { listTrailEvents } from '../db/audit-view-repository.js';
+import { listTrailChoices, listTrailEvents } from '../db/audit-view-repository.js';
 import { createCursorCodec } from '../gate/cursor/codec.js';
 import type { AuditEvent, Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -67,7 +67,7 @@ function viewOf(options: { readonly restricted?: readonly string[]; readonly aud
   const roles = createRolePolicy();
   const read = createAuditView({
     cursors: createCursorCodec({ key: randomBytes(32), clock: Date.now }),
-    store: { listTrailEvents: async (query) => { const found = await listTrailEvents(pool, query); options.between?.(); return found; } },
+    store: { listTrailEvents: async (query) => { const found = await listTrailEvents(pool, query); options.between?.(); return found; }, listTrailChoices: (range, limit) => listTrailChoices(pool, range, limit) },
     mapping,
     declaredTypesOf: (id) => ({ ...DECLARED(id), ruleDigestOf: ruleDigestForTest, confirmRules: () => Promise.resolve() }),
     policy: {
@@ -266,5 +266,40 @@ describe('the pages', () => {
     }
     await expect(read({ limit: '101' })).rejects.toMatchObject({ code: 'QUERY_BUDGET_EXCEEDED', details: { maxPage: 100 } });
     await expect(viewOf()({ from: '2026-01-01', to: '2026-01-31' })).resolves.toMatchObject({ items: [] });
+  });
+});
+
+describe('the filters', () => {
+  it('narrow the visible events, alone and together, and offer only who and what may be seen', async () => {
+    await clear();
+    const mine = await seed({ actorId: ADMIN, action: 'graph.expand', at: `${TODAY}T00:00:03Z` });
+    const theirs = await seed({ actorId: OTHER, action: 'entity.load', result: 'denied', at: `${TODAY}T00:00:02Z` });
+    await seed({ actorId: uid(88), action: 'export.create', source: 'ungranted' });
+    const read = viewOf();
+    expect(idsOf(await read({ actorId: ADMIN }))).toEqual([mine]);
+    expect(idsOf(await read({ action: 'entity.load' }))).toEqual([theirs]);
+    expect(idsOf(await read({ result: 'denied' }))).toEqual([theirs]);
+    expect(idsOf(await read({ actorId: ADMIN, result: 'denied' }))).toEqual([]);
+    // a value only an omitted event has answers as one no event has
+    expect(await read({ actorId: uid(88) })).toEqual(await read({ actorId: uid(89) }));
+    expect(await read({ action: 'export.create' })).toEqual(await read({ action: 'nothing.done' }));
+    const { choices } = await read({ actorId: ADMIN });
+    expect(choices).toEqual({ actors: { items: [{ id: ADMIN, name: 'Avery Admin' }, { id: OTHER, name: 'Sam Synthetic' }], complete: true }, actions: { items: ['entity.load', 'graph.expand'], complete: true } });
+  });
+
+  it('say that a list of choices is incomplete rather than cut it in silence', async () => {
+    await clear();
+    for (let index = 0; index <= 200; index += 1) await seed({ actorId: uid(5000 + index), action: `graph.expand.${String(index).padStart(3, '0')}` });
+    const { choices } = await viewOf()();
+    expect([choices.actors.items.length, choices.actors.complete, choices.actions.items.length, choices.actions.complete]).toEqual([200, false, 200, false]);
+  });
+
+  it('end the pages of another filter', async () => {
+    await clear();
+    await seed({});
+    await seed({});
+    const read = viewOf();
+    const cursor = (await read({ limit: '1' })).nextCursor ?? '';
+    for (const filter of [{ actorId: OTHER }, { action: 'graph.expand' }, { result: 'success' as const }]) await expect(read({ limit: '1', cursor, ...filter })).rejects.toMatchObject({ code: 'CURSOR_INVALIDATED' });
   });
 });

@@ -4326,7 +4326,7 @@
       "get": {
         "operationId": "listAdminAuditEvents",
         "summary": "The audit events a signed-in Administrator may see",
-        "description": "Newest first, for whole UTC days, today unless `from` and `to` say otherwise, at most 31 days in one request. Events of a source the person holds no grant on, or of an investigation they cannot see, are left out without a count. A continuation is valid for 30 minutes, for this person, this range and this limit, while their access stays as it was.",
+        "description": "Newest first, for whole UTC days, today unless `from` and `to` say otherwise, at most 31 days in one request. Events of a source the person holds no grant on, or of an investigation they cannot see, are left out without a count. A continuation is valid for 30 minutes, for this person, this range, this limit and these filters, while their access stays as it was.",
         "parameters": [
           {
             "name": "from",
@@ -4369,11 +4369,48 @@
               "minLength": 1,
               "maxLength": 2048
             }
+          },
+          {
+            "name": "actorId",
+            "in": "query",
+            "required": false,
+            "description": "Only events of this actor.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "description": "Only events of this action.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only events that ended this way.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "denied",
+                "partial",
+                "refused",
+                "failed"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of events",
+            "description": "A page of events, with the people and actions the range can be narrowed to",
             "content": {
               "application/json": {
                 "schema": {
@@ -54348,13 +54385,80 @@
               "string",
               "null"
             ]
+          },
+          "choices": {
+            "type": "object",
+            "properties": {
+              "actors": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "items",
+                  "complete"
+                ],
+                "additionalProperties": false
+              },
+              "actions": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "items",
+                  "complete"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "actors",
+              "actions"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "from",
           "to",
           "items",
-          "nextCursor"
+          "nextCursor",
+          "choices"
         ],
         "additionalProperties": false
       },

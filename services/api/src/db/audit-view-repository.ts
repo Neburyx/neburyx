@@ -17,10 +17,21 @@ export interface AuditViewPosition {
   readonly id: string;
 }
 
-export interface AuditViewQuery extends AuditViewScope {
+/** The events of a range of time that a person may see. */
+export interface AuditViewRange extends AuditViewScope {
   /** The start of the range, included, and its end, not included. */
   readonly since: string;
   readonly before: string;
+}
+
+/** What narrows the events seen; each one that is absent narrows nothing. */
+export interface AuditViewFilters {
+  readonly actorId?: string | undefined;
+  readonly action?: string | undefined;
+  readonly result?: AuditResult | undefined;
+}
+
+export interface AuditViewQuery extends AuditViewRange, AuditViewFilters {
   readonly after: AuditViewPosition | undefined;
   readonly limit: number;
 }
@@ -45,6 +56,13 @@ export interface StoredAuditView {
 
 export interface AuditViewStore {
   listTrailEvents(query: AuditViewQuery): Promise<readonly StoredAuditView[]>;
+  /** Who acted and what was done, among the events of the range that may be seen: at most `limit` of each. */
+  listTrailChoices(range: AuditViewRange, limit: number): Promise<AuditViewChoices>;
+}
+
+export interface AuditViewChoices {
+  readonly actors: readonly { readonly id: string; readonly name: string | null }[];
+  readonly actions: readonly string[];
 }
 
 // an investigation is named by its own column or as the resource of the event
@@ -63,18 +81,27 @@ const VISIBLE = `
       AND (e.action <> 'access.denied' OR e.actor_id = $6::uuid OR e.actor_role IN ('administrator', 'investigator', 'system')))
   )`;
 
-const READ = `
-  SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.result, e.source_id, e.resource_type, e.resource_ref,
-    CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
-    COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live
+const SEEN = `
   FROM audit_events e
   LEFT JOIN users u ON u.id = e.actor_id
   LEFT JOIN investigations i ON i.id = e.investigation_id
   LEFT JOIN investigations r ON e.resource_type = 'investigation' AND r.id::text = e.resource_ref
-  WHERE e.at >= $1::timestamptz AND e.at < $2::timestamptz AND ${VISIBLE}
-    AND ($7::timestamptz IS NULL OR (e.at, e.id) < ($7::timestamptz, $8::uuid))
+  WHERE e.at >= $1::timestamptz AND e.at < $2::timestamptz AND ${VISIBLE}`;
+
+const ACTORS = `SELECT DISTINCT e.actor_id, u.display_name ${SEEN} ORDER BY u.display_name, e.actor_id LIMIT $7`;
+const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $7`;
+
+const READ = `
+  SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.result, e.source_id, e.resource_type, e.resource_ref,
+    CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
+    COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live
+  ${SEEN}
+    AND ($7::uuid IS NULL OR e.actor_id = $7::uuid)
+    AND ($8::text IS NULL OR e.action = $8::text)
+    AND ($9::text IS NULL OR e.result = $9::text)
+    AND ($10::timestamptz IS NULL OR (e.at, e.id) < ($10::timestamptz, $11::uuid))
   ORDER BY e.at DESC, e.id DESC
-  LIMIT $9`;
+  LIMIT $12`;
 
 interface Row {
   readonly id: string;
@@ -91,8 +118,16 @@ interface Row {
   readonly resource_is_live: boolean;
 }
 
+const seenBy = (range: AuditViewRange): unknown[] => [range.since, range.before, range.sourceIds, range.checkedActions, range.sourcelessActions, ANONYMOUS_ACTOR_ID];
+
+export async function listTrailChoices(pool: pg.Pool, range: AuditViewRange, limit: number): Promise<AuditViewChoices> {
+  const actors = await pool.query<{ actor_id: string; display_name: string | null }>(ACTORS, [...seenBy(range), limit]);
+  const actions = await pool.query<{ action: string }>(ACTIONS, [...seenBy(range), limit]);
+  return { actors: actors.rows.map((row) => ({ id: row.actor_id, name: row.display_name })), actions: actions.rows.map((row) => row.action) };
+}
+
 export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Promise<readonly StoredAuditView[]> {
-  const { rows } = await pool.query<Row>(READ, [query.since, query.before, query.sourceIds, query.checkedActions, query.sourcelessActions, ANONYMOUS_ACTOR_ID, query.after?.at ?? null, query.after?.id ?? null, query.limit]);
+  const { rows } = await pool.query<Row>(READ, [...seenBy(query), query.actorId ?? null, query.action ?? null, query.result ?? null, query.after?.at ?? null, query.after?.id ?? null, query.limit]);
   return rows.map((row) => ({
     id: row.id,
     at: row.at,

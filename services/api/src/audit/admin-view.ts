@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, ANONYMOUS_ACTOR_ID, SYSTEM_ACTOR_ID, type AdminAuditEvent, type AdminAuditResponse } from '@neburyx/contracts';
-import type { AuditViewPosition, AuditViewStore, StoredAuditView } from '../db/audit-view-repository.js';
+import { ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_CHOICES, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, ANONYMOUS_ACTOR_ID, SYSTEM_ACTOR_ID, type AdminAuditEvent, type AdminAuditResponse } from '@neburyx/contracts';
+import type { AuditViewChoices, AuditViewFilters, AuditViewPosition, AuditViewStore, StoredAuditView } from '../db/audit-view-repository.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
@@ -65,7 +65,7 @@ export interface AuditViewDeps {
   readonly clock: () => number;
 }
 
-export interface AuditViewCall {
+export interface AuditViewCall extends AuditViewFilters {
   readonly principal: Principal;
   readonly traceId: string;
   readonly from?: string | undefined;
@@ -87,10 +87,18 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
 
   const stampOf = (scope: Scope): string => JSON.stringify([scope.sourceIds, [...scope.restricted].sort()]);
 
-  function actorName(row: StoredAuditView): string {
-    if (row.actorId === SYSTEM_ACTOR_ID) return 'System';
-    if (row.actorId === ANONYMOUS_ACTOR_ID) return 'Not signed in';
-    return row.actorName ?? 'Unknown account';
+  function actorName(id: string, name: string | null): string {
+    if (id === SYSTEM_ACTOR_ID) return 'System';
+    if (id === ANONYMOUS_ACTOR_ID) return 'Not signed in';
+    return name ?? 'Unknown account';
+  }
+
+  function choicesOf({ actors, actions }: AuditViewChoices): AdminAuditResponse['choices'] {
+    const named = actors.slice(0, ADMIN_AUDIT_MAX_CHOICES).map(({ id, name }) => ({ id, name: actorName(id, name) }));
+    return {
+      actors: { items: named.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), complete: actors.length <= ADMIN_AUDIT_MAX_CHOICES },
+      actions: { items: actions.slice(0, ADMIN_AUDIT_MAX_CHOICES), complete: actions.length <= ADMIN_AUDIT_MAX_CHOICES },
+    };
   }
 
   function eventOf(row: StoredAuditView, scope: Scope): AdminAuditEvent {
@@ -100,7 +108,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
     return {
       id: row.id,
       at: row.at,
-      actor: { id: row.actorId, name: actorName(row) },
+      actor: { id: row.actorId, name: actorName(row.actorId, row.actorName) },
       role,
       action: row.action,
       result: row.result,
@@ -111,7 +119,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
   }
 
   return async (call) => {
-    const { principal, traceId, cursor } = call;
+    const { principal, traceId, cursor, actorId, action, result } = call;
     const range = rangeOf(call.from, call.to, deps.clock());
     const limit = limitOf(call.limit);
     const scope = await scopeOf(principal);
@@ -119,13 +127,15 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
       source: null,
       principal: principal.id,
       policyVersion: `${principal.role}.g${principal.grantsVersion}`,
-      filterHash: createHash('sha256').update(JSON.stringify([range.from, range.to, limit, stampOf(scope)])).digest('hex'),
+      filterHash: createHash('sha256').update(JSON.stringify([range.from, range.to, limit, actorId ?? null, action ?? null, result ?? null, stampOf(scope)])).digest('hex'),
       sort: 'at-desc,id-desc',
       target: TARGET,
       targetVersion: '1',
     };
     const after = cursor === undefined ? undefined : positionOf(deps.cursors.verify(cursor, binding));
-    const found = await deps.store.listTrailEvents({ sourceIds: scope.sourceIds, checkedActions: CHECKED_ACTIONS, sourcelessActions: SOURCELESS_ACTIONS, since: range.since, before: range.before, after, limit: limit + 1 });
+    const seen = { sourceIds: scope.sourceIds, checkedActions: CHECKED_ACTIONS, sourcelessActions: SOURCELESS_ACTIONS, since: range.since, before: range.before };
+    const found = await deps.store.listTrailEvents({ ...seen, actorId, action, result, after, limit: limit + 1 });
+    const choices = choicesOf(await deps.store.listTrailChoices(seen, ADMIN_AUDIT_MAX_CHOICES + 1));
     const rows = found.slice(0, limit);
     const last = rows.at(-1);
     const page: AdminAuditResponse = {
@@ -133,6 +143,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
       to: range.to,
       items: rows.map((row) => eventOf(row, scope)),
       nextCursor: found.length > limit && last !== undefined ? deps.cursors.mint(binding, { at: last.at, id: last.id }) : null,
+      choices,
     };
     await call.confirm();
     if (stampOf(await scopeOf(principal)) !== stampOf(scope)) throw new AppError('CURSOR_INVALIDATED');

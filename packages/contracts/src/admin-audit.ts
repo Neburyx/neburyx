@@ -7,20 +7,27 @@ export const ADMIN_AUDIT_MAX_LIMIT = 100;
 /** The longest range of UTC days one request may ask for. */
 export const ADMIN_AUDIT_MAX_DAYS = 31;
 
+/** The most people, or actions, a range offers to filter by. */
+export const ADMIN_AUDIT_MAX_CHOICES = 200;
+
 /** The query as sent. Dates and the limit are checked by the reader, which answers each bad value with its own error. */
 export const adminAuditQuerySchema = z.strictObject({
   from: z.string().max(32).optional(),
   to: z.string().max(32).optional(),
   limit: z.string().max(16).optional(),
   cursor: z.string().min(1).max(2048).optional(),
+  actorId: z.uuid().optional(),
+  action: z.string().min(1).max(100).optional(),
+  result: z.enum(AUDIT_RESULTS).optional(),
 });
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const actorSchema = z.strictObject({ id: z.uuid(), name: z.string() });
 
 export const adminAuditEventSchema = z.strictObject({
   id: z.uuid(),
   at: z.iso.datetime(),
-  actor: z.strictObject({ id: z.uuid(), name: z.string() }),
+  actor: actorSchema,
   /** The role stored with the event: `system` for work no person asked for, none for a person with no role. */
   role: z.enum([...roleSchema.options, 'system']).nullable(),
   action: z.string().min(1),
@@ -30,11 +37,18 @@ export const adminAuditEventSchema = z.strictObject({
   resource: z.strictObject({ type: z.string(), ref: z.string().nullable() }).nullable(),
 });
 
+/** What the events of the range can be narrowed to, the filters aside. `complete` is false where there are more than the list holds. */
+const choicesSchema = z.strictObject({
+  actors: z.strictObject({ items: z.array(actorSchema).max(ADMIN_AUDIT_MAX_CHOICES), complete: z.boolean() }),
+  actions: z.strictObject({ items: z.array(z.string().min(1)).max(ADMIN_AUDIT_MAX_CHOICES), complete: z.boolean() }),
+});
+
 export const adminAuditResponseSchema = z.strictObject({
   from: day,
   to: day,
   items: z.array(adminAuditEventSchema).max(ADMIN_AUDIT_MAX_LIMIT),
   nextCursor: z.string().nullable(),
+  choices: choicesSchema,
 });
 
 export type AdminAuditEvent = z.infer<typeof adminAuditEventSchema>;
