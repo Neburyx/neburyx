@@ -11019,6 +11019,108 @@
           }
         }
       }
+    },
+    "/v1/admin/policies/limits": {
+      "get": {
+        "operationId": "getAdminLimits",
+        "summary": "The limits in force for one source a signed-in Administrator may read",
+        "description": "For each limit: the value in force, where it comes from, the product ceiling (null where there is none) and the ceiling the mapping file sets (null where it sets none). A default the file does not set is a starting value and never a ceiling. Nothing of the source is read.",
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "description": "One source the person may read.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The limits of the source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLimitsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+          },
+          "404": {
+            "description": "NOT_FOUND: the source is not configured or the person may not read it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The person or their access changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AUDIT_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -54856,6 +54958,94 @@
           "items",
           "total",
           "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "AdminLimitsResponse": {
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limits": {
+            "minItems": 8,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "maxPage",
+                    "maxHops",
+                    "timeoutMs",
+                    "pathResultsCap",
+                    "userConcurrency",
+                    "sourceConcurrency",
+                    "queueWaitMs",
+                    "heavyOpThreshold"
+                  ]
+                },
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "mapping",
+                    "saved",
+                    "ceiling"
+                  ]
+                },
+                "productCeiling": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mappingCeiling": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "value",
+                "origin",
+                "productCeiling",
+                "mappingCeiling"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "sourceId",
+          "version",
+          "limits"
         ],
         "additionalProperties": false
       },

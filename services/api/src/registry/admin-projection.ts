@@ -1,5 +1,6 @@
 import type { AdminSource, SourceSummary } from '@neburyx/contracts';
 import { VALUE_BYTES_DEFAULT, RANKED_READ_MAX_NEIGHBORS } from '../mapping/budgets.js';
+import { effectiveBudgets } from '../mapping/limits.js';
 import type { SourceModel } from '../mapping/model.js';
 
 /** The driver accepts routing context in a URI. Only its destination and transport belong in the table. */
@@ -34,7 +35,7 @@ function storedCheck(check: SourceSummary['lastTest']): LastCheck | null {
 }
 
 function limitsOf(source: SourceModel): AdminSource['limits'] {
-  const current = source.budgets;
+  const current = effectiveBudgets(source);
   return {
     maxPage: current.maxPage,
     defaultPage: current.defaultPage,

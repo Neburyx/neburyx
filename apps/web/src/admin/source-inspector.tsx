@@ -3,7 +3,7 @@ import type { AdminSource } from '@neburyx/contracts';
 import { FailureNotice } from '../failure-notice.js';
 import { useStartTest, useTestRun } from '../sources/test-runs-context.js';
 import type { TestRun } from '../sources/test-runs.js';
-import { SOURCES_PATH } from '../shell/navigation.js';
+import { ADMIN_BUDGETS_PATH, SOURCES_PATH } from '../shell/navigation.js';
 import { formatUtc } from '../sources/health-facts.js';
 import { COPY } from '../sources/copy.js';
 import { EffectiveLimits } from './limits.js';
@@ -90,7 +90,7 @@ export function SourceInspector({ item }: { readonly item: AdminSource }) {
         <dt>Mapping summary</dt>
         <dd>{mappingSummary === null ? 'Unavailable' : [COPY.entityTypes(mappingSummary.entityTypes), COPY.relationshipTypes(mappingSummary.relationshipTypes), COPY.derivedRules(mappingSummary.derivedRules)].join(' · ')}</dd>
         <dt>Limits</dt>
-        <dd><EffectiveLimits limits={item.limits} /></dd>
+        <dd><EffectiveLimits limits={item.limits} /><Link to={ADMIN_BUDGETS_PATH} state={{ sourceId: item.id }}>Query budgets →</Link></dd>
       </dl>
     </section>
   );

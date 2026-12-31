@@ -819,6 +819,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
     await send(consoleApp, 'GET', `/v1/admin/audit?action=${marked('asked-action')}&actorId=${marked('asked-actor')}&cursor=${marked('cursor')}`, undefined, { host: 'localhost:8080' });
   });
   await scenario('GET /v1/admin/users', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/users', undefined, { host: 'localhost:8080' })).body).toContain(marked('name')));
+  await scenario('GET /v1/admin/policies/limits', async () => ok(await send(consoleApp, 'GET', '/v1/admin/policies/limits?sourceId=demo', undefined, { host: 'localhost:8080' })));
   const credentials = { name: `${MARKER}@example.test`, password: marked('password phrase') };
   // the shape of a token or a challenge, so the request is read and not only refused for its form
   const token = marked('token').padEnd(43, 'a');

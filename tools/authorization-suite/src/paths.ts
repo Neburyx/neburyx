@@ -96,6 +96,7 @@ export const RELEASING_NOTHING: Readonly<Record<string, string>> = {
   'POST /v1/auth/local/links/redeem': ACCOUNT,
   'POST /v1/me/password': ACCOUNT,
   'PUT /v1/me/preferences': 'writes the person’s own settings',
+  'GET /v1/admin/policies/limits': 'the limits configured and saved for a source and who saved them, read from the mapping file and the application’s own database',
 };
 
 export const CONCERNS: readonly string[] = ['source grant', 'role', 'hidden types', 'derived links', 'counts', 'masked values', 'conditions on a masked property', 'access changed since'];

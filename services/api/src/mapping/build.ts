@@ -1,6 +1,6 @@
 import { resolveRetention } from './retention.js';
 import { PRESET_TEMPLATES, type FilterKind, type PresetTemplate, MAX_SENSITIVE_FIELD_KEY, MAX_SENSITIVE_FIELD_KEYS } from '@neburyx/contracts';
-import { resolveBudgets } from './budgets.js';
+import { declaredLimitsOf, resolveBudgets } from './budgets.js';
 import { hashSource } from './hash.js';
 import { checkLink } from './links.js';
 import { entityProjection, relationshipProjection } from './projection.js';
@@ -521,7 +521,9 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
     if (rawDefinitions.some((each) => each.index === index)) return built.has(entry.id) ? [{ form: 'definition', id: entry.id }] : [];
     return rawPresets.some((each) => each.index === index) ? [{ form: 'preset', id: entry.id }] : [];
   });
-  return { ...withDefinitions, configHash: hashSource(withDefinitions), ...(builtIn.length === 0 || model.presets.length === 0 ? {} : { patternOrder }) };
+  // beside the hash too: what the file sets is not a change of what a read is held to while nothing else holds it
+  const declaredLimits = declaredLimitsOf(raw.budgets);
+  return { ...withDefinitions, configHash: hashSource(withDefinitions), ...(builtIn.length === 0 || model.presets.length === 0 ? {} : { patternOrder }), ...(declaredLimits.length === 0 ? {} : { declaredLimits }) };
 }
 
 function authOf({ sso, ...auth }: NonNullable<RawMappingFile['auth']>): NonNullable<MappingModel['auth']> {

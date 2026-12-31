@@ -49,6 +49,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchResultSchema,
   sourceProfileSchema,
   adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema,
+  adminLimitsResponseSchema,
   sourcesResponseSchema,
   sourceTestReportSchema,
   templateListResponseSchema,
@@ -159,6 +160,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SourceProfile,
   type TemplateListResponse,
   type AdminSourcesResponse, type AdminAuditResponse, type AdminUsersResponse,
+  type AdminLimitsResponse,
   type SourcesResponse,
   type SourceTestReport,
   type EdgeReadRef,
@@ -279,6 +281,8 @@ export interface ApiClient {
   getAdminSources(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminSourcesResponse>>;
   getAdminAudit(filters: AdminAuditFilters, signal?: AbortSignal): Promise<ApiResult<AdminAuditResponse>>;
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
+  /** The limits in force for one source; the answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
+  getAdminLimits(sourceId: string, signal?: AbortSignal): Promise<ApiResult<AdminLimitsResponse>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -829,6 +833,10 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     getAdminAudit: (filters, signal) => {
       const asked = Object.entries(filters).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
       return request(fetcher, asked.length === 0 ? '/v1/admin/audit' : `/v1/admin/audit?${asked.join('&')}`, adminAuditResponseSchema, signal);
+    },
+    getAdminLimits: async (sourceId, signal) => {
+      const result = await request(fetcher, `/v1/admin/policies/limits?sourceId=${encodeURIComponent(sourceId)}`, adminLimitsResponseSchema, signal);
+      return result.ok && result.value.sourceId !== sourceId ? failed('SCHEMA_MISMATCH') : result;
     },
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),
     getProfile: (sourceId, signal) => request(fetcher, `/v1/sources/${encodeURIComponent(sourceId)}/profile`, sourceProfileSchema, signal),

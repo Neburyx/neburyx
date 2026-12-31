@@ -71,6 +71,7 @@ import { createInvestigationService } from './investigations/investigation-servi
 import { adminAuditQuerySchema, adminAuditResponseSchema, adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
 import { adminRow } from './registry/admin-projection.js';
 import { createAuditView } from './audit/admin-view.js';
+import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
@@ -420,7 +421,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users') reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH) reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -786,6 +787,16 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return ids.length === 0 ? [] : (await options.store.listSources(ids)).map((row) => ({ id: row.id, name: row.alias }));
     };
     return userDirectoryPage({ directory: options.identity?.userDirectory, sources, cursors: listCursors, markKey: referenceKeys.filterHash, audit: readAuditOf(seams), logger: options.logger }, { principal, traceId: request.id, query: request.query });
+  });
+
+  registerAdminLimits(app, {
+    mapping,
+    signsIn: identity !== undefined && identityModeOf(mapping) !== 'none',
+    seams: options.seams ?? communitySeams(),
+    access,
+    durableAudit: readAuditOf(options.seams ?? communitySeams()),
+    principalOf,
+    logger: options.logger,
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

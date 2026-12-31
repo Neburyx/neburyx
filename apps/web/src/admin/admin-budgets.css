@@ -1,0 +1,54 @@
+.budget-card {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-flyout);
+  background: var(--color-surface);
+  padding: var(--space-20);
+}
+
+.budget-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.budget-source h2 {
+  margin: 0;
+  font-size: var(--font-size-heading-2);
+}
+
+.budget-limit-list {
+  margin: var(--space-12) 0 0;
+}
+
+.budget-limit {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-16) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.budget-limit:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.budget-limit dt {
+  font-weight: var(--font-weight-medium);
+  min-width: 0;
+}
+
+.budget-limit dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-limit span {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-regular);
+}

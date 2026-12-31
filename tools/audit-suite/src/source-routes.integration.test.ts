@@ -360,6 +360,22 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('GET', '/v1/admin/users'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/users'))],
   },
+  'GET /v1/admin/policies/limits': {
+    success: [
+      signed('with the Administrator role and a grant on the source', 200, [durable('admin.limits.read')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return get('/v1/admin/policies/limits?sourceId=demo');
+      }),
+    ],
+    refusal: [
+      unsigned('GET', '/v1/admin/policies/limits?sourceId=demo'),
+      signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/policies/limits?sourceId=demo')),
+      signed('of a source that is not configured', 404, [queued('admin.limits.read', 'denied')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return get('/v1/admin/policies/limits?sourceId=absent');
+      }),
+    ],
+  },
   'GET /v1/sources': {
     success: [
       signed('of a signed-in person', 200, [], async () => get('/v1/sources')),

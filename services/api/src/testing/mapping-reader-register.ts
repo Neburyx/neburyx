@@ -120,6 +120,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/profile/switch.ts': operator(0, 'reads the preview switch at start-up'),
   'services/api/src/reference/resolve.ts': view(2, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for a hidden type keyed by a personal value, by its token or by the value')),
   'services/api/src/registry/admin-projection.ts': identity(0, 'reads where a source is, its limits and the name of its password variable for its Administrator: no name of a type'),
+  'services/api/src/registry/admin-limits.ts': operator(1, 'the limits of one source for an Administrator who may read it: numbers of its budgets, no type and no name of the mapping'),
   'services/api/src/registry/etag.ts': view(1, api('registry/hidden-profile.test.ts', 'keeps its bytes and its tag when only a hidden declaration changes')),
   'services/api/src/registry/excerpt.ts': view(4, PROFILE),
   'services/api/src/registry/identity-hash.ts': identity(1, 'a hash of where a source is, which names nothing'),

@@ -7,6 +7,7 @@ export const INVESTIGATION_IDS = {
   'access.denied': 'none',
   'admin-sources.stored-check': 'none',
   'admin.grants.update': 'none',
+  'admin.limits.read': 'none',
   'agent.run.answer-not-kept': 'checked',
   'agent.run.cancel': 'checked',
   'agent.run.closed': 'checked',

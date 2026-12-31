@@ -139,6 +139,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   [`POST ${AGENT_RUN}/continuation`]: { releases: 'application', events: durable('agent.run.decision') },
   'POST /v1/investigations/:id/checked-lists': { releases: 'application', events: [...durable('graph.read_refs'), ...privileged('checked-list.save')] },
   'GET /v1/investigations/:id/checked-list': { releases: 'source', events: durable('graph.read_refs', 'checked-list.read') },
+  'GET /v1/admin/policies/limits': { releases: 'application', events: durable('admin.limits.read') },
 };
 
 /** Every command of the `neburyx` command line, by its words. */

@@ -29,6 +29,7 @@
     { "name": "Administration Sources", "route": "admin/sources" },
     { "name": "Administration Audit log", "route": "admin/audit" },
     { "name": "Administration Users and access", "route": "admin/users" },
+    { "name": "Administration Query budgets", "route": "admin/query-budgets" },
     { "name": "Administrator with no source grant", "route": "" },
     { "name": "Sources with a source open", "route": "sources" },
     { "name": "Sources with the sources read failed", "route": "sources" },

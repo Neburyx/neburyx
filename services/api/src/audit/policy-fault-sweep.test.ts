@@ -56,6 +56,7 @@ const CASES: Readonly<Record<string, (sourceId: string) => Asked>> = {
 
 /** Routes whose body names a source and that have no case here, and why the fault cannot tell two IDs apart there. */
 const ELSEWHERE: Readonly<Record<string, string>> = {
+  'GET /v1/admin/policies/limits': 'asks through `requireView` of the source access, the check every source route asks through, and answers only an Administrator',
   'POST /v1/auth/links/verify': 'checks a signature only, before anyone is signed in, and asks nothing about the source',
   'GET /v1/investigations': 'a filter over the person’s own saved investigations, which asks about the same sources whatever ID is given',
   'POST /v1/ask': 'an extension route, run below; it asks through `askSourceReadable`, which is `require` of the source access',

@@ -134,6 +134,7 @@ const APP = [
   'lookupAssistantChats',
   'testSource',
   'getAdminSources',
+  'getAdminLimits',
   'lookupDeny',
   'getAgentPlan',
   'startAgentRun',

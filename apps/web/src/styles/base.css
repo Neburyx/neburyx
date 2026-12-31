@@ -201,6 +201,10 @@ nav a[aria-current='page'] .icon {
   --icon: url('../assets/lucide/users.svg');
 }
 
+.icon-budgets {
+  --icon: url('../assets/budgets.svg');
+}
+
 .icon-home {
   --icon: url('../assets/house.svg');
 }

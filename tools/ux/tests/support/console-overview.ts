@@ -76,3 +76,12 @@ export async function signedInForAdminUsers(context: BrowserContext) {
     return route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items, total: { value: 3, quality: 'exact', scope: 'users' }, nextCursor: after ? null : 'continuation' } });
   });
 }
+
+export async function signedInForQueryBudgets(context: BrowserContext) {
+  await signedInForOverview(context);
+  await context.route((url) => url.pathname === '/v1/admin/policies/limits', (route) => {
+    const limit = (key: string, value: number, productCeiling: number | null, mappingCeiling: number | null = null) => ({ key, value, origin: mappingCeiling === null ? 'default' : 'mapping', productCeiling, mappingCeiling });
+    const limits = [limit('maxPage', 50, 50), limit('maxHops', 3, 4, 3), limit('timeoutMs', 8000, 10_000, 8000), limit('pathResultsCap', 5, 25), limit('userConcurrency', 2, 8), limit('sourceConcurrency', 32, 256), limit('queueWaitMs', 2000, 5000), limit('heavyOpThreshold', 500, null)];
+    return route.fulfill({ json: { sourceId: new URL(route.request().url()).searchParams.get('sourceId'), version: 0, limits } });
+  });
+}

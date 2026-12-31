@@ -1,3 +1,4 @@
+import { adminLimitKeys, type AdminLimitKey } from '@neburyx/contracts';
 import { z } from 'zod';
 import { FULL_MASK } from '../gate/redact/mask.js';
 import type { BudgetsModel } from './model.js';
@@ -44,6 +45,34 @@ const CEILINGS = {
   breakerTimeMs: 600_000,
   valueBytes: VALUE_BYTES_CEILING,
 } as const;
+
+/** The most each limit an Administrator sees may be; the heavy-operation threshold has no product ceiling. */
+export const PRODUCT_CEILINGS: Readonly<Record<AdminLimitKey, number | null>> = {
+  maxPage: CEILINGS.maxPage,
+  maxHops: CEILINGS.maxHops,
+  timeoutMs: CEILINGS.timeoutMs,
+  pathResultsCap: CEILINGS.pathResultsCap,
+  userConcurrency: CEILINGS.userConcurrency,
+  sourceConcurrency: CEILINGS.sourceConcurrency,
+  queueWaitMs: CEILINGS.queueWaitMs,
+  heavyOpThreshold: null,
+};
+
+const RAW_LIMIT_KEYS: Readonly<Record<AdminLimitKey, keyof RawBudgets>> = {
+  maxPage: 'max_page',
+  maxHops: 'max_hops',
+  timeoutMs: 'timeout_ms',
+  pathResultsCap: 'path_results_cap',
+  userConcurrency: 'user_concurrency',
+  sourceConcurrency: 'source_concurrency',
+  queueWaitMs: 'queue_wait_ms',
+  heavyOpThreshold: 'heavy_op_threshold',
+};
+
+/** The limits the mapping file sets itself, which alone are ceilings of the source. */
+export function declaredLimitsOf(raw: RawBudgets | undefined): readonly AdminLimitKey[] {
+  return adminLimitKeys.filter((key) => raw?.[RAW_LIMIT_KEYS[key]] !== undefined);
+}
 
 /** The most hops the budget `max_hops` may name. */
 export const MAX_HOPS_CEILING = CEILINGS.maxHops;

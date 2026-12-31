@@ -1,4 +1,4 @@
-import type { LinkSettings } from '@neburyx/contracts';
+import type { AdminLimitKey, LinkSettings } from '@neburyx/contracts';
 import type { AiSettings, IdentityMode, SsoSettings, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, ScreeningRoles, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
 import { buildLinkAddress } from './link-address.js';
 
@@ -224,6 +224,8 @@ export interface SourceModel {
   readonly builtInDefinitions?: readonly BuiltInDefinitionModel[];
   /** The order the pack lists its patterns in across presets and definitions. Present only when it has both, since one form alone keeps the pack's order in its own list; not part of the hash, so a mapping's hash is what it was. */
   readonly patternOrder?: readonly PatternOrderEntry[];
+  /** The limits the file sets itself, outside `configHash`; absent when it sets none. */
+  readonly declaredLimits?: readonly AdminLimitKey[];
   readonly styleRules: readonly StyleRuleModel[];
   readonly configHash: string;
 }

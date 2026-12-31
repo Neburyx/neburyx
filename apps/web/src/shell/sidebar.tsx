@@ -5,7 +5,7 @@ import { BrandMark } from './brand-mark.js';
 import { IdentityBlock } from './identity-block.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector, type ReadableStore } from '../state/store.js';
-import { ADMIN_AUDIT_PATH, ADMIN_PATH, ADMIN_SOURCES_PATH, ADMIN_USERS_PATH, ASSISTANT_PATH, NAVIGATION, SOURCES_PATH, type NavigationItem } from './navigation.js';
+import { ADMIN_BUDGETS_PATH, ADMIN_AUDIT_PATH, ADMIN_PATH, ADMIN_SOURCES_PATH, ADMIN_USERS_PATH, ASSISTANT_PATH, NAVIGATION, SOURCES_PATH, type NavigationItem } from './navigation.js';
 import { useAdministrationWhenProvided } from './shell-data.js';
 import { SourceLine } from './source-line.js';
 
@@ -41,7 +41,7 @@ function Links({ items, section, assistantTarget }: { readonly items: readonly N
 }
 
 const WORK = NAVIGATION.filter((item) => item.to !== SOURCES_PATH);
-const ADMINISTRATION: readonly NavigationItem[] = [{ to: ADMIN_PATH, label: 'Overview', icon: 'icon-overview', end: true }, { to: ADMIN_USERS_PATH, label: 'Users and access', icon: 'icon-users', end: true }, { to: ADMIN_SOURCES_PATH, label: 'Sources', icon: 'icon-sources', end: true }, { to: ADMIN_AUDIT_PATH, label: 'Audit log', icon: 'icon-audit', end: true }];
+const ADMINISTRATION: readonly NavigationItem[] = [{ to: ADMIN_PATH, label: 'Overview', icon: 'icon-overview', end: true }, { to: ADMIN_USERS_PATH, label: 'Users and access', icon: 'icon-users', end: true }, { to: ADMIN_SOURCES_PATH, label: 'Sources', icon: 'icon-sources', end: true }, { to: ADMIN_BUDGETS_PATH, label: 'Query budgets', icon: 'icon-budgets', end: true }, { to: ADMIN_AUDIT_PATH, label: 'Audit log', icon: 'icon-audit', end: true }];
 
 /** `section` names the entry a page belongs to when its own address does not say so. */
 export function Sidebar({ section }: { readonly section?: string | undefined }) {
@@ -51,6 +51,7 @@ export function Sidebar({ section }: { readonly section?: string | undefined }) 
   const onAdminSources = useMatch(ADMIN_SOURCES_PATH) !== null;
   const onAdminAudit = useMatch(ADMIN_AUDIT_PATH) !== null;
   const onAdminUsers = useMatch(ADMIN_USERS_PATH) !== null;
+  const onAdminBudgets = useMatch(ADMIN_BUDGETS_PATH) !== null;
   const onStartPage = useMatch({ path: '/', end: true }) !== null;
   return (
     <aside className="sidebar">
@@ -71,7 +72,7 @@ export function Sidebar({ section }: { readonly section?: string | undefined }) 
       </div>
       <div className="sidebar-bottom">
         {onStartPage ? <HelpMenu items={HELP_ITEMS} /> : null}
-        <SourceLine overview={onOverview || onAdminSources || onAdminAudit || onAdminUsers} />
+        <SourceLine overview={onOverview || onAdminSources || onAdminAudit || onAdminUsers || onAdminBudgets} />
         <IdentityBlock />
       </div>
     </aside>

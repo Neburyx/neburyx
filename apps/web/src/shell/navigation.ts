@@ -6,6 +6,7 @@ export const ADMIN_PATH = '/admin';
 export const ADMIN_SOURCES_PATH = '/admin/sources';
 export const ADMIN_AUDIT_PATH = '/admin/audit';
 export const ADMIN_USERS_PATH = '/admin/users';
+export const ADMIN_BUDGETS_PATH = '/admin/query-budgets';
 export const SOURCES_PATH = '/sources';
 export const INVESTIGATIONS_PATH = '/investigations';
 export const PATTERNS_PATH = '/patterns';

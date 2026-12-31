@@ -92,7 +92,7 @@ describe('the Administration entry', () => {
     renderApp('/sources', clientWith({ me: admin, sources: [source('demo')] }));
     const sidebar = within(screen.getByRole('complementary'));
     const group = await sidebar.findByRole('navigation', { name: 'Administration' });
-    expect(sidebar.getAllByRole('link').map((link) => link.textContent)).toEqual(['Home', 'Investigations', 'Assistant', 'Patterns', 'Overview', 'Users and access', 'Sources', 'Audit log']);
+    expect(sidebar.getAllByRole('link').map((link) => link.textContent)).toEqual(['Home', 'Investigations', 'Assistant', 'Patterns', 'Overview', 'Users and access', 'Sources', 'Query budgets', 'Audit log']);
     expect(within(group).getByRole('link', { name: 'Sources' }).getAttribute('href')).toBe('/admin/sources');
     screen.getByRole('link', { name: 'Patterns' }).focus();
     await user.tab();

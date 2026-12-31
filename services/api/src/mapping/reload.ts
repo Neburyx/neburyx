@@ -62,6 +62,7 @@ export function reloadStep(input: ReloadInput): ReloadStep {
     }
   }
   const retentionChanged = !isDeepStrictEqual(held.retention, next.retention);
-  if (added.length === 0 && removed.length === 0 && changed.length === 0 && !retentionChanged) return { kind: 'unchanged' };
+  const declaredChanged = [...after.values()].some((source) => !isDeepStrictEqual(before.get(source.id)?.declaredLimits, source.declaredLimits));
+  if (added.length === 0 && removed.length === 0 && changed.length === 0 && !retentionChanged && !declaredChanged) return { kind: 'unchanged' };
   return { kind: 'applied', mapping: next, added, changed, removed };
 }
