@@ -5,7 +5,7 @@ import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { sourceViewOf, type SourceView } from './source-view.js';
-import { effectiveBudgets } from '../mapping/limits.js';
+import { requestLimits } from '../mapping/limits.js';
 import type { SavedLimitsReader } from '../mapping/limits-in-force.js';
 import { DEFAULT_BUDGETS } from './budgets.js';
 import { defaultCatalog } from './default-catalog.js';
@@ -74,9 +74,7 @@ export function assembleGate(options: AssembleOptions): { readonly gate: Gate; r
     const source = sources.get(sourceId);
     if (saved === undefined || source === undefined) return undefined;
     if (saved === 'unavailable') return system ? undefined : saved;
-    const inForce = effectiveBudgets(source, saved.get(sourceId));
-    // the count bound stays the file's: a saved threshold only warns and asks first
-    return budgetsFrom({ ...source, budgets: { ...inForce, heavyOpThreshold: source.budgets.heavyOpThreshold } });
+    return budgetsFrom({ ...source, budgets: requestLimits(source, saved.get(sourceId)).budgets });
   };
   for (const source of sources.values()) sourceViewOf(source, undefined);
   const viewOf = (sourceId: string, restriction: Restriction | undefined): SourceView => {

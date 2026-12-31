@@ -31,6 +31,12 @@ export function resolvedLimits(source: SourceModel, saved?: SavedLimits): AdminL
   });
 }
 
+/** What the reads of a request are held to. The saved threshold only warns and asks first, so a count stays bounded by the file's: `budgets.heavyOpThreshold` is that bound, and `warningThreshold` the saved one. */
+export function requestLimits(source: SourceModel, saved?: SavedLimits): { readonly budgets: SourceModel['budgets']; readonly warningThreshold: number } {
+  const inForce = effectiveBudgets(source, saved);
+  return { budgets: { ...inForce, heavyOpThreshold: source.budgets.heavyOpThreshold }, warningThreshold: inForce.heavyOpThreshold };
+}
+
 /** The budgets a source is held to: the one answer for every place that states them. */
 export function effectiveBudgets(source: SourceModel, saved?: SavedLimits): SourceModel['budgets'] {
   const budgets = { ...source.budgets, ...Object.fromEntries(resolvedLimits(source, saved).map(({ key, value }) => [key, value])) };

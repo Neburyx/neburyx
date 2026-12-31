@@ -89,7 +89,9 @@ import { createReferenceCheck, createVisibleItems, namesNothing } from './invest
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
 import { personAnswerOf, type DeclaredTypesOf } from './identity/source-decision.js';
+import { viewUnderLimits } from './gate/source-view.js';
 import { createSourceAccess } from './investigations/source-access.js';
+import { createSavedLimitsReader, keepingLimits } from './mapping/limits-in-force.js';
 import { createRequestLimiter, type RequestLimiter } from './rate/request-limiter.js';
 import { defaultCatalog } from './gate/default-catalog.js';
 import type { Gate, IndexReader, TemplateCatalog } from './gate/types.js';
@@ -531,7 +533,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onClose', async () => limiter.close());
   const referenceKeys = options.referenceKeys ?? deriveReferenceKeys(randomBytes(32));
   const accessTags = createAccessTags(referenceKeys.accessTag);
-  const access = createSourceAccess({ mapping, tags: accessTags, seams: options.seams ?? communitySeams(), durableAudit: readAuditOf(options.seams ?? communitySeams()), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
+  const savedLimits = createSavedLimitsReader(options.identity?.sourceLimits, (traceId) => options.logger.warn({ event: 'gate.saved_limits_unavailable', traceId }, 'saved source limits are unavailable'));
+  // the services and the gate of one request are held to one answer of the saved limits
+  app.addHook('preHandler', (_request, _reply, done) => keepingLimits(done));
+  const access = createSourceAccess({ savedLimits, mapping, tags: accessTags, seams: options.seams ?? communitySeams(), durableAudit: readAuditOf(options.seams ?? communitySeams()), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
   const sourceIdentity = (sourceId: string): string => {
     const source = mapping.sources.find((candidate) => candidate.id === sourceId);
     return source === undefined ? '' : identityHashOf(source);
@@ -736,7 +741,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if ((admin === undefined ? latest.length > 0 : rows.length > 0) && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, admin === undefined ? 'sources.stored-check' : 'admin-sources.stored-check') === 'delivery-event') {
       await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
     }
-    const items = summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(reached.map((check) => [check.sourceId, check.report])), { sourceIds: unserved, reason: principal.role === 'administrator' ? RULES_DIFFER_REASON : FAILURE_SENTENCES.unreachable });
+    // the list states the limits in force; with the saved ones unreadable every read is refused and it states none
+    const saved = await readSavedLimits(options.identity?.sourceLimits, [...views.keys()], () => options.logger.warn({ event: 'gate.saved_limits_unavailable', traceId: request.id }, 'saved source limits are unavailable'));
+    const stated = new Map([...views].map(([id, view]) => [id, viewUnderLimits(view, saved === 'unavailable' ? undefined : saved.get(id))]));
+    const summaries = summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, stated, new Map(reached.map((check) => [check.sourceId, check.report])), { sourceIds: unserved, reason: principal.role === 'administrator' ? RULES_DIFFER_REASON : FAILURE_SENTENCES.unreachable });
+    const items = saved === 'unavailable' ? summaries.map(({ timeoutMs: _timeoutMs, maxHops: _maxHops, ...summary }) => summary) : summaries;
     return { items, nextCursor: page.nextCursor };
   };
 

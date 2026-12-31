@@ -93,7 +93,7 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
       const probe = call.continue === true || call.cursor !== undefined || aboveMaxPage ? undefined : probes.get(patternTemplate.id);
       await call.confirmPerson?.();
       if (probe !== undefined) {
-        const { estimate, heavy, threshold, notices } = await probeEstimateOf(deps.gate, run, params, probe, source, allowlist, `${PATTERN_SCOPE}:estimate`);
+        const { estimate, heavy, threshold, notices } = await probeEstimateOf(deps.gate, run, params, probe, view.warningThreshold, allowlist, `${PATTERN_SCOPE}:estimate`);
         if (heavy) return { status: 'heavy', templateVersion: patternTemplate.version, estimate, threshold, continueLimit: continueLimitOf(call.limit, source), notices: [...notices], warnings: [] };
       }
       const page = await gateRun(deps.gate, run);

@@ -1,11 +1,12 @@
 import { rmSync } from 'node:fs';
-import { expandResponseSchema } from '@neburyx/contracts';
+import { expandResponseSchema, type SavedLimits, type SourceLimitsStore } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { EXPAND_COUNT_ID } from '../gate/templates/expand-count.js';
 import { EXPAND_NEIGHBORS_ID } from '../gate/templates/expand-neighbors.js';
 import { createLogger } from '../logger.js';
+import { createSavedLimitsReader } from '../mapping/limits-in-force.js';
 import { parseMapping } from '../mapping/load.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, ReadAdmission, Seams } from '../seams/seams.js';
@@ -19,6 +20,7 @@ import { testSourceGate } from '../testing/source-gate.js';
 import { declaredTypesIn, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { changingRecord } from '../testing/changing-record.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const webRoot = makeWebRoot();
@@ -57,6 +59,8 @@ interface Options {
   /** The durable audit store refuses every event after this many have been stored. */
   readonly storeEventsUpTo?: number;
   readonly declaredTypesOf?: DeclaredTypesOf;
+  /** The limits saved for the source, read anew by each request. */
+  readonly saved?: { current?: SavedLimits };
   readonly refuseAfter?: { readonly granted: number; readonly admission: ReadAdmission };
 }
 
@@ -101,8 +105,12 @@ async function started(options: Options = {}) {
     readAudit: { record: (event) => (options.storeEventsUpTo !== undefined && stored >= options.storeEventsUpTo ? Promise.reject(new Error('the store is down')) : (stored += 1, events.push(event), Promise.resolve())) },
   };
   const declared = options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf };
-  const parts = testSourceGate(used, { executor, seams, ...declared });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: used, gate: parts.gate, seams, ...declared, ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
+  const row = options.saved;
+  const limits = (): SourceLimitsStore => ({ current: () => Promise.resolve(new Map(row?.current === undefined ? [] : [['demo', row.current]])), versions: () => Promise.resolve([]), save: () => Promise.resolve({ outcome: 'stale' }) });
+  const parts = testSourceGate(used, { executor, seams, ...declared, ...(row === undefined ? {} : { savedLimits: createSavedLimitsReader(limits, () => undefined) }) });
+  const guard = sessionGuard();
+  const signedIn = row === undefined ? {} : { ...guard, identity: { ...guard.identity, sourceLimits: limits } };
+  const app = await buildApp({ ...signedIn, webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: used, gate: parts.gate, seams, ...declared, ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, executor, events, lease };
 }
 
@@ -169,6 +177,24 @@ describe('POST /v1/graph/expand', () => {
     expect(second.statusCode).toBe(200);
     const calls = expandCalls(executor);
     expect(calls.map((call) => [call.parameters['neighborType'], call.parameters['cursor'] === null])).toEqual([['other', true], ['leaf', false]]);
+    await app.close();
+  });
+
+  it('continues a chain within a page lowered since it started, and refuses to widen past it', async () => {
+    const saved: { current?: SavedLimits } = {};
+    const { app, executor } = await started({ saved, answer: (call) => ({ status: 'rows', rows: storedRows(Number(call.parameters['limit']) + 1) }) });
+    const headers = { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' };
+    const send = (extra: Record<string, unknown>) => app.inject({ method: 'POST', url: '/v1/graph/expand', headers, payload: request(extra) });
+    const first = expandResponseSchema.parse((await send({ limit: 4 })).json());
+    const cursors = { leaf: first.pages[0]?.nextCursor };
+    saved.current = { version: 1, values: { maxPage: 2, maxHops: 2, timeoutMs: 5000, pathResultsCap: 10, userConcurrency: 2, sourceConcurrency: 8, queueWaitMs: 100, heavyOpThreshold: 500 } };
+    executor.calls.length = 0;
+    const widened = await send({ limit: 4, cursors });
+    expect(widened.json()).toMatchObject({ error: { code: 'QUERY_BUDGET_EXCEEDED' } });
+    expect(expandCalls(executor)).toEqual([]);
+    const within = expandResponseSchema.parse((await send({ cursors })).json());
+    expect(within.pageSize).toBe(2);
+    expect(expandCalls(executor).map((call) => [call.parameters['limit'], call.parameters['cursor'] === null])).toEqual([[2, false]]);
     await app.close();
   });
 

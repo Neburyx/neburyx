@@ -1,4 +1,5 @@
 import { HEAVY_CONTINUE_LIMIT, linkedEntitiesParamsSchema, sharedAttributeParamsSchema, type Count, type TemplateRunNotice, type TemplateRunResponse } from '@neburyx/contracts';
+import type { SourceView } from '../gate/source-view.js';
 import { AppError } from '../errors.js';
 import { isNormalizedLinked, type NormalizedLinked } from '../gate/normalize/linked-entities.js';
 import { isNormalizedShared } from '../gate/normalize/shared-attribute.js';
@@ -137,19 +138,18 @@ export async function gateRun(gate: Gate, request: GateRequest): Promise<GatePag
  * The estimate before a run (TAS §8.1): the probe's own gate call, in the same request. A probe that fails, is cancelled, finds no usable count or does not find the anchor ends the request (never an `unknown` estimate: that is only a
  * template with no probe). `heavy` is true when the probe read more matches than the source's threshold: the estimate is then a lower bound at the threshold, and the run does not start.
  */
-export async function probeEstimateOf(gate: Gate, run: GateRequest, params: Params, probe: TemplateProbe, source: SourceModel, allowlist: SourceAllowlist, scope: string): Promise<{ readonly estimate: Count; readonly heavy: boolean; readonly threshold: number; readonly notices: readonly TemplateRunNotice[] }> {
+export async function probeEstimateOf(gate: Gate, run: GateRequest, params: Params, probe: TemplateProbe, threshold: number, allowlist: SourceAllowlist, scope: string): Promise<{ readonly estimate: Count; readonly heavy: boolean; readonly threshold: number; readonly notices: readonly TemplateRunNotice[] }> {
   const page = await gateRun(gate, { ...run, templateId: probe.templateId, limit: 1 });
   const read = probe.read(page.items[0], params, allowlist);
   if (read === undefined) throw new AppError('INTERNAL_ERROR');
   if (!read.anchorFound) throw new AppError('NOT_FOUND');
   if (!read.usable) throw new AppError('INTERNAL_ERROR');
-  const threshold = source.budgets.heavyOpThreshold;
   return { ...estimateOf(read, threshold, scope), threshold, notices: read.notices };
 }
 
 /** The stop of a heavy template run, when its probe read more matches than the source's threshold: the estimate labelled a lower bound at the threshold and no rows. */
-async function heavyStopOf(gate: Gate, run: GateRequest, params: Params, probe: TemplateProbe, resolved: Resolved, source: SourceModel, allowlist: SourceAllowlist, requested: number | undefined): Promise<TemplateRunResponse | undefined> {
-  const { estimate, heavy, threshold, notices } = await probeEstimateOf(gate, run, params, probe, source, allowlist, `template:${resolved.templateId}:estimate`);
+async function heavyStopOf(gate: Gate, run: GateRequest, params: Params, probe: TemplateProbe, resolved: Resolved, view: SourceView, allowlist: SourceAllowlist, requested: number | undefined): Promise<TemplateRunResponse | undefined> {
+  const { estimate, heavy, threshold, notices } = await probeEstimateOf(gate, run, params, probe, view.warningThreshold, allowlist, `template:${resolved.templateId}:estimate`);
   if (!heavy) return undefined;
   return {
     status: 'heavy',
@@ -158,7 +158,7 @@ async function heavyStopOf(gate: Gate, run: GateRequest, params: Params, probe: 
     ...(resolved.preset === undefined ? {} : { presetId: resolved.preset.id }),
     estimate,
     threshold,
-    continueLimit: continueLimitOf(requested, source),
+    continueLimit: continueLimitOf(requested, view.source),
     notices: [...notices],
     warnings: [],
   };
@@ -224,7 +224,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       const probe = request.continue === true || aboveMaxPage || aboveHopCap ? undefined : probes.get(resolved.templateId);
       await request.confirmPerson?.();
       if (probe !== undefined) {
-        const stopped = await heavyStopOf(deps.gate, gateRequest, params, probe, resolved, source, allowlist, requested);
+        const stopped = await heavyStopOf(deps.gate, gateRequest, params, probe, resolved, view, allowlist, requested);
         if (stopped !== undefined) return stopped;
       }
       const page = await gateRun(deps.gate, gateRequest);

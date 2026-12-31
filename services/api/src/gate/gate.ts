@@ -107,7 +107,9 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
   // a refused read reads nothing, so it asks for no saved limits and is answered as it would be without any
   const inForce = decision?.allowed === false ? undefined : await deps.budgetsInForce?.(request.sourceId, { system, traceId: request.traceId });
   if (inForce === 'unavailable') throw new AppError('INTERNAL_ERROR');
-  const budgets = inForce ?? configured;
+  // a saved page bounds what a person reads, not the system's own listings: the login's privileges are judged whole or not at all
+  const listing = deps.catalog.find(request.templateId)?.scope === 'system';
+  const budgets = inForce === undefined ? configured : listing ? { ...inForce, maxPage: configured.maxPage } : inForce;
   return {
     traceId: request.traceId,
     principal,

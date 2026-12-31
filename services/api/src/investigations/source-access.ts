@@ -3,7 +3,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import { AppError, RulesRefusal } from '../errors.js';
 import type { AccessMark, AccessTags } from '../identity/access-tag.js';
 import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
-import { sourceViewOf, type SourceView } from '../gate/source-view.js';
+import { sourceViewOf, viewUnderLimits, type SourceView } from '../gate/source-view.js';
+import type { SavedLimitsReader } from '../mapping/limits-in-force.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
 import { restrictionOf, type Restriction } from '../mapping/narrow.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
@@ -96,7 +97,11 @@ export interface SourceAccess {
     readonly masksValues: (asked: boolean) => boolean;
     /** The mark of that decision, for a signed-in person. */
     readonly mark?: AccessMark;
+    /** The saved limits could not be read, so the view states the file's and nothing may be handed out without the gate, which refuses. */
+    readonly limitsUnread?: true;
   }>;
+  /** The largest page a read of the source may ask for in this request. */
+  pageInForce?(sourceId: string, traceId: string): Promise<number>;
   /** Asks whether the person still holds the grant on the source of work they saved, configured or not: without it the work answers as a record that is not there. Nothing is read and no request is counted. Answers the mark of the decision, for a signed-in person. */
   requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): Promise<GrantHeld>;
   /** Stores a denied read and throws `NOT_FOUND`, for a request that names a type the person may not see: it answers as a record that is not there, and `AUDIT_UNAVAILABLE` when the event cannot be stored. */
@@ -124,7 +129,7 @@ export interface SourceAccess {
 /** A source that is no longer configured has no decision to take a version from: only for a person no sign-in resolved, whose access never changes, does it have one. */
 const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
 
-export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; /** The writer that stores an event before it returns, for a refusal that answers as something that is not there. */ readonly durableAudit: AuditSink; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess & GrantCheck {
+export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; /** The writer that stores an event before it returns, for a refusal that answers as something that is not there. */ readonly durableAudit: AuditSink; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined; readonly savedLimits?: SavedLimitsReader }): SourceAccess & GrantCheck {
   const refusalOf = (call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): AuditEvent => ({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), ...(configured && call.investigationId !== undefined ? { investigationId: call.investigationId } : {}), traceId: call.traceId, ...(call.policyUnavailable === true ? UNAVAILABLE_DETAIL : {}) });
 
   async function recordRefusal(call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): Promise<void> {
@@ -195,7 +200,16 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     if (call.rate === 'count') admit(call);
     const masksValues = (asked: boolean): boolean => asked || (decision.maskSensitive && !isRevealed(decision, call.principal, call.sourceId, asked));
     const mark = deps.tags?.markOf(call.principal.id, decision, source);
-    return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), masksValues, ...(mark === undefined ? {} : { mark }) };
+    const saved = await deps.savedLimits?.of(call.sourceId, call.traceId);
+    const view = viewUnderLimits(sourceViewOf(source, restrictionOf(decision)), saved === 'unavailable' ? undefined : saved?.get(call.sourceId));
+    return { policyVersion: decision.policyVersion, view, masksValues, ...(mark === undefined ? {} : { mark }), ...(saved === 'unavailable' ? { limitsUnread: true as const } : {}) };
+  }
+
+  async function pageInForce(sourceId: string, traceId: string): Promise<number> {
+    const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
+    if (source === undefined) return 1;
+    const saved = await deps.savedLimits?.of(sourceId, traceId);
+    return viewUnderLimits(sourceViewOf(source, undefined), saved === 'unavailable' ? undefined : saved?.get(sourceId)).source.budgets.maxPage;
   }
 
   function grantOf({ principal, sourceId }: { readonly principal: Principal; readonly sourceId: string }, decision: PolicyDecision): Awaited<ReturnType<GrantCheck['heldGrant']>> {

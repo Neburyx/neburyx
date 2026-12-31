@@ -63,7 +63,7 @@ export function createPathsService(deps: { readonly gate: Gate; readonly access:
       };
       let estimate: Count | undefined;
       if (request.continue !== true && !beyondBounds && probe !== undefined) {
-        const probed = await probeEstimateOf(deps.gate, gateRequest, params, probe, source, allowlist, 'paths:estimate');
+        const probed = await probeEstimateOf(deps.gate, gateRequest, params, probe, view.warningThreshold, allowlist, 'paths:estimate');
         if (probed.heavy) return { status: 'heavy', estimate: probed.estimate, threshold: probed.threshold, continueLimit, warnings: [] };
         estimate = probed.estimate;
       }

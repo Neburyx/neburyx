@@ -1,6 +1,6 @@
 import type { SavedLimits } from '@neburyx/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createSavedLimitsReader } from '../../../services/api/src/mapping/limits-in-force.js';
+import type { SavedLimitsReader } from '../../../services/api/src/mapping/limits-in-force.js';
 import { expectNothingLeft, finishAll, SOURCE, startRig, type Rig } from './rig.js';
 
 let rig: Rig;
@@ -12,8 +12,10 @@ afterEach(async () => {
 /** A rig whose saved limit of reads per person is whatever `row.userConcurrency` says when a read starts. */
 async function rigWith(row: { userConcurrency: number }): Promise<Rig> {
   const current = (): SavedLimits => ({ version: 1, values: { maxPage: 50, maxHops: 4, timeoutMs: 5000, pathResultsCap: 25, userConcurrency: row.userConcurrency, sourceConcurrency: 32, queueWaitMs: 2000, heavyOpThreshold: 500 } });
-  const store = { current: async () => new Map([[SOURCE, current()]]), versions: async () => [] };
-  return startRig({ savedLimits: createSavedLimitsReader(() => store, () => undefined) });
+  // one reader of its own for the gate: the rig's application has no saved limits, and what it kept for a request would answer in their place
+  const answer = async () => new Map([[SOURCE, current()]]);
+  const reader: SavedLimitsReader = { of: answer, held: answer };
+  return startRig({ savedLimits: reader });
 }
 
 describe('the read slots of one person after a limit is saved', () => {

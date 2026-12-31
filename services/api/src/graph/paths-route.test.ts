@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { errorResponseSchema, pathsOkSchema, pathsResponseSchema } from '@neburyx/contracts';
+import { errorResponseSchema, pathsOkSchema, pathsResponseSchema, type SavedLimits, type SourceLimitsStore } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildApp } from '../app.js';
@@ -8,6 +8,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { SHORTEST_PATHS_ID } from '../gate/templates/shortest-paths.js';
 import { SHORTEST_PATHS_COUNT_ID } from '../gate/templates/shortest-paths-count.js';
 import { createLogger } from '../logger.js';
+import { createSavedLimitsReader } from '../mapping/limits-in-force.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, Principal, Seams } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
@@ -16,12 +17,15 @@ import { makerNodes, PATHS_ENTITIES } from '../testing/paths-fixtures.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
+import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
 interface Options {
+  /** The limits saved for the source, read anew by each request. */
+  readonly saved?: { current?: SavedLimits };
   readonly rows?: readonly Record<string, unknown>[];
   readonly deny?: boolean;
   /** The stable ID of a maker is personal data, so a reference holds a token in its place. */
@@ -59,8 +63,12 @@ async function started(options: Options = {}) {
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
   };
-  const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, referenceKeys: TEST_REFERENCE_KEYS });
+  const row = options.saved;
+  const limits = (): SourceLimitsStore => ({ current: () => Promise.resolve(new Map(row?.current === undefined ? [] : [['demo', row.current]])), versions: () => Promise.resolve([]), save: () => Promise.resolve({ outcome: 'stale' }) });
+  const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS, ...(row === undefined ? {} : { savedLimits: createSavedLimitsReader(limits, () => undefined) }) });
+  const guard = sessionGuard();
+  const signedIn = row === undefined ? {} : { ...guard, identity: { ...guard.identity, sourceLimits: limits } };
+  const app = await buildApp({ ...signedIn, webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, referenceKeys: TEST_REFERENCE_KEYS });
   return { app, executor, events };
 }
 const UNGRANTED: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [] };
@@ -73,6 +81,22 @@ const probes = (executor: TestExecutor) => executor.calls.filter((call) => call.
 const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'maker', stableId });
 
 describe('POST /v1/graph/paths', () => {
+  it('refuses a search asked before the hops or the path cap were lowered, and reads nothing for it', async () => {
+    const saved: { current?: SavedLimits } = {};
+    const { app, executor } = await started({ saved, rows: makerNodes().rows('A-1', 'Z-1', [['A-1', 'M-1', 'Z-1']]) });
+    const headers = { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' };
+    const send = () => app.inject({ method: 'POST', url: '/v1/graph/paths', headers, payload: ask() });
+    expect((await send()).statusCode).toBe(200);
+    const values = { maxPage: 10, maxHops: 2, timeoutMs: 5000, pathResultsCap: 10, userConcurrency: 2, sourceConcurrency: 8, queueWaitMs: 100, heavyOpThreshold: 500 };
+    executor.calls.length = 0;
+    saved.current = { version: 1, values };
+    expect((await send()).json()).toMatchObject({ error: { code: 'QUERY_BUDGET_EXCEEDED', details: { maxHops: 2 } } });
+    saved.current = { version: 2, values: { ...values, maxHops: 4, pathResultsCap: 3 } };
+    expect((await send()).json()).toMatchObject({ error: { code: 'QUERY_BUDGET_EXCEEDED', details: { pathResultsCap: 3 } } });
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+
   it('answers the shortest paths between two entities, each step with its ends, type and evidence, and the nodes and relationships the steps name', async () => {
     const { rows } = makerNodes();
     const { app, executor } = await started({ rows: rows('A-1', 'Z-1', [['A-1', 'M-2', 'Z-1'], ['A-1', 'M-1', 'Z-1']]) });

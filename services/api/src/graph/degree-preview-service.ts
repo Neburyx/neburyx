@@ -11,6 +11,7 @@ import type { SourceAccess } from '../investigations/source-access.js';
 import type { SourceModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
+import type { SourceView } from '../gate/source-view.js';
 import type { DegreeCache, DegreeCacheKey } from './degree-cache.js';
 import { sumOf } from './degree-sum.js';
 import { neighborCountsOf, SCOPE_SUFFIX } from './neighbor-counts.js';
@@ -50,7 +51,8 @@ function emptyPreviewOf(request: DegreePreviewRequest, pageSize: number, heavyOp
   return { ref: { sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId }, total: { value: 0, quality: 'exact', scope: TOTAL_SCOPE }, byType: [], byNeighborType: [], warnings: [], pageSize, heavyOpThreshold };
 }
 
-function previewOf(request: DegreePreviewRequest, source: SourceModel, pairs: readonly DegreePair[], item: Extract<DegreeItem, { found: true }>, capped: boolean): DegreePreview {
+function previewOf(request: DegreePreviewRequest, view: SourceView, pairs: readonly DegreePair[], item: Extract<DegreeItem, { found: true }>, capped: boolean): DegreePreview {
+  const { source } = view;
   const byType: DegreeByType[] = pairs.map((pair, index) => {
     const value = item.counts[index];
     if (value === undefined) throw new AppError('INTERNAL_ERROR');
@@ -68,7 +70,7 @@ function previewOf(request: DegreePreviewRequest, source: SourceModel, pairs: re
     byNeighborType: neighborCountsOf(byType, floors),
     warnings: [...cappedWarnings, ...ignored, ...duplicate],
     pageSize: source.budgets.defaultPage,
-    heavyOpThreshold: source.budgets.heavyOpThreshold,
+    heavyOpThreshold: view.warningThreshold,
   };
 }
 
@@ -76,7 +78,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
   return {
     async preview(request) {
       const asked = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: degreePreviewBoundedTemplate.auditAction };
-      const { policyVersion, view, masksValues } = await deps.access.requireView({ ...asked, rate: 'count' });
+      const { policyVersion, view, masksValues, limitsUnread } = await deps.access.requireView({ ...asked, rate: 'count' });
       const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
       if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, { ...planned, policyVersion })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { source } = view;
@@ -84,8 +86,10 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       const pairs = degreePairsOf(source.relationships, request.entityType);
       const revision = deps.verdicts.revisionOf(request.sourceId);
       // nothing is kept or served for a person something is hidden from; a count is kept and served under the version and the masking it was authorized with
-      const key: DegreeCacheKey | undefined = deps.cache === undefined || view.allowlist.hidden !== undefined ? undefined : { sourceId: request.sourceId, configHash: source.configHash, principalId: request.principal.id, role: request.principal.role, policyVersion, entityType: request.entityType, stableId: request.stableId, mask: planned.mask, verdictRevision: revision };
-      const held = key === undefined ? undefined : deps.cache?.store.get(key);
+      const key: DegreeCacheKey | undefined = deps.cache === undefined || view.allowlist.hidden !== undefined || limitsUnread === true ? undefined : { sourceId: request.sourceId, configHash: source.configHash, principalId: request.principal.id, role: request.principal.role, policyVersion, entityType: request.entityType, stableId: request.stableId, mask: planned.mask, verdictRevision: revision };
+      const kept = key === undefined ? undefined : deps.cache?.store.get(key);
+      // a preview states limits, which a save changes; its counts stay what coverage counts
+      const held = kept?.pageSize === source.budgets.defaultPage && kept.heavyOpThreshold === view.warningThreshold ? kept : undefined;
       if (deps.cache !== undefined && held !== undefined) {
         // a served answer skips the gate, so the decision is asked again here, as the gate asks it for a read, and the gate's audit event is kept
         const now = await deps.access.requireView(asked);
@@ -95,7 +99,7 @@ export function createDegreePreviewService(deps: { readonly gate: Gate; readonly
       }
       // a count that is to be kept is read under the version its key names, not one that passes while it is read
       const read = { ...request, plannedFrom: { ...request.plannedFrom, ...planned, ...(key === undefined ? {} : { policyVersion }) } };
-      const answered = pairs.length === 0 ? await emptyPreview(deps.entities, read, source.budgets.defaultPage, source.budgets.heavyOpThreshold) : await countedPreview(deps, read, source, pairs, view.allowlist.hidden !== undefined);
+      const answered = pairs.length === 0 ? await emptyPreview(deps.entities, read, source.budgets.defaultPage, view.warningThreshold) : await countedPreview(deps, read, view, pairs);
       if (key !== undefined) {
         const now = await deps.access.requireView(asked);
         if (viewChanged(planned, { restriction: now.view.restriction, mask: now.masksValues(request.mask) })) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
@@ -114,12 +118,14 @@ async function emptyPreview(entities: EntityReader, request: DegreePreviewReques
   return { ...emptyPreviewOf(request, pageSize, heavyOpThreshold), warnings: duplicate };
 }
 
-async function countedPreview(deps: { readonly gate: Gate; readonly verdicts: DegreeVerdicts }, request: DegreePreviewRequest, source: SourceModel, pairs: readonly DegreePair[], restricted: boolean): Promise<DegreePreview> {
+async function countedPreview(deps: { readonly gate: Gate; readonly verdicts: DegreeVerdicts }, request: DegreePreviewRequest, view: SourceView, pairs: readonly DegreePair[]): Promise<DegreePreview> {
+  const { source } = view;
+  const restricted = view.allowlist.hidden !== undefined;
   // the cheap form counts what is hidden with the rest
   const cheap = !restricted && deps.verdicts.isCheap(request.sourceId, request.entityType, pairs.map((pair) => pair.relationshipType));
   const item = await readThroughGate(deps.gate, request, cheap ? DEGREE_PREVIEW_CHEAP_ID : DEGREE_PREVIEW_BOUNDED_ID);
   if (!item.found) throw new AppError('NOT_FOUND');
-  return previewOf(request, source, pairs, item, !cheap);
+  return previewOf(request, view, pairs, item, !cheap);
 }
 
 function isDegreeItem(item: unknown): item is DegreeItem {

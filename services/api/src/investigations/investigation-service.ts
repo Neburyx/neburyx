@@ -383,8 +383,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
   }
 
   /** The time the check of these documents of an investigation is reckoned to take. */
-  function checkCost(row: InvestigationRow, restricted: RestrictedView | undefined, documents: Documents): number {
-    const page = deps.mapping.sources.find((candidate) => candidate.id === row.sourceId)?.budgets.maxPage ?? 1;
+  function checkCost(row: InvestigationRow, restricted: RestrictedView | undefined, documents: Documents, page: number): number {
     return checkCostOf(row.sourceId, { start: startOf(deps.references, row, restricted), ...documents }, page);
   }
 
@@ -422,8 +421,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const found = storedSeen(row.sourceId, seen);
     const shownBefore = onlySeen(before.stored, found);
     // judged on what they sent and what they were shown: what is kept beside their work never changes the answer. Removing and moving are never refused, only a draft made to cost more than it did
-    const cost = checkCost(row, restricted, projected(row, sent, mappingHash, restricted).documents);
-    if (cost > SAVE_CHECK_BUDGET_MS && cost > checkCost(row, restricted, onlySeen(before.documents, seen))) throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
+    const page = (await deps.access.pageInForce?.(row.sourceId, asked?.traceId ?? '')) ?? deps.mapping.sources.find((candidate) => candidate.id === row.sourceId)?.budgets.maxPage ?? 1;
+    const cost = checkCost(row, restricted, projected(row, sent, mappingHash, restricted).documents, page);
+    if (cost > SAVE_CHECK_BUDGET_MS && cost > checkCost(row, restricted, onlySeen(before.documents, seen), page)) throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
     // only what they would be shown of what they send is stored, so nothing they send adds to what is kept beside their work
     const given = onlySeen(sent, found);
     // a save of what they were shown stores what is stored, so it answers as it would with nothing kept beside their work

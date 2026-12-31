@@ -100,6 +100,7 @@ const CACHES: Readonly<Record<string, HeldBy>> = {
   [`${API}/graph/degree-cache.ts entries`]: stores('degree counts'),
   [`${API}/gate/schema-read-reuse.ts memo`]: stores('schema reads'),
   [`${API}/gate/source-view.ts views`]: nothing('the mapping as a restriction leaves it, nothing read'),
+  [`${API}/gate/source-view.ts underSaved`]: nothing('the mapping under the saved limits of a source, nothing read'),
   [`${API}/masking/reveal-marks.ts marks`]: nothing('that a reveal was already recorded, so that a second event is spared'),
   [`${ASK}/assistant/screening-store.ts held`]: stores('screening results'),
 };

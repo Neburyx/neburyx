@@ -164,6 +164,8 @@ async function application(options: Starting = {}) {
   const identity = async (): Promise<ProfileExtension> => ({
     ...createIdentityExtension(),
     openStores: () => ({ close: () => Promise.resolve() }),
+    // no database is behind these requests, and no source has saved limits
+    sourceLimits: () => ({ current: () => Promise.resolve(new Map()), versions: () => Promise.resolve([]) }),
     configure: () => Promise.resolve({ ok: true }),
     principalResolver: () => principals,
     requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: () => Promise.resolve(), sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),

@@ -75,8 +75,8 @@ export function summariesOf(rows: readonly SourceRow[], mapping: MappingModel, l
         lastTest: viewed === undefined ? null : lastTestOf(viewed),
         mappingSummary: mappingSummaryOf(seen),
         demoCase: demoCaseOf(seen, references),
-        timeoutMs: source.budgets.timeoutMs,
-        maxHops: source.budgets.maxHops,
+        timeoutMs: seen.budgets.timeoutMs,
+        maxHops: seen.budgets.maxHops,
       },
     ];
   });

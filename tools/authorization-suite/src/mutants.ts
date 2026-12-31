@@ -2658,8 +2658,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-preview-is-kept-for-a-narrowed-view',
     edits: [{
       file: 'services/api/src/graph/degree-preview-service.ts',
-      find: '|| view.allowlist.hidden !== undefined ? undefined',
-      replace: '? undefined',
+      find: '|| view.allowlist.hidden !== undefined ',
+      replace: '',
     }],
     cases: [{
       path: 'counts',

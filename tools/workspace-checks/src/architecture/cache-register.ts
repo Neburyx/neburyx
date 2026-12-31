@@ -16,9 +16,11 @@ const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'services/api/src/graph/degree-cache.ts entries': `${VERSIONED}: the role and the version of the source are in the key, and a restricted type gives no key`,
   'services/api/src/gate/schema-read-reuse.ts memo': `${VERSIONED}: the version of the source is in the key`,
   'services/api/src/gate/source-view.ts views': `${VERSIONED}: the restriction of the decision is in the key, and a view holds the mapping only, nothing read`,
+  'services/api/src/gate/source-view.ts underSaved': `${VERSIONED}: kept under the view of one restriction and the saved limits it was made with, and holds the mapping and those limits only`,
   'services/api/src/masking/reveal-marks.ts marks': `${VERSIONED}: the version of the source is in the key, and a mark only spares a second event`,
   'ee/ask/src/assistant/screening-store.ts held': 'each result holds the version it was made under, and one made under another is refused',
 
+  'services/api/src/sources/executor.ts newest': `${INFRASTRUCTURE}: the connection settings the newest read of a source asked for`,
   'services/api/src/gate/schema-read-tally.ts counters': `${INFRASTRUCTURE}: counts of schema reads by trace`,
   'services/api/src/gate/catalog.ts templates': `${INFRASTRUCTURE}: the query templates of the product`,
   'services/api/src/gate/normalize/model.ts entitiesByLabel': `${INFRASTRUCTURE}: the types of the mapping`,
