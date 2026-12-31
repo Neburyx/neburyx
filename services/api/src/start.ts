@@ -574,6 +574,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       seams,
       declaredTypesOf: servedTypes,
       extension,
+      aiEnablement: enablement,
       ...(identity === undefined ? {} : { identity }),
       server,
       extensionAvailable: extension === undefined && loader !== undefined,

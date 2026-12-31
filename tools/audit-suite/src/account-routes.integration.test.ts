@@ -299,6 +299,32 @@ const CALLS: Calls = {
   'GET /v1/me/preferences': { success: [signedCall('GET', '/v1/me/preferences')], refusal: [unsigned('GET', '/v1/me/preferences')] },
   'PUT /v1/me/preferences': { success: [signedCall('PUT', '/v1/me/preferences', { preferences: { tour: 'completed' } })], refusal: [unsigned('PUT', '/v1/me/preferences', { preferences: { tour: 'completed' } })] },
   'GET /v1/ai/status': { success: [signedCall('GET', '/v1/ai/status')], refusal: [unsigned('GET', '/v1/ai/status')] },
+  'GET /v1/admin/settings': {
+    success: [
+      {
+        what: 'by an Administrator',
+        arrange: async (app) => {
+          const session = await app.signIn(app.people.first);
+          await app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [session.userId]);
+          return () => app.call(session, { method: 'GET', url: '/v1/admin/settings' });
+        },
+        status: 200,
+        events: [],
+      },
+    ],
+    refusal: [
+      unsigned('GET', '/v1/admin/settings'),
+      {
+        what: 'without the Administrator role',
+        arrange: async (app) => {
+          const session = await app.signIn(app.people.first);
+          return () => app.call(session, { method: 'GET', url: '/v1/admin/settings' });
+        },
+        status: 403,
+        events: [DENIED],
+      },
+    ],
+  },
   'GET /v1/evidence-packs/status': { success: [signedCall('GET', '/v1/evidence-packs/status')], refusal: [unsigned('GET', '/v1/evidence-packs/status')] },
 };
 

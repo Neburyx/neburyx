@@ -50,6 +50,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   sourceProfileSchema,
   adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema,
   adminLimitsResponseSchema,
+  adminSettingsResponseSchema,
   sourcesResponseSchema,
   sourceTestReportSchema,
   templateListResponseSchema,
@@ -161,6 +162,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type TemplateListResponse,
   type AdminSourcesResponse, type AdminAuditResponse, type AdminUsersResponse,
   type AdminLimitsResponse,
+  type AdminSettingsResponse,
   type SourcesResponse,
   type SourceTestReport,
   type EdgeReadRef,
@@ -283,6 +285,7 @@ export interface ApiClient {
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
+  getAdminSettings(signal?: AbortSignal): Promise<ApiResult<AdminSettingsResponse>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -620,7 +623,7 @@ function waitingRoom() {
 }
 
 /**
- * When sign-in is required, a current role and source normally release requests held during sign-in. A confirmed Administrator with no grants can also read the empty Administrator source list.
+ * When sign-in is required, a current role and source normally release requests held during sign-in. A confirmed Administrator with no grants can also read the empty Administrator source list and the settings.
  * The ordinary routes wait for a role and a source:
  * a signed-out browser, and a person who has not both, ask for no saved work and no data. Where that read is refused, what was kept back is answered with the same refusal. A read that says neither,
  * one that did not arrive among them, releases nothing. Once a person has been found, nothing is kept back again: what ends a session is the server's to say.
@@ -646,7 +649,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path.split('?')[0] === '/v1/admin/users')) return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path.split('?')[0] === '/v1/admin/users' || path === '/v1/admin/settings')) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -839,6 +842,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const result = await request(fetcher, `/v1/admin/policies/limits?sourceId=${encodeURIComponent(sourceId)}${older}`, adminLimitsResponseSchema, signal);
       return result.ok && result.value.sourceId !== sourceId ? failed('SCHEMA_MISMATCH') : result;
     },
+    getAdminSettings: (signal) => request(fetcher, '/v1/admin/settings', adminSettingsResponseSchema, signal),
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),
     getProfile: (sourceId, signal) => request(fetcher, `/v1/sources/${encodeURIComponent(sourceId)}/profile`, sourceProfileSchema, signal),
     listTemplates: async (sourceId, signal) => {

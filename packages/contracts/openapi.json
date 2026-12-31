@@ -4561,6 +4561,65 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/admin/settings": {
+      "get": {
+        "operationId": "getAdminSettings",
+        "summary": "The console settings, for a signed-in Administrator",
+        "description": "Each AI feature switch with whether it is on, whether the feature is available and why not, where the value comes from (the default, the console or the deployment), whether the console may change it, its version and the saved value; with the 10 latest changes of all settings, newest first. A feature the environment turns off cannot be turned on here. Takes no query parameters.",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+          },
+          "409": {
+            "description": "The person or their access changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "500": {
             "description": "INTERNAL_ERROR",
@@ -55151,6 +55210,136 @@
           "version",
           "limits",
           "history"
+        ],
+        "additionalProperties": false
+      },
+      "AdminSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "features.ask",
+                    "features.summary",
+                    "features.assistant"
+                  ]
+                },
+                "on": {
+                  "type": "boolean"
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "deployment",
+                        "no-provider",
+                        "not-configured",
+                        "console"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "console",
+                    "deployment"
+                  ]
+                },
+                "changeable": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "saved": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "on",
+                "available",
+                "reason",
+                "origin",
+                "changeable",
+                "version",
+                "saved"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "changes": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "features.ask",
+                    "features.summary",
+                    "features.assistant"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "from": {
+                  "type": "boolean"
+                },
+                "to": {
+                  "type": "boolean"
+                },
+                "by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "key",
+                "version",
+                "from",
+                "to",
+                "by",
+                "at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items",
+          "changes"
         ],
         "additionalProperties": false
       },

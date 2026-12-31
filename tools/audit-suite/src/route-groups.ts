@@ -29,6 +29,7 @@ export const ROUTE_GROUPS = {
       'GET /v1/me/preferences',
       'PUT /v1/me/preferences',
       'GET /v1/ai/status',
+      'GET /v1/admin/settings',
       'GET /v1/evidence-packs/status',
     ],
   },

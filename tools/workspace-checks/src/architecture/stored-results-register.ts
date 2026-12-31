@@ -48,6 +48,7 @@ const TABLES: Readonly<Record<string, TableRow>> = {
   deployment: OPERATING,
   source_limits: nothing('the limits an administrator saved for a source'),
   sources: nothing('the configured sources, from the mapping'),
+  settings: nothing('the feature switches of the console and who changed them'),
   recorded_type_rules: nothing('the rules that restrict types, from the mapping'),
   file_cleanup: nothing('the storage keys of files to remove'),
   lookup_approvals: stores('lookup approvals'),

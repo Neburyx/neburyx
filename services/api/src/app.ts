@@ -116,6 +116,8 @@ import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
 import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute, RouteCapability } from './permissions.js';
+import { ADMIN_SETTINGS_URL, mountSettingsRoutes } from './settings/routes.js';
+import type { AiEnablement } from './profile/ai-enablement.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
 import type { SourceTester } from './source-test/tester.js';
 import { FAILURE_SENTENCES, RULES_DIFFER_REASON } from './source-test/reasons.js';
@@ -132,6 +134,8 @@ export interface AppOptions {
   readonly previewOn?: boolean | undefined;
   /** The extension is loaded for the agent alone: the provider features answer as when no extension is loaded. */
   readonly agentOnly?: boolean | undefined;
+  /** What the environment says of the AI features; absent, a provider is configured where the extension serves them, and none is pinned. */
+  readonly aiEnablement?: AiEnablement | undefined;
   /** Why the agent is not available where no extension is loaded: the build has none, or the agent is switched off; absent, the status names no agent. */
   readonly agentUnavailable?: 'switched off' | 'not in this build' | undefined;
   /** Where the events of the pattern history are handed to be written; absent, the store writes each at once and an event it cannot write is dropped. */
@@ -422,7 +426,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH) reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true) reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -579,7 +583,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const principal = principalOf(request);
     return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(principal.id, body.data.preferences, beforeWriteOf(request)) });
   });
-  app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false, reason: options.agentUnavailable } }) }));
+  app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(configuredAi()));
 
   const evidencePackStatus = (): EvidencePackStatus => {
     const seams = options.seams ?? communitySeams();
@@ -801,6 +805,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     logger: options.logger,
     cursors: listCursors,
     savedLimits: options.identity?.sourceLimits,
+  });
+
+  /** What the AI features can do as the environment and the extension have them. */
+  const configuredAi = () => options.extension?.aiAvailability?.() ?? { ask: { available: false as const }, summary: { available: false as const }, assistant: { available: false as const }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false as const, reason: options.agentUnavailable } }) };
+  mountSettingsRoutes(app, {
+    signIn: identity !== undefined && identityModeOf(mapping) !== 'none',
+    seams: options.seams ?? communitySeams(),
+    logger: options.logger,
+    store: options.store,
+    enablement: options.aiEnablement ?? { providerConfigured: options.extension !== undefined && options.agentOnly !== true, ask: true, summary: true, assistant: true },
+    configured: configuredAi,
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

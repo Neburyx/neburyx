@@ -168,6 +168,12 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       held.status = 'used';
       return 'claimed';
     },
+    async readSettings() {
+      return {};
+    },
+    async readSettingChanges() {
+      return [];
+    },
     async readPreferences(userId) {
       return preferences.get(userId) ?? {};
     },

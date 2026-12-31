@@ -264,6 +264,7 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'GET /v1/auth/sign-in': 'reads no source',
   'GET /v1/admin/audit': 'reads no source',
   'GET /v1/me': 'reads no source',
+  'GET /v1/admin/settings': 'reads no source',
   'GET /v1/me/preferences': 'reads no source',
   'PUT /v1/me/preferences': 'reads no source',
   'GET /v1/ai/status': 'reads no source',

@@ -11,4 +11,5 @@ export const RETRY_NAMES = {
   mappingExample: 'Try again to read the mapping example',
   sourceSearch: 'Try again to search the source',
   savedPatterns: 'Try again to read the saved patterns',
+  settings: 'Try again to read the settings',
 } as const;

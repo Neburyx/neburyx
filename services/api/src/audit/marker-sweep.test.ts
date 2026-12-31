@@ -246,6 +246,7 @@ async function sweepGraph(): Promise<void> {
     ok(await send(app, 'PUT', '/v1/me/preferences', { preferences: { tour: 'completed' } }));
     await send(app, 'PUT', '/v1/me/preferences', { preferences: { [MARKER]: marked('preference') } });
   });
+  await scenario('GET /v1/admin/settings', () => get(`/v1/admin/settings?${MARKER}=${MARKER}`));
   await scenario('GET /v1/ai/status', async () => ok(await get('/v1/ai/status')));
   await scenario('GET /v1/evidence-packs/status', () => get('/v1/evidence-packs/status'));
   await scenario('GET /v1/sources', async () => ok(await get('/v1/sources')));

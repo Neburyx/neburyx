@@ -1,0 +1,104 @@
+.ai-privacy {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-20);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .ai-privacy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ai-privacy-card {
+  padding: var(--space-16) var(--space-20);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-flyout);
+  background: var(--color-surface);
+}
+
+.ai-privacy h2 {
+  margin: 0 0 var(--space-12);
+  font-size: var(--font-size-dialog-title);
+}
+
+.ai-privacy h3,
+.ai-privacy p {
+  margin: 0;
+}
+
+.ai-privacy h3 {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+}
+
+.ai-privacy ul,
+.ai-privacy ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-privacy-features li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  padding: var(--space-12) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.ai-privacy-features p,
+.ai-privacy-reason,
+.ai-privacy-card > p {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.ai-privacy-changes li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+}
+
+.ai-privacy-features input[role='switch'] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: var(--toggle-width);
+  height: var(--toggle-height);
+  margin: 0;
+  border-radius: calc(var(--toggle-height) / 2);
+  background: var(--color-toggle-off);
+}
+
+.ai-privacy-features input[role='switch']::after {
+  content: '';
+  position: absolute;
+  top: var(--toggle-inset);
+  left: var(--toggle-inset);
+  width: var(--toggle-knob);
+  height: var(--toggle-knob);
+  border-radius: 50%;
+  background: var(--color-surface);
+}
+
+.ai-privacy-features input[role='switch']:checked {
+  background: var(--color-accent);
+}
+
+.ai-privacy-features input[role='switch']:checked::after {
+  transform: translateX(calc(var(--toggle-width) - var(--toggle-knob) - 2 * var(--toggle-inset)));
+}
+
+.ai-privacy-features input[role='switch']:focus-visible {
+  outline: var(--toggle-inset) solid var(--color-accent);
+  outline-offset: var(--toggle-inset);
+}
+
+.ai-privacy-features input[role='switch']:disabled {
+  opacity: 0.5;
+}

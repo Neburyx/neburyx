@@ -1,0 +1,48 @@
+import { z } from 'zod';
+
+/** Every setting the console can hold, with the schema of its value: a new key is added here. */
+export const SETTING_VALUE_SCHEMAS = {
+  'features.ask': z.boolean(),
+  'features.summary': z.boolean(),
+  'features.assistant': z.boolean(),
+} as const;
+
+export type SettingKey = keyof typeof SETTING_VALUE_SCHEMAS;
+export const SETTING_KEYS = Object.keys(SETTING_VALUE_SCHEMAS) as readonly SettingKey[];
+export const settingKeySchema = z.enum(SETTING_KEYS as readonly [SettingKey, ...SettingKey[]]);
+
+export const SETTING_CHANGES_LIMIT = 10;
+
+/** Why a setting cannot be used now, the first that applies in this order. */
+export const SETTING_BLOCKERS = ['deployment', 'no-provider', 'not-configured', 'console'] as const;
+export type SettingBlocker = (typeof SETTING_BLOCKERS)[number];
+
+const version = z.number().int().positive();
+
+export const adminSettingSchema = z.strictObject({
+  key: settingKeySchema,
+  on: z.boolean(),
+  available: z.boolean(),
+  reason: z.enum(SETTING_BLOCKERS).nullable(),
+  origin: z.enum(['default', 'console', 'deployment']),
+  changeable: z.boolean(),
+  version,
+  saved: z.boolean().nullable(),
+});
+export type AdminSetting = z.infer<typeof adminSettingSchema>;
+
+export const settingChangeSchema = z.strictObject({
+  key: settingKeySchema,
+  version,
+  from: z.boolean(),
+  to: z.boolean(),
+  by: z.string().nullable(),
+  at: z.iso.datetime(),
+});
+export type SettingChange = z.infer<typeof settingChangeSchema>;
+
+export const adminSettingsResponseSchema = z.strictObject({
+  items: z.array(adminSettingSchema).max(SETTING_KEYS.length),
+  changes: z.array(settingChangeSchema).max(SETTING_CHANGES_LIMIT),
+});
+export type AdminSettingsResponse = z.infer<typeof adminSettingsResponseSchema>;

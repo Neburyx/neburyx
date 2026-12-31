@@ -411,6 +411,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'GET /v1/admin/sources': 'only an Administrator is answered, so the rule of this file hides nothing from whoever asks: its counts under a rule on the Administrator role are proved below',
   'GET /v1/admin/users': 'accounts and the names of sources: reads no source and holds no type name',
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
+  'GET /v1/admin/settings': 'the feature switches of the console: hold no type name',
   'GET /v1/me/preferences': 'display preferences: hold no type name',
   'PUT /v1/me/preferences': 'display preferences: hold no type name',
   'GET /v1/ai/status': 'whether AI is configured: reads no source',

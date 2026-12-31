@@ -173,6 +173,20 @@ describe('the rollback script of docs/audit-storage.md', () => {
     expect(await recorded()).toEqual(before);
   });
 
+  it('takes the migration of the console settings out of the history too, and the next migrate applies it again and keeps the table and its rows', async () => {
+    const database = await upgraded();
+    await rows(database.ownerUrl, `INSERT INTO settings (key, version, value, updated_by) VALUES ('features.ask', 2, 'false'::jsonb, '0192f000-0000-7000-8000-0000000000a1')`);
+    const saved = () => rows(database.ownerUrl, 'SELECT key, version, value FROM settings');
+    const applied = async () => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name = '0052-settings'`)).length;
+    const before = await saved();
+    expect(await rollback(database)).toBe('rolled back');
+    expect(await applied()).toBe(0);
+    expect(await saved()).toEqual(before);
+    expect((await migratePlain(database)).code).toBe(0);
+    expect(await applied()).toBe(1);
+    expect(await saved()).toEqual(before);
+  });
+
   it('refuses a second run and changes nothing', async () => {
     const database = await upgraded();
     expect(await rollback(database)).toBe('rolled back');
