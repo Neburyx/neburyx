@@ -474,6 +474,7 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
     expect(refused.body).not.toContain(record.filename);
     expect(refused.body).not.toContain(String(record.sizeBytes));
     expect(rig.events.slice(events).filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied', sourceId: refusal === 'export-source-changed' && rig.store.investigations[0]?.sourceId === 'gone' ? 'gone' : 'demo', detail: { export: { format: 'json', refusal } } })]);
+    expect(rig.events.slice(events).filter((event) => event.action === 'export.download').map((event) => event.investigationId)).toEqual([rig.store.investigations[0]?.id]);
     expect(rows(rig)[0]).toEqual(kept);
     expect(await rig.files.list()).toEqual(files);
     await rig.stop();

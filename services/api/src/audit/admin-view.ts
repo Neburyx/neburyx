@@ -8,7 +8,7 @@ import type { MappingModel } from '../mapping/model.js';
 import { listableViews } from '../registry/readable-sources.js';
 import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { recordDelivery } from './delivery.js';
-import { CHECKED_ACTIONS, resourceShown, SOURCELESS_ACTIONS, KEPT_REFUSALS } from './view-rules.js';
+import { CHECKED_ACTIONS, CHECKED_ON_EVERY_RESULT, resourceShown, SOURCELESS_ACTIONS, KEPT_REFUSALS } from './view-rules.js';
 import { releasedDetails } from './view-details.js';
 
 const TARGET = '/v1/admin/audit';
@@ -141,7 +141,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
       targetVersion: '1',
     };
     const after = cursor === undefined ? undefined : positionOf(deps.cursors.verify(cursor, binding));
-    const seen = { sourceIds: scope.sourceIds, restrictedSourceIds: [...scope.restricted], keptRefusals: Object.entries(KEPT_REFUSALS).map(([action, detail]) => ({ action, detail })), checkedActions: CHECKED_ACTIONS, sourcelessActions: SOURCELESS_ACTIONS, since: range.since, before: range.before };
+    const seen = { sourceIds: scope.sourceIds, restrictedSourceIds: [...scope.restricted], keptRefusals: Object.entries(KEPT_REFUSALS).map(([action, detail]) => ({ action, detail })), checkedActions: CHECKED_ACTIONS, checkedOnEveryResult: CHECKED_ON_EVERY_RESULT, sourcelessActions: SOURCELESS_ACTIONS, since: range.since, before: range.before };
     const found = await deps.store.listTrailEvents({ ...seen, actorId, action, result, after, limit: limit + 1 });
     const choices = choicesOf(await deps.store.listTrailChoices(seen, ADMIN_AUDIT_MAX_CHOICES + 1));
     const rows = found.slice(0, limit);

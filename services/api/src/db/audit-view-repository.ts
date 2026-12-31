@@ -10,6 +10,8 @@ interface AuditViewScope {
   readonly keptRefusals: readonly { readonly action: string; readonly detail: object }[];
   /** The actions whose successful and partial events name only an investigation that was checked for the person who acted. */
   readonly checkedActions: readonly string[];
+  /** The actions of which every event, a refusal included, names only the investigation of the person who acted. */
+  readonly checkedOnEveryResult: readonly string[];
   /** The actions whose events are shown although they name no source and no investigation. */
   readonly sourcelessActions: readonly string[];
 }
@@ -84,6 +86,7 @@ const VISIBLE = `
       AND (i.id IS NULL OR i.deleted_at IS NOT NULL OR i.source_id = ANY($3::text[]))
       AND (r.id IS NULL OR r.deleted_at IS NOT NULL OR r.source_id = ANY($3::text[]))
       AND ((e.action = ANY($4::text[]) AND e.result IN ('success', 'partial'))
+        OR e.action = ANY($9::text[])
         OR ((e.investigation_id IS NULL OR (i.id IS NOT NULL AND i.deleted_at IS NULL AND i.source_id = e.source_id))
           AND (NOT ${NAMES_RESOURCE} OR (r.id IS NOT NULL AND r.deleted_at IS NULL AND r.source_id = e.source_id)))))
     OR (e.source_id IS NULL AND e.investigation_id IS NULL AND NOT ${NAMES_RESOURCE} AND e.action = ANY($5::text[])
@@ -99,20 +102,20 @@ const SEEN = `
   LEFT JOIN investigations r ON e.resource_type = 'investigation' AND r.id::text = e.resource_ref
   WHERE e.at >= $1::timestamptz AND e.at < $2::timestamptz AND ${VISIBLE}`;
 
-const ACTORS = `SELECT DISTINCT e.actor_id, u.display_name ${SEEN} ORDER BY u.display_name, e.actor_id LIMIT $9`;
-const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $9`;
+const ACTORS = `SELECT DISTINCT e.actor_id, u.display_name ${SEEN} ORDER BY u.display_name, e.actor_id LIMIT $10`;
+const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $10`;
 
 const READ = `
   SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.detail, e.result, e.source_id, e.resource_type, e.resource_ref, t.display_name AS resource_name,
     CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
     COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live
   ${SEEN}
-    AND ($9::uuid IS NULL OR e.actor_id = $9::uuid)
-    AND ($10::text IS NULL OR e.action = $10::text)
-    AND ($11::text IS NULL OR e.result = $11::text)
-    AND ($12::timestamptz IS NULL OR (e.at, e.id) < ($12::timestamptz, $13::uuid))
+    AND ($10::uuid IS NULL OR e.actor_id = $10::uuid)
+    AND ($11::text IS NULL OR e.action = $11::text)
+    AND ($12::text IS NULL OR e.result = $12::text)
+    AND ($13::timestamptz IS NULL OR (e.at, e.id) < ($13::timestamptz, $14::uuid))
   ORDER BY e.at DESC, e.id DESC
-  LIMIT $14`;
+  LIMIT $15`;
 
 interface Row {
   readonly id: string;
@@ -131,7 +134,7 @@ interface Row {
   readonly resource_is_live: boolean;
 }
 
-const seenBy = (range: AuditViewRange): unknown[] => [range.since, range.before, range.sourceIds, range.checkedActions, range.sourcelessActions, ANONYMOUS_ACTOR_ID, range.restrictedSourceIds, JSON.stringify(range.keptRefusals)];
+const seenBy = (range: AuditViewRange): unknown[] => [range.since, range.before, range.sourceIds, range.checkedActions, range.sourcelessActions, ANONYMOUS_ACTOR_ID, range.restrictedSourceIds, JSON.stringify(range.keptRefusals), range.checkedOnEveryResult];
 
 export async function listTrailChoices(pool: pg.Pool, range: AuditViewRange, limit: number): Promise<AuditViewChoices> {
   const actors = await pool.query<{ actor_id: string; display_name: string | null }>(ACTORS, [...seenBy(range), limit]);

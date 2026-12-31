@@ -1,6 +1,7 @@
 /**
  * How each audit action stands with the ids it records. `checked`: a successful or partial event names only an investigation that was checked for the person who acted. `unchecked`: an event can carry the id the
- * caller sent, so it is shown only while that investigation is live on the event's source. `none`: the action records no investigation. A denied, refused or failed event is unchecked whatever its action.
+ * caller sent, so it is shown only while that investigation is live on the event's source. `none`: the action records no investigation. A denied, refused or failed event is unchecked whatever its action, except
+ * those of `CHECKED_ON_EVERY_RESULT`.
  * Every action of `docs/audit-events.md` is listed, so a new one has to say which it is; one that is not listed is read as unchecked.
  */
 export const INVESTIGATION_IDS = {
@@ -76,10 +77,10 @@ export const INVESTIGATION_IDS = {
   'entity.template_run': 'none',
   'evidence.pack.create': 'checked',
   'evidence.pack.download': 'checked',
-  'evidence.pack.purge': 'none',
+  'evidence.pack.purge': 'checked',
   'evidence.pack.read': 'checked',
-  'export.create': 'none',
-  'export.download': 'none',
+  'export.create': 'checked',
+  'export.download': 'checked',
   'exports.metadata': 'none',
   'gate.read': 'none',
   'graph.expand': 'none',
@@ -161,6 +162,9 @@ export const INVESTIGATION_IDS = {
   'user.password_reset.redeem': 'none',
   'user.role.changed': 'none',
 } as const satisfies Record<string, 'checked' | 'unchecked' | 'none'>;
+
+/** The actions whose every event, a refusal included, names only an investigation that is the person's who acted: their writers leave any other out. */
+export const CHECKED_ON_EVERY_RESULT: readonly string[] = ['export.create', 'export.download'];
 
 export const CHECKED_ACTIONS: readonly string[] = Object.entries(INVESTIGATION_IDS)
   .filter(([, ids]) => ids === 'checked')

@@ -82,7 +82,7 @@ async function purgeOne(deps: PurgeDeps, packId: string, cutoff: Date): Promise<
     }
     const writer = deps.audit;
     const transaction = client;
-    await writer.record({ actorId: 'system', actorRole: 'system', action: PURGE_ACTION, traceId: 'purge', result: 'success', sourceId: String(row['source_id']), resourceType: 'evidence_pack', resourceRef: packId }, { transaction });
+    await writer.record({ actorId: 'system', actorRole: 'system', action: PURGE_ACTION, traceId: 'purge', result: 'success', sourceId: String(row['source_id']), investigationId: String(row['investigation_id']), resourceType: 'evidence_pack', resourceRef: packId }, { transaction });
     const removed = await client.query('SELECT * FROM public.evidence_packs_purge($1, $2)', [packId, cutoff]);
     if (removed.rows.length !== 1) throw new Error('the evidence pack record was not removed');
     const ended = await client.query('COMMIT');

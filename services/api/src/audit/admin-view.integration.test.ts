@@ -137,6 +137,16 @@ describe('which events an Administrator sees', () => {
     expect(idsOf(await viewOf()({ principal: person([]) })).sort()).toEqual([signIn, anonymous, byInvestigator].sort());
   });
 
+  it('keeps every export event after its investigation is deleted, without the reference, and one of a live investigation with it', async () => {
+    await clear();
+    const kept: string[] = [];
+    for (const action of ['export.create', 'export.download']) for (const result of ['success', 'denied', 'refused']) kept.push(await seed({ action, result, investigation: DELETED }), await seed({ action, result, investigation: LIVE }));
+    await seed({ action: 'export.create', result: 'denied', source: 'ungranted', investigation: ELSEWHERE });
+    const page = await viewOf()();
+    expect(idsOf(page).sort()).toEqual(kept.sort());
+    expect(new Set(page.items.map((item) => item.caseRef))).toEqual(new Set(['CASE-LIVE', null]));
+  });
+
   it('never shows an event that names an investigation and no source', async () => {
     await clear();
     await seed({ source: null, action: 'auth.signin', investigation: LIVE });

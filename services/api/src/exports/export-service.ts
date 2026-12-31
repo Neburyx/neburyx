@@ -218,9 +218,9 @@ export function createExportService(deps: Deps): ExportService {
   const checkReferences = createReferenceCheck({ access: deps.access, readRefs: deps.readRefs });
 
   /** A failing audit sink fails the call closed: nothing is kept or handed out that the audit does not know of. */
-  async function record(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly action: string; readonly detail: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } } }, transaction?: AuditTransaction): Promise<void> {
+  async function record(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly investigationId?: string | undefined; readonly action: string; readonly detail: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } } }, transaction?: AuditTransaction): Promise<void> {
     try {
-      await deps.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.action, result: 'success', sourceId: call.sourceId, traceId: call.traceId, detail: { export: call.detail } }, transaction === undefined ? undefined : { transaction });
+      await deps.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.action, result: 'success', sourceId: call.sourceId, ...(call.investigationId === undefined ? {} : { investigationId: call.investigationId }), traceId: call.traceId, detail: { export: call.detail } }, transaction === undefined ? undefined : { transaction });
     } catch {
       deps.logger.warn({ event: 'export.audit_failed', action: call.action }, 'export audit write failed');
       throw new AppError('AUDIT_UNAVAILABLE');
@@ -244,9 +244,13 @@ export function createExportService(deps: Deps): ExportService {
     await deps.refusalAudit.record(event).catch(() => deps.refusalAudit.failed?.(event));
   }
 
+  /** The investigation a file's event names: only one that is still the caller's, so that a refusal never confirms another's. */
+  const ownedInvestigationOf = (principal: Principal, row: { readonly investigationId: string | null }, investigation: { readonly ownerId: string }): { readonly investigationId?: string } =>
+    investigation.ownerId === principal.id && row.investigationId !== null ? { investigationId: row.investigationId } : {};
+
   /** A refused download of a file, on the person's trail: queued, since nothing is handed out either way. */
-  async function recordDownloadRefusal(call: { readonly traceId: string; readonly principal: Principal }, row: { readonly format: 'json' | 'csv' }, sourceId: string, result: 'denied' | 'refused', refusal?: DownloadRefusal): Promise<void> {
-    await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result, sourceId, traceId: call.traceId, detail: { export: { format: row.format, ...(refusal === undefined ? {} : { refusal }) } } });
+  async function recordDownloadRefusal(call: { readonly traceId: string; readonly principal: Principal }, row: { readonly format: 'json' | 'csv'; readonly investigationId: string | null }, investigation: { readonly sourceId: string; readonly ownerId: string }, result: 'denied' | 'refused', refusal?: DownloadRefusal): Promise<void> {
+    await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result, sourceId: investigation.sourceId, ...ownedInvestigationOf(call.principal, row, investigation), traceId: call.traceId, detail: { export: { format: row.format, ...(refusal === undefined ? {} : { refusal }) } } });
   }
 
   /**
@@ -327,15 +331,15 @@ export function createExportService(deps: Deps): ExportService {
     };
     return answered().catch(async (error: unknown) => {
       // the failure that stopped the check is the answer, whatever becomes of its event
-      await recordDownloadRefusal(call, row, investigation.sourceId, 'refused');
+      await recordDownloadRefusal(call, row, investigation, 'refused');
       throw error;
     });
   }
 
   /** A refused download: unless a later request may still have the file, it is deleted and the export expired, and the refusal stands whatever becomes of the event. */
-  async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, sourceId: string, { reason, keepsFile, result }: Refusal): Promise<never> {
+  async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, investigation: { readonly sourceId: string; readonly ownerId: string }, { reason, keepsFile, result }: Refusal): Promise<never> {
     if (!keepsFile) await expire(row.id, row.storageKey);
-    await recordDownloadRefusal(call, row, sourceId, result, reason);
+    await recordDownloadRefusal(call, row, investigation, result, reason);
     throw new AppError('ACCESS_DENIED', { reason });
   }
 
@@ -381,7 +385,7 @@ export function createExportService(deps: Deps): ExportService {
       await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields, heldReferences: rowReferencesOf(deps.references, file.named) }, async (transaction) => {
         // with the row locked, and before the event: a refusal keeps neither, and the file is removed
         await call.beforeWrite?.();
-        await record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction);
+        await record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, investigationId: call.investigationId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction);
         committing = true;
       });
     } catch (error) {
@@ -402,7 +406,7 @@ export function createExportService(deps: Deps): ExportService {
 
   /** A table request whose references do not fit what the rows are or what the read found: refused whole, recorded through the queue, and named nothing in the error. */
   async function refuseTable(call: CreateExportCall & { readonly request: TableExportRequest }, sourceId: string, refusal: 'support-not-listed' | 'ends-not-matching'): Promise<never> {
-    await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: 'csv', kind: 'table-csv', tab: call.request.tab, refusal } } });
+    await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, investigationId: call.investigationId, traceId: call.traceId, detail: { export: { format: 'csv', kind: 'table-csv', tab: call.request.tab, refusal } } });
     throw new AppError('INVALID_REQUEST');
   }
 
@@ -410,7 +414,7 @@ export function createExportService(deps: Deps): ExportService {
   /** A table export: the request is checked before anything is read, every row and every reference it needs is read through the gate in one call, and the file is written from that read alone in the request's order. */
   async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: Omit<KeptSource, 'policyVersion'>): Promise<ExportRecord> {
     const { request } = call;
-    const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION });
+    const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, investigationId: call.investigationId });
     // the columns are planned from this decision, so the file is read under it and kept under its version
     const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true), policyVersion };
     const profile = buildSourceProfile(view.source);
@@ -418,7 +422,7 @@ export function createExportService(deps: Deps): ExportService {
     checkSupporting(request);
     const ends = checkEnds(request, profile);
     if (ends === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
-    await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
+    await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, investigationId: call.investigationId, rate: 'count' });
     const references = request.tab === 'relationships' ? { entities: ends, ...edgeRefsByKind(request) } : { entities: entityRefsOf(request), edges: request.supporting?.edges ?? [], aggregates: request.supporting?.aggregates ?? [], derived: [] };
     const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, ...references, ...(call.signal === undefined ? {} : { signal: call.signal }) });
     // the file is exactly the listed table, so a row or a reference the read did not give back refuses it whole rather than leaving something out
@@ -453,7 +457,7 @@ export function createExportService(deps: Deps): ExportService {
       const sourceId = stored.investigation.sourceId;
       const { request } = call;
       if (request.kind === 'table-csv') return createTable({ ...call, request }, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash });
-      const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
+      const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, investigationId: call.investigationId, rate: 'count' });
       // every read of the file is held to this view, masking and version, and the file says and keeps what it was read with
       const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true), policyVersion };
 
@@ -469,7 +473,7 @@ export function createExportService(deps: Deps): ExportService {
         await stillServed(sourceId);
         // looked at before the event: the picture is drawn only if this answer leaves, so no event may say it was made for a person who changed
         await call.beforeWrite?.();
-        await record({ traceId: call.traceId, principal: call.principal, sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields } });
+        await record({ traceId: call.traceId, principal: call.principal, sourceId, investigationId: call.investigationId, action: EXPORT_CREATE_AUDIT_ACTION, detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields } });
         return { format, filename: exportFilename(format, exportedAt), header };
       }
       let included: ReturnType<typeof renderSummary> | undefined;
@@ -479,7 +483,7 @@ export function createExportService(deps: Deps): ExportService {
         if (switchedOff) throw new AppError('ACCESS_DENIED', { reason: 'summary-refused' });
       };
       // the refusal says nothing of which check failed
-      const recordSummaryRefused = (error: unknown): Promise<void> => recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: error instanceof AppError && error.code === 'ACCESS_DENIED' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
+      const recordSummaryRefused = (error: unknown): Promise<void> => recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: error instanceof AppError && error.code === 'ACCESS_DENIED' ? 'denied' : 'refused', sourceId, investigationId: call.investigationId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
       if (request.summaryToken !== undefined) {
         try {
           await lookAtSwitch();
@@ -526,7 +530,7 @@ export function createExportService(deps: Deps): ExportService {
       // its name and size are not told to a person its download would be refused; only a download deletes or expires
       const refusal = await downloadRefusal(call, { ...row, format: record.format }, investigation, asked);
       if (refusal === undefined) return record;
-      await recordDownloadRefusal(call, record, investigation.sourceId, refusal.result, refusal.reason);
+      await recordDownloadRefusal(call, { ...record, investigationId: row.investigationId }, investigation, refusal.result, refusal.reason);
       throw new AppError('ACCESS_DENIED', { reason: refusal.reason });
     },
 
@@ -554,7 +558,7 @@ export function createExportService(deps: Deps): ExportService {
 
       const refusable = { ...row, storageKey: row.storageKey, format: row.format };
       const refusal = await downloadRefusal(call, refusable, investigation, asked);
-      if (refusal !== undefined) return refuseDownload(call, refusable, investigation.sourceId, refusal);
+      if (refusal !== undefined) return refuseDownload(call, refusable, investigation, refusal);
 
       const bytes = await deps.files.read(row.storageKey);
       if (bytes === undefined) {
@@ -568,10 +572,10 @@ export function createExportService(deps: Deps): ExportService {
       // looked at before the event that says the file is given, and again once that is stored, as its writer can take long.
       // The file is kept: the change may be on another source, and the next download judges it under the access of then
       const changedMidway: Refusal = { reason: 'access-changed', keepsFile: true, result: 'denied' };
-      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation.sourceId, changedMidway);
-      await record({ traceId: call.traceId, principal: call.principal, sourceId: investigation.sourceId, action: EXPORT_DOWNLOAD_AUDIT_ACTION, detail: { format: row.format } });
+      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation, changedMidway);
+      await record({ traceId: call.traceId, principal: call.principal, sourceId: investigation.sourceId, ...ownedInvestigationOf(call.principal, row, investigation), action: EXPORT_DOWNLOAD_AUDIT_ACTION, detail: { format: row.format } });
       // the file leaves only while the person's access is still what it was
-      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation.sourceId, changedMidway);
+      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation, changedMidway);
       return { bytes, filename: row.filename, contentType: contentTypeOf(row.kind === 'table-csv' ? 'table-csv' : 'view', row.format) };
     },
   };

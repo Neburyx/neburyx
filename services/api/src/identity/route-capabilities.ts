@@ -32,6 +32,7 @@ export function enforceRouteCapabilities(app: FastifyInstance, policy: PolicyPro
         result: 'denied',
         traceId: request.id,
         ...(about?.sourceId === undefined ? {} : { sourceId: about.sourceId }),
+        ...(about?.investigationId === undefined ? {} : { investigationId: about.investigationId }),
         ...(about?.detail === undefined ? {} : { detail: about.detail }),
       })
       .catch(() => undefined);

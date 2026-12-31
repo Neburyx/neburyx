@@ -36,10 +36,10 @@ export function replayDelivery(input: { readonly sink: AuditSink; readonly logge
  * What a route gives `runOnce` as `onRefused`: records that a repeated request is refused, as the event of the refusal it repeats, or as a refused replay where the stored answer has none. Queued and not waited
  * for: the refusal answers the same whether or not the event can be written, and as soon as one that has no event.
  */
-export function replayRefusal(input: { readonly sink: AuditSink; readonly logger: { warn(fields: object, message: string): void }; readonly route: string; readonly traceId: string; readonly principal: { readonly id: string; readonly role: AuditEvent['actorRole'] }; readonly sourceId: string }): (refused: { readonly event: DeniedEvent | undefined; readonly sourceConfigured: boolean }) => void {
+export function replayRefusal(input: { readonly sink: AuditSink; readonly logger: { warn(fields: object, message: string): void }; readonly route: string; readonly traceId: string; readonly principal: { readonly id: string; readonly role: AuditEvent['actorRole'] }; readonly sourceId: string; readonly investigationId?: string }): (refused: { readonly event: DeniedEvent | undefined; readonly sourceConfigured: boolean }) => void {
   return ({ event: repeated, sourceConfigured }) => {
     const named: DeniedEvent = repeated ?? { action: REPLAY_AUDIT_ACTION, resourceType: input.route };
-    const event: AuditEvent = { actorId: input.principal.id, actorRole: input.principal.role, ...named, result: 'denied', ...(sourceConfigured ? { sourceId: input.sourceId } : {}), traceId: input.traceId };
+    const event: AuditEvent = { actorId: input.principal.id, actorRole: input.principal.role, ...named, result: 'denied', ...(sourceConfigured ? { sourceId: input.sourceId } : {}), ...(sourceConfigured && named.action === input.route && input.investigationId !== undefined ? { investigationId: input.investigationId } : {}), traceId: input.traceId };
     void input.sink.record(event).catch(() => input.logger.warn({ event: 'delivery.audit_failed', action: event.action, traceId: event.traceId }, 'the event of a refused replay could not be written'));
   };
 }

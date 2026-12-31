@@ -27,6 +27,8 @@ interface SourceAccessCall {
   readonly sourceId: string;
   /** The audit action of the denied event: the entity read's unless the caller names its own (a search). */
   readonly auditAction?: string;
+  /** The caller's investigation the call is about, which the event of a refusal names. */
+  readonly investigationId?: string;
   /** Counts the call as one request once the person may read the source: the shorthand for `require`, then `admit`. Only the call that is the request's own sets it. */
   readonly rate?: 'count';
   /** A policy that could not answer fails the call and records nothing, for a caller that would take something from the person on a refusal. */
@@ -123,7 +125,7 @@ export interface SourceAccess {
 const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
 
 export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; /** The writer that stores an event before it returns, for a refusal that answers as something that is not there. */ readonly durableAudit: AuditSink; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess & GrantCheck {
-  const refusalOf = (call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): AuditEvent => ({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId, ...(call.policyUnavailable === true ? UNAVAILABLE_DETAIL : {}) });
+  const refusalOf = (call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): AuditEvent => ({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), ...(configured && call.investigationId !== undefined ? { investigationId: call.investigationId } : {}), traceId: call.traceId, ...(call.policyUnavailable === true ? UNAVAILABLE_DETAIL : {}) });
 
   async function recordRefusal(call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): Promise<void> {
     await deps.seams.audit.record(refusalOf(call, configured, result));

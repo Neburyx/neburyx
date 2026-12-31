@@ -1181,7 +1181,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           const asked = exportRequestSchema.safeParse(request.body).data;
           const table = asked?.kind === 'table-csv' ? { kind: asked.kind, tab: asked.tab } : {};
           return {
-            ...(sourceId === undefined ? {} : { sourceId }),
+            // a source was found only for an investigation that is the caller's: any other is not named
+            ...(sourceId === undefined || params.data === undefined ? {} : { sourceId, investigationId: params.data.id }),
             ...(asked === undefined ? {} : { detail: { export: { format: asked.format, ...table, refusal: 'export-not-allowed' as const } } }),
           };
         },
@@ -1219,7 +1220,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             // a replay never reaches the work, so what a role may not make is asked here too, under the refusal the route gives it
             if (body.data.kind === 'table-csv' && principal.role === 'viewer') throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });
             return (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined;
-          }, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }), onRefused: replayRefusal({ sink: seams.audit, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
+          }, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }), onRefused: replayRefusal({ sink: seams.audit, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId, investigationId: params.data.id }) },
           async () => {
             const made = await create();
             return { statusCode: 201, body: { ...createExportResponseSchema.parse(made), ...answerTagsFor(principal, stored.investigation.sourceId) }, replayed: false };

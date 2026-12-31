@@ -20,7 +20,7 @@ export interface RouteCapability {
   /** The reason the answer of a refusal gives; absent, none. */
   readonly refusal?: AccessDeniedReason;
   /** What the audit event of a refusal says of the request; when it fails the refusal stands and the event goes without it. */
-  readonly about?: (request: FastifyRequest) => Promise<{ readonly sourceId?: string; readonly detail?: AuditDetail }>;
+  readonly about?: (request: FastifyRequest) => Promise<{ readonly sourceId?: string; readonly investigationId?: string; readonly detail?: AuditDetail }>;
 }
 
 declare module 'fastify' {
