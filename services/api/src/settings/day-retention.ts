@@ -1,4 +1,4 @@
-import { EXPORT_RETENTION_KEY, type DayRetentionKey } from '@neburyx/contracts';
+import { EXPORT_RETENTION_KEY, type DayRetentionKey, type DayRetentionSetting } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SettingsStore } from '../db/settings-repository.js';
 import { AppError } from '../errors.js';
@@ -25,4 +25,21 @@ export async function dayRetentionOf({ mapping, store, logger }: DayRetentionDep
     logger.error({ event: 'settings.retention_unreadable', code: FAILURE_CODE, setting: key }, 'the saved retention could not be read, so the request is refused');
     throw new AppError('RETENTION_UNAVAILABLE');
   }
+}
+
+/** What the console shows, in the same order of precedence, with a saved value that cannot be read said as such and never replaced. */
+export async function shownDayRetention({ mapping, store }: Pick<DayRetentionDeps, 'mapping' | 'store'>, key: DayRetentionKey): Promise<DayRetentionSetting> {
+  const retention = retentionOf(mapping);
+  const held = key === EXPORT_RETENTION_KEY ? retention.exportsDays : retention.deletedInvestigationsDays;
+  let saved: { readonly version: number; readonly days: number } | undefined;
+  let savedUnreadable = false;
+  try {
+    saved = await store.readSavedDays(key);
+  } catch {
+    savedUnreadable = true;
+  }
+  const shown = { saved: saved?.days ?? null, savedUnreadable, version: saved?.version ?? 1, changeable: false };
+  if (retention.pinned?.includes(key) === true) return { days: held, origin: 'deployment', ...shown };
+  if (savedUnreadable) return { days: null, origin: null, ...shown };
+  return saved === undefined ? { days: held, origin: 'default', ...shown } : { days: saved.days, origin: 'console', ...shown };
 }

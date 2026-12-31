@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dayRetentionValueSchema } from './day-retention.js';
 import { AUDIT_RETENTION_KEY, auditRetentionValueSchema } from './audit-retention.js';
 
 /** The AI features a deployment and the console can turn off. */
@@ -71,9 +72,24 @@ export const auditRetentionWriteRequestSchema = z.strictObject({
 });
 export type AuditRetentionWriteRequest = z.infer<typeof auditRetentionWriteRequestSchema>;
 
+/** How long export files are kept, or how long what was deleted can be restored, as the console shows it. */
+export const dayRetentionSettingSchema = z.strictObject({
+  /** The days in force; `null` when the saved value cannot be read and the mapping file sets none. */
+  days: dayRetentionValueSchema.nullable(),
+  origin: z.enum(['deployment', 'console', 'default']).nullable(),
+  /** What is saved here, also while the mapping file's value is in force; `null` when nothing is saved or it cannot be read. */
+  saved: dayRetentionValueSchema.nullable(),
+  savedUnreadable: z.boolean(),
+  /** The version a change is made from: 1 while nothing is saved. */
+  version: z.number().int().positive(),
+  changeable: z.boolean(),
+});
+export type DayRetentionSetting = z.infer<typeof dayRetentionSettingSchema>;
+
 export const adminSettingsResponseSchema = z.strictObject({
   items: z.array(adminSettingSchema).max(SETTING_KEYS.length),
   retention: auditRetentionSettingSchema,
+  exportRetention: dayRetentionSettingSchema,
   changes: z.array(settingChangeSchema).max(SETTING_CHANGES_LIMIT),
 });
 export type AdminSettingsResponse = z.infer<typeof adminSettingsResponseSchema>;

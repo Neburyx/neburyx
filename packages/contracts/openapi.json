@@ -56950,6 +56950,70 @@
           "retention": {
             "$ref": "#/components/schemas/AuditRetentionSetting"
           },
+          "exportRetention": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "deployment",
+                      "console",
+                      "default"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "saved": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "savedUnreadable": {
+                "type": "boolean"
+              },
+              "version": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "changeable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "days",
+              "origin",
+              "saved",
+              "savedUnreadable",
+              "version",
+              "changeable"
+            ],
+            "additionalProperties": false
+          },
           "changes": {
             "maxItems": 10,
             "type": "array",
@@ -57050,6 +57114,7 @@
         "required": [
           "items",
           "retention",
+          "exportRetention",
           "changes"
         ],
         "additionalProperties": false

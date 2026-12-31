@@ -8,7 +8,7 @@ import { clientWith, me, renderApp, source } from '../test-utils.js';
 const admin = me({ identityMode: 'user_based' });
 const setting = (key: SettingKey, reason: SettingBlocker | null = null): AdminSetting => ({ key, on: reason !== 'console' && reason !== 'deployment', available: reason === null, reason, origin: reason === 'deployment' ? 'deployment' : reason === 'console' ? 'console' : 'default', changeable: reason === null || reason === 'console', version: 1, saved: null });
 const kept = (over: Partial<AdminSettingsResponse['retention']> = {}): AdminSettingsResponse['retention'] => ({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: '2026-12-29T10:00:00.000Z', ...over });
-const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: kept(), ...over });
+const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ exportRetention: { days: 7, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true }, items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: kept(), ...over });
 type Reply = ApiResult<AdminSettingsResponse>;
 const ok = (value = settings()): Reply => ({ ok: true, value });
 const failed = (code: 'NETWORK_UNAVAILABLE' | 'ACCESS_DENIED'): Reply => ({ ok: false, failure: code === 'NETWORK_UNAVAILABLE' ? { code } : { code, message: 'You do not have access.', retryable: false, traceId: 'synthetic' } });

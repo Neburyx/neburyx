@@ -2,7 +2,7 @@ import { DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY } from '@neburyx/contracts'
 import { describe, expect, it } from 'vitest';
 import type { MappingModel } from '../mapping/model.js';
 import { resolveRetention } from '../mapping/retention.js';
-import { dayRetentionOf } from './day-retention.js';
+import { dayRetentionOf, shownDayRetention } from './day-retention.js';
 
 const mappingWith = (raw: Parameters<typeof resolveRetention>[0]): MappingModel => ({ sources: [], styleRules: [], retention: resolveRetention(raw) }) as unknown as MappingModel;
 const saved = (days: number | undefined) => ({ readSavedDays: () => Promise.resolve(days === undefined ? undefined : { version: 2, days }) });
@@ -29,5 +29,21 @@ describe('the days a file or a deletion is kept', () => {
     await expect(dayRetentionOf({ mapping: mappingWith(undefined), store: broken, logger }, DELETED_RETENTION_KEY)).rejects.toMatchObject({ code: 'RETENTION_UNAVAILABLE' });
     expect(logged).toHaveLength(1);
     expect(JSON.stringify(logged)).not.toContain('connection text');
+  });
+});
+
+describe('what the console shows of a day retention', () => {
+  const none = { savedUnreadable: false, changeable: false };
+
+  it('shows the default, then the saved value, then the file over a saved one', async () => {
+    await expect(shownDayRetention({ mapping: mappingWith(undefined), store: saved(undefined) }, EXPORT_RETENTION_KEY)).resolves.toEqual({ days: 7, origin: 'default', saved: null, version: 1, ...none });
+    await expect(shownDayRetention({ mapping: mappingWith(undefined), store: saved(90) }, EXPORT_RETENTION_KEY)).resolves.toEqual({ days: 90, origin: 'console', saved: 90, version: 2, ...none });
+    await expect(shownDayRetention({ mapping: mappingWith({ exports_days: 14 }), store: saved(90) }, EXPORT_RETENTION_KEY)).resolves.toEqual({ days: 14, origin: 'deployment', saved: 90, version: 2, ...none });
+  });
+
+  it('says that a saved value cannot be read, with no number unless the file sets one', async () => {
+    const unreadable = { saved: null, savedUnreadable: true, version: 1, changeable: false };
+    await expect(shownDayRetention({ mapping: mappingWith(undefined), store: broken }, EXPORT_RETENTION_KEY)).resolves.toEqual({ days: null, origin: null, ...unreadable });
+    await expect(shownDayRetention({ mapping: mappingWith({ exports_days: 14 }), store: broken }, EXPORT_RETENTION_KEY)).resolves.toEqual({ days: 14, origin: 'deployment', ...unreadable });
   });
 });

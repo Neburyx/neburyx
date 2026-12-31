@@ -1,4 +1,4 @@
-import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse } from '@neburyx/contracts';
+import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, EXPORT_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { aiDataPolicyOf } from './ai-data.js';
@@ -10,6 +10,8 @@ import { principalOf } from '../identity/request-principal.js';
 import { requireAdministrator } from '../investigations/oversight-list.js';
 import type { AiEnablement } from '../profile/ai-enablement.js';
 import type { AuditSink, Seams } from '../seams/seams.js';
+import { shownDayRetention } from './day-retention.js';
+import type { MappingModel } from '../mapping/model.js';
 import { shownRetention } from './retention.js';
 import { settingStates } from './state.js';
 
@@ -37,6 +39,7 @@ export interface SettingsRoutesDeps {
   readonly signalOf: (request: FastifyRequest) => AbortSignal;
   /** The days of the retention variable when the deployment sets it. */
   readonly pinnedRetention: number | undefined;
+  readonly mapping: MappingModel;
 }
 
 const ACTION = 'access.denied';
@@ -56,8 +59,8 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
   app.get(ADMIN_SETTINGS_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
-    const [saved, changes, retention] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges(), shownRetention(deps.pinnedRetention, deps.store)]);
-    return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), retention, changes });
+    const [saved, changes, retention, exportRetention] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges(), shownRetention(deps.pinnedRetention, deps.store), shownDayRetention(deps, EXPORT_RETENTION_KEY)]);
+    return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), retention, exportRetention, changes });
   });
   app.get(ADMIN_AI_DATA_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);

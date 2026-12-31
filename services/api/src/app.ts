@@ -878,6 +878,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     testAudit: readAuditOf(options.seams ?? communitySeams()),
     signalOf,
     pinnedRetention: options.pinnedRetention,
+    mapping,
   });
 
   /** The signed-in Administrator of a console request; anyone else is refused and recorded. */
