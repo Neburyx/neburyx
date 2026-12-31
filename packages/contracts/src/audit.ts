@@ -4,7 +4,7 @@ import { SETTING_KEYS } from './admin-settings.js';
 import { linkOutcomeSchema, type LinkOutcome } from './links.js';
 import type { Socket } from 'node:net';
 import { z } from 'zod';
-import { EXPORT_RETENTION_KEY, dayRetentionValueSchema } from './day-retention.js';
+import { DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY, dayRetentionValueSchema } from './day-retention.js';
 import { ASK_INTENT_NAME } from './ask-folder.js';
 import { ASK_TEMPLATE_IDS, ASK_REFUSAL_CAUSES, ASK_VALUE_NOT_FIT_KINDS, SAVED_PATTERN_TEMPLATE_ID } from './ask.js';
 import { FILE_QUERY_REASONS, ERROR_CODES } from './error-codes.js';
@@ -440,6 +440,7 @@ const settingChangeAuditDetailSchema = z.union([
   z.strictObject({ key: z.enum(SETTING_KEYS as readonly [string, ...string[]]), from: z.boolean(), to: z.boolean(), version: wholeCount }),
   z.strictObject({ key: z.literal(AUDIT_RETENTION_KEY), from: auditRetentionValueSchema, to: auditRetentionValueSchema, version: wholeCount }),
   z.strictObject({ key: z.literal(EXPORT_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, version: wholeCount }),
+  z.strictObject({ key: z.literal(DELETED_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, version: wholeCount }),
 ]);
 
 /** A saved change of a source's query limits: the version it made, and each limit the person changed, before and after. */

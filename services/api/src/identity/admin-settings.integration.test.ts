@@ -308,8 +308,11 @@ describe('a change of a setting of the console', () => {
     expect(await changeEvents(site)).toMatchObject([{ resource_ref: 'retention.exports_days', detail: { setting: { key: 'retention.exports_days', from: 7, to: 90, version: 2 } } }]);
     const shown = adminSettingsResponseSchema.parse((await site.call(admin, page)).json());
     expect(shown.changes.map(({ key, from, to }) => [key, from, to])).toEqual([['retention.exports_days', 7, 90]]);
-    // the other day setting is not one that can be saved here
-    expect((await site.call(admin, { method: 'PUT', url: `${page.url}/retention.deleted_investigations_days`, payload: { value: 14, expectedVersion: 1 } })).statusCode).toBe(404);
+    // the restore window is saved the same way, and recorded from its own default
+    const window = await site.call(admin, { method: 'PUT', url: `${page.url}/retention.deleted_investigations_days`, payload: { value: 14, expectedVersion: 1 } });
+    expect(window.json()).toMatchObject({ days: 14, origin: 'console', version: 2 });
+    expect((await changeEvents(site)).map(({ resource_ref }) => resource_ref).sort()).toEqual(['retention.deleted_investigations_days', 'retention.exports_days']);
+    expect(adminSettingsResponseSchema.parse((await site.call(admin, page)).json()).changes.map(({ key, from, to }) => [key, from, to])).toContainEqual(['retention.deleted_investigations_days', 30, 14]);
   });
 
   it('is not made when its event cannot be written or the commit fails', async () => {

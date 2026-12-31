@@ -1,4 +1,4 @@
-import { AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY, auditRetentionWriteRequestSchema, dayRetentionWriteRequestSchema, type DayRetentionSetting, settingKeySchema, settingWriteRequestSchema, type AdminSetting, type AuditDetail, type AuditRetentionSetting, type SettingKey } from '@neburyx/contracts';
+import { AUDIT_RETENTION_KEY, DAY_RETENTION_KEYS, DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY, auditRetentionWriteRequestSchema, dayRetentionWriteRequestSchema, type DayRetentionSetting, settingKeySchema, settingWriteRequestSchema, type AdminSetting, type DayRetentionKey, type AuditDetail, type AuditRetentionSetting, type SettingKey } from '@neburyx/contracts';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { retentionOf } from '../mapping/retention.js';
@@ -11,10 +11,11 @@ type AuditSettingChange = Extract<AuditDetail, { setting: unknown }>['setting'];
 
 const noQuerySchema = z.strictObject({});
 const UNCHANGEABLE = { deployment: 'setting-pinned', 'no-provider': 'setting-no-provider', 'not-configured': 'setting-not-configured' } as const;
-const paramsSchema = z.strictObject({ key: z.union([settingKeySchema, z.literal(AUDIT_RETENTION_KEY), z.literal(EXPORT_RETENTION_KEY)]) });
+const paramsSchema = z.strictObject({ key: z.union([settingKeySchema, z.literal(AUDIT_RETENTION_KEY), z.literal(EXPORT_RETENTION_KEY), z.literal(DELETED_RETENTION_KEY)]) });
+const isDayKey = (key: string): key is DayRetentionKey => (DAY_RETENTION_KEYS as readonly string[]).includes(key);
 
 /** The change and its event, which commit together or not at all. Returns the version written, or nothing when the value asked for is the one in force. */
-async function writeAudited(deps: SettingsRoutesDeps, request: FastifyRequest, key: SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY, { value, expectedVersion }: { readonly value: boolean | number; readonly expectedVersion: number }): Promise<number | undefined> {
+async function writeAudited(deps: SettingsRoutesDeps, request: FastifyRequest, key: SettingKey | typeof AUDIT_RETENTION_KEY | DayRetentionKey, { value, expectedVersion }: { readonly value: boolean | number; readonly expectedVersion: number }): Promise<number | undefined> {
   const principal = principalOf(request);
   const look = deps.beforeWriteOf(request);
   let written: number | undefined;
@@ -50,12 +51,12 @@ async function changeRetention(deps: SettingsRoutesDeps, request: FastifyRequest
   return { days: value, origin: saved === null ? 'default' : 'console', saved, savedUnreadable: false, version, changeable: true, asOf: new Date().toISOString() };
 }
 
-async function changeExportRetention(deps: SettingsRoutesDeps, request: FastifyRequest): Promise<DayRetentionSetting> {
+async function changeDayRetention(deps: SettingsRoutesDeps, request: FastifyRequest, key: DayRetentionKey): Promise<DayRetentionSetting> {
   const body = dayRetentionWriteRequestSchema.safeParse(request.body);
   if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
-  if (retentionOf(deps.mapping).pinned?.includes(EXPORT_RETENTION_KEY) === true) throw new AppError('CONFLICT', { reason: UNCHANGEABLE.deployment });
+  if (retentionOf(deps.mapping).pinned?.includes(key) === true) throw new AppError('CONFLICT', { reason: UNCHANGEABLE.deployment });
   const { value, expectedVersion } = body.data;
-  const written = await writeAudited(deps, request, EXPORT_RETENTION_KEY, body.data);
+  const written = await writeAudited(deps, request, key, body.data);
   const version = written ?? expectedVersion;
   const saved = version === 1 ? null : value;
   return { days: value, origin: saved === null ? 'default' : 'console', saved, savedUnreadable: false, version, changeable: true };
@@ -70,7 +71,7 @@ export async function changeSetting(deps: SettingsRoutesDeps, request: FastifyRe
   if (!params.success) throw new AppError('NOT_FOUND');
   const { key } = params.data;
   if (key === AUDIT_RETENTION_KEY) return changeRetention(deps, request);
-  if (key === EXPORT_RETENTION_KEY) return changeExportRetention(deps, request);
+  if (isDayKey(key)) return changeDayRetention(deps, request, key);
   const body = settingWriteRequestSchema.safeParse(request.body);
   if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
   const before = await stateNow(deps, key);

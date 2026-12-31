@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXPORT_RETENTION_KEY, dayRetentionValueSchema } from './day-retention.js';
+import { DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY, dayRetentionValueSchema } from './day-retention.js';
 import { AUDIT_RETENTION_KEY, auditRetentionValueSchema } from './audit-retention.js';
 
 /** The AI features a deployment and the console can turn off. */
@@ -48,6 +48,7 @@ export const settingChangeSchema = z.union([
   z.strictObject({ key: settingKeySchema, from: z.boolean(), to: z.boolean(), ...changedBy }),
   z.strictObject({ key: z.literal(AUDIT_RETENTION_KEY), from: auditRetentionValueSchema, to: auditRetentionValueSchema, ...changedBy }),
   z.strictObject({ key: z.literal(EXPORT_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, ...changedBy }),
+  z.strictObject({ key: z.literal(DELETED_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, ...changedBy }),
 ]);
 export type SettingChange = z.infer<typeof settingChangeSchema>;
 

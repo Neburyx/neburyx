@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXPORT_RETENTION_KEY } from './day-retention.js';
+import { DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY } from './day-retention.js';
 import { errorResponseSchema } from './error-response.js';
 import { aiStatusResponseSchema } from './ai.js';
 import { evidencePackStatusSchema } from './evidence-store.js';
@@ -1161,7 +1161,7 @@ export function buildOpenApiDocument(
           operationId: 'putAdminSetting',
           summary: 'Change one console setting, for a signed-in Administrator',
           description: 'Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; every other key takes `true` or `false` and answers the setting.',
-          parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string', enum: [...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY] } }],
+          parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string', enum: [...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY] } }],
           requestBody: { required: true, content: { 'application/json': { schema: { anyOf: [{ $ref: '#/components/schemas/SettingWriteRequest' }, { $ref: '#/components/schemas/AuditRetentionWriteRequest' }, { $ref: '#/components/schemas/DayRetentionWriteRequest' }] } } } },
           responses: {
             '200': { description: 'The setting as it is now', content: { 'application/json': { schema: { oneOf: [{ $ref: '#/components/schemas/AdminSetting' }, { $ref: '#/components/schemas/AuditRetentionSetting' }, { $ref: '#/components/schemas/DayRetentionSetting' }] } } } },

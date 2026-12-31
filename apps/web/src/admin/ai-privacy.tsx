@@ -223,7 +223,7 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
         retention={
           <RetentionCard retention={settings.retention} reload={reload}>
             <DayRetentionRow words={DELETED_WORDS} setting={settings.deletedRetention} reload={reload} />
-          <DayRetentionRow words={EXPORT_WORDS} setting={settings.exportRetention} reload={reload} />
+            <DayRetentionRow words={EXPORT_WORDS} setting={settings.exportRetention} reload={reload} />
           </RetentionCard>
         }
         changes={
@@ -236,7 +236,7 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
               {settings.changes.map((change) => (
                 <ChangeRow key={`${change.key} ${change.version}`} by={change.by} at={change.at}>
                   <li>
-                    {change.key === 'retention.audit_days' || change.key === 'retention.exports_days' ? (
+                    {change.key === 'retention.audit_days' || change.key === 'retention.exports_days' || change.key === 'retention.deleted_investigations_days' ? (
                       <>
                         {SETTING_NAMES[change.key]}: {change.from} days → {change.to} days
                       </>

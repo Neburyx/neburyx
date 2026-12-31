@@ -353,6 +353,17 @@ describe('the deleted investigations row of the retention card', () => {
     expect(screen.getByText('Set in the deployment settings')).toBeTruthy();
   });
 
+  it('saves a shorter value to its own key without asking twice', async () => {
+    const user = userEvent.setup();
+    const { client } = reading([ok(settings({ deletedRetention: deleted() }))]);
+    const putDayRetention = vi.fn(() => Promise.resolve({ ok: true as const, value: deleted({ days: 7, origin: 'console', saved: 7, version: 2 }) }));
+    renderApp('/admin/ai-privacy', { ...client, putDayRetention });
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Deleted investigations' }), '7');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(putDayRetention).toHaveBeenCalledWith('retention.deleted_investigations_days', { value: 7, expectedVersion: 1 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('shows no number while the saved one cannot be read', async () => {
     await open(deleted({ days: null, origin: null, savedUnreadable: true, changeable: false }));
     expect(screen.queryByRole('combobox', { name: 'Deleted investigations' })).toBeNull();

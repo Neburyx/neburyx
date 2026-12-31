@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { RETENTION_DEFAULTS } from '../mapping/retention.js';
-import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, EXPORT_RETENTION_KEY, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, dayRetentionValueSchema, type AuditTransaction, type DayRetentionKey, type SettingChange, type SettingKey } from '@neburyx/contracts';
+import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, dayRetentionValueSchema, type AuditTransaction, type DayRetentionKey, type SettingChange, type SettingKey } from '@neburyx/contracts';
 
 interface SavedSetting {
   readonly version: number;
@@ -22,7 +22,7 @@ export interface SettingsStore {
   writeSetting(write: SettingWrite): Promise<SettingWriteOutcome>;
 }
 
-type ConsoleKey = SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY;
+type ConsoleKey = SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY | typeof DELETED_RETENTION_KEY;
 
 interface SettingWrite {
   readonly key: ConsoleKey;
@@ -48,6 +48,7 @@ interface ChangeRow {
 const NUMBERS = {
   [AUDIT_RETENTION_KEY]: { schema: auditRetentionValueSchema, unsaved: DEFAULT_AUDIT_RETENTION_DAYS },
   [EXPORT_RETENTION_KEY]: { schema: dayRetentionValueSchema, unsaved: RETENTION_DEFAULTS.exportsDays },
+  [DELETED_RETENTION_KEY]: { schema: dayRetentionValueSchema, unsaved: RETENTION_DEFAULTS.deletedInvestigationsDays },
 } as const;
 
 const isNumberKey = (key: ConsoleKey): key is keyof typeof NUMBERS => Object.hasOwn(NUMBERS, key);
@@ -129,7 +130,7 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
          WHERE changed.key = ANY($1)
          ORDER BY changed.updated_at DESC, changed.version DESC
          LIMIT $2`,
-        [[...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY], SETTING_CHANGES_LIMIT],
+        [[...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY], SETTING_CHANGES_LIMIT],
       );
       return result.rows.flatMap(changeOf);
     },

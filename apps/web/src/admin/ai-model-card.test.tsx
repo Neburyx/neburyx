@@ -9,7 +9,7 @@ import { clientWith, me, renderApp, source } from '../test-utils.js';
 type Policy = NonNullable<AdminAiDataResponse['policy']>;
 type Reply = ApiResult<AdminAiDataResponse>;
 
-const WINDOWS = { deletedRetention: { days: 30, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: false }, exportRetention: { days: 7, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: false }, retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: '2026-12-29T10:00:00.000Z' } } as const;
+const WINDOWS = { deletedRetention: { days: 30, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true }, exportRetention: { days: 7, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true }, retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: '2026-12-29T10:00:00.000Z' } } as const;
 const policy = (over: Partial<Policy> = {}): Policy => ({
   provider: { name: 'anthropic', host: 'api.anthropic.com' },
   features: [
