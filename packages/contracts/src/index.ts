@@ -9,6 +9,7 @@ export type { OpenApiDocument } from './openapi.js';
 export { EXTENSION_STREAM_MEDIA_TYPE, INVESTIGATION_LABEL_IDS_MAX, EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, SENSITIVE_TITLE_KEY, extensionRefusalSchema, isAccessChanged, parseExtensionRefusal, isFault, rethrowRulesFailure, rulesFailureOf, sourceVersionNow, withheldByPolicy } from './extension.js';
 export type { RulesFailure } from './extension.js';
 export type { ExtensionCursorBinding, ExtensionCursors, InvestigationLabel, ExtensionRefusalFields } from './extension.js';
+export type { DirectoryAccount, DirectoryRead, DirectoryRequest } from './extension.js';
 export type { ExtensionTask, ExtensionTaskContext } from './extension.js';
 export type { OpenRunRecordRemoval, RunRecordRemoval, RunRecordRemovalContext } from './extension.js';
 export type { ConfigureContext, ConfigureSourceBudgets, ConfigureOutcome, ConfigureWarning, ExtensionLogger, AskCallOptions, AskNarrowedSearchRun, AskResumeRun, AskSearchableRun, AskRun, AskRunOptions, AskRunner, AskRunInput, AskRunScope, ExtensionRequest, RequestGate, StoredCheck, StoredCheckResult, StoredElements, SchemaReadCount, AnalysisRoles, AnalysisUnitRole, PackPattern, PackPatternForm, PackPatternList, RelationshipEnds, HiddenTypes, TypeDescriptions, ExtensionRoute, ExtensionRouteMethod, ExtensionRouteStream, ExtensionRouteGroup, ExtensionRoutePermission, ExtensionCommand, ExtensionCommandDeployment, ExtensionCommandIo, ExtensionCommandTerminal, PrincipalRequest, PrincipalResolver, CheckedRequest, RequestGuard, ProfileExtension, SignInAnswer, SignInCookie, SignInRequest, SignInRoute, SignInRoutePermission, ScreeningRoles, MountedStores, RecordJob, RecordQueue, StoreContext } from './extension.js';
@@ -46,6 +47,7 @@ export type { IconKey, PiiClass, PresetTemplate, StyleEffectKind, StyleOperator,
 export { addressable, addressableTextOfAtMost } from './addressable-text.js';
 export { ADMIN_SOURCES_LIMIT, adminSourcesQuerySchema, adminSourceSchema, adminSourcesResponseSchema, type AdminSource, type AdminSourcesResponse } from './admin-sources.js';
 export { ADMIN_AUDIT_DETAIL_FIELDS, ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_CHOICES, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, adminAuditEventSchema, adminAuditQuerySchema, adminAuditResponseSchema, type AdminAuditDetail, type AdminAuditEvent, type AdminAuditResponse } from './admin-audit.js';
+export { ADMIN_USERS_DEFAULT_LIMIT, ADMIN_USERS_MAX_LIMIT, adminUsersQuerySchema, adminUsersResponseSchema, directoryUserSchema, type AdminUsersResponse, type DirectoryUser } from './admin-users.js';
 export { SOURCE_STATES, demoCaseSchema, lastTestSchema, mappingSummarySchema, sourceStateSchema, sourceSummaryFieldsSchema, sourceSummarySchema, sourcesResponseSchema } from './sources.js';
 export type { DemoCase, LastTest, SourceState, SourceSummary, SourcesResponse } from './sources.js';
 export { BIND_KEYS, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, derivedRuleProfileSchema, entityTypeProfileSchema, presetProfileSchema, relationshipTypeProfileSchema, sourceProfileSchema, styleEffectSchema, styleRuleProfileSchema } from './profile.js';

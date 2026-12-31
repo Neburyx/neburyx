@@ -117,6 +117,7 @@ const RUN_BELOW: Readonly<Record<string, string>> = {
   'POST /v1/patterns/:id/run': 'a saved pattern of a source with no grant answers as a pattern that does not exist',
   'GET /v1/investigations/:id/oversight': 'an administrator without the grant of another person’s investigation is answered as for one that does not exist',
   'GET /v1/admin/sources': 'an Administrator’s table holds a source only while they hold its grant, and reads no source',
+  'GET /v1/admin/users': 'an Administrator’s user directory holds accounts only and reads no source',
 };
 
 /** Routes that reach a source and have no case in this file, with the reason; each is listed so that a new route cannot go unnoticed. */

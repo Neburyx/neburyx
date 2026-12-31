@@ -807,7 +807,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   const admin = { ...person, id: OVERSEER, role: 'administrator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] };
   const sources = [{ id: 'demo', alias: marked('alias'), state: 'unknown' as const, stateReason: null, lastTestAt: null, synthetic: true }];
   const consoleApp = await appOf({
-    identity: { ...local.identity, requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
+    identity: { ...local.identity, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active' }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
     server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
     mapping: { ...mapping, auth: local.auth },
     store: memoryStoreWith({ sources }),
@@ -818,6 +818,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
     ok(await send(consoleApp, 'GET', '/v1/admin/audit', undefined, { host: 'localhost:8080' }));
     await send(consoleApp, 'GET', `/v1/admin/audit?action=${marked('asked-action')}&actorId=${marked('asked-actor')}&cursor=${marked('cursor')}`, undefined, { host: 'localhost:8080' });
   });
+  await scenario('GET /v1/admin/users', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/users', undefined, { host: 'localhost:8080' })).body).toContain(marked('name')));
   const credentials = { name: `${MARKER}@example.test`, password: marked('password phrase') };
   // the shape of a token or a challenge, so the request is read and not only refused for its form
   const token = marked('token').padEnd(43, 'a');

@@ -111,6 +111,7 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'GET /v1/auth/sign-in': 'answers the identity mode and the organization name from the mapping, not an element of the source',
   'GET /v1/admin/audit': 'answers the audit trail, not an element of the source',
   'GET /v1/me': 'answers the person, not an element of the source',
+  'GET /v1/admin/users': 'answers the accounts of the deployment and the names of sources, not an element of the source',
   'GET /v1/admin/sources': 'answers the configuration, stored check and limits of each source, not an element of the source',
   'GET /v1/me/preferences': 'answers the person\'s display settings, not an element of the source',
   'PUT /v1/me/preferences': 'stores the person\'s display settings, not an element of the source',

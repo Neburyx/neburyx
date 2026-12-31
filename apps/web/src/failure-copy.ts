@@ -1,6 +1,7 @@
 /** The accessible name of each Try again, which says what is read again. */
 export const RETRY_NAMES = {
   sources: 'Try again to read the sources',
+  users: 'Try again to read the users',
   account: 'Try again to read your account',
   sourceProfile: 'Try again to read the source profile',
   sourceProfileForColumns: 'Try again to read the source profile for columns',

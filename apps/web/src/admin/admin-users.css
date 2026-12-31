@@ -1,0 +1,43 @@
+.admin-user-list {
+  overflow-x: auto;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-flyout);
+  background: var(--color-surface);
+}
+
+.admin-user-list table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.admin-user-list th,
+.admin-user-list td {
+  padding: var(--space-12) var(--space-16);
+  border-bottom: var(--border-width) solid var(--color-border);
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.admin-user-list tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.admin-user-list thead th {
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.admin-user-list tbody th {
+  font-weight: var(--font-weight-regular);
+}
+
+.admin-user-name,
+.admin-user-email {
+  display: block;
+}
+
+.admin-user-email {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}

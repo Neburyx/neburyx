@@ -180,6 +180,7 @@ const REFUSED_UNDER: Readonly<Record<string, readonly string[]>> = {
 const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
   'GET /v1/admin/audit': 'the permission check refuses the person before any stored event is read',
   'GET /v1/admin/sources': 'the permission check refuses the person before any stored list or test result is read',
+  'GET /v1/admin/users': 'the permission check refuses the person before any account is read',
   'POST /v1/auth/local/links/redeem': 'a link that does not work names no account',
   'POST /v1/auth/logout': 'the only refusal is of a request with no session',
   'POST /v1/me/password': 'a wrong current password is counted towards the lockout, whose own event is written when the account is locked',

@@ -197,6 +197,10 @@ nav a[aria-current='page'] .icon {
   --icon: url('../assets/lucide/layout-grid.svg');
 }
 
+.icon-users {
+  --icon: url('../assets/lucide/users.svg');
+}
+
 .icon-home {
   --icon: url('../assets/house.svg');
 }

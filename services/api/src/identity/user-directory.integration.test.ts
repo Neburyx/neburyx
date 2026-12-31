@@ -1,0 +1,56 @@
+import { adminUsersResponseSchema, type AdminUsersResponse } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { MODES, useInstallations } from '../testing/installation.js';
+
+const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+
+const page = (query = '') => ({ method: 'GET', url: `/v1/admin/users${query}` }) as const;
+
+describe('the user directory', () => {
+  it.each(MODES)('lists the accounts of %s only, by name, and pages through them with one total', async (mode) => {
+    const site = await install(mode);
+    const person = await site.signIn(site.people.first);
+    await site.sql("UPDATE users SET role = 'administrator', display_name = 'Nadia Same' WHERE id = $1", [person.userId]);
+    const own = String((await site.sql('SELECT issuer FROM users WHERE id = $1', [person.userId]))[0]?.['issuer']);
+    const add = (n: number, issuer: string, name: string) =>
+      site.sql("INSERT INTO users (id, issuer, subject, display_name, role) VALUES ($1, $2, $3, $4, 'viewer')", [`0192f000-0000-7000-8000-00000000010${n}`, issuer, `directory-${n}`, name]);
+    await add(1, own, 'Nadia Same');
+    await add(2, own, 'Aaron First');
+    await add(3, 'https://another-provider.example', 'Never Listed');
+
+    const read = async (query = ''): Promise<AdminUsersResponse> => {
+      const answer = await site.call(person, page(query));
+      expect(answer.statusCode, answer.body).toBe(200);
+      return adminUsersResponseSchema.parse(answer.json());
+    };
+    const all = await read();
+    expect(all.mode).toBe(mode);
+    expect(all.items.map(({ name }) => name)).not.toContain('Never Listed');
+    expect(all.items.map(({ name }) => name)).toEqual([...all.items.map(({ name }) => name)].sort((a, b) => a.localeCompare(b)));
+    expect(all.total.value).toBe(all.items.length);
+    expect(all.nextCursor).toBeNull();
+
+    const walked: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const next: AdminUsersResponse = await read(`?limit=1${cursor === null ? '' : `&cursor=${cursor}`}`);
+      expect(next.total.value).toBe(all.total.value);
+      walked.push(...next.items.map(({ id }) => id));
+      cursor = next.nextCursor;
+    } while (cursor !== null);
+    expect(walked).toEqual(all.items.map(({ id }) => id));
+    const [counted] = await site.sql("SELECT COUNT(*)::integer AS count FROM audit_events WHERE action = 'user.list' AND actor_id = $1", [person.userId]);
+    expect(counted).toEqual({ count: 1 + walked.length });
+  });
+
+  it('puts the emergency account last and lists it in sso', async () => {
+    const site = await install('sso', { breakGlass: true });
+    const account = await site.makeBreakGlass('emergency.console');
+    const session = await account.signIn();
+    await site.sql("UPDATE users SET display_name = 'Aaaa Emergency' WHERE id = $1", [session.userId]);
+    const person = await site.signIn(site.people.second);
+    const answer = adminUsersResponseSchema.parse((await site.call(session, page())).json());
+    expect(answer.items.at(-1)?.id).toBe(session.userId);
+    expect(answer.items.map(({ id }) => id)).toContain(person.userId);
+  });
+});

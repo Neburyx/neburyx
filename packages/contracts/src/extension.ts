@@ -766,6 +766,30 @@ export interface ExtensionTaskContext {
   readonly logger: ExtensionLogger;
 }
 
+/** One account of the directory, as the account store holds it. */
+export interface DirectoryAccount {
+  readonly id: string;
+  readonly name: string;
+  readonly email: string | null;
+  readonly role: 'administrator' | 'investigator' | 'viewer' | null;
+  readonly status: 'active' | 'disabled';
+}
+
+export interface DirectoryRequest {
+  /** The id of the account the page starts after; absent for the first page. */
+  readonly after: string | undefined;
+  readonly limit: number;
+}
+
+/** The accounts of the identity mode, ordered by name and then id with the emergency account last, read together with their exact number. */
+export interface DirectoryRead {
+  readonly mode: 'user_based' | 'sso';
+  readonly total: number;
+  readonly accounts: readonly DirectoryAccount[];
+  /** The name the account named by `after` has now; absent when it is no longer listed, and then there are no accounts. */
+  readonly anchorName?: string | undefined;
+}
+
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
@@ -775,6 +799,7 @@ export interface ProfileExtension {
   readonly principalResolver?: () => PrincipalResolver | undefined;
   /** Current active role holders with their own grant, grouped over one authorized page. No person records cross this boundary. */
   readonly sourceAccessTotals?: (sourceIds: readonly string[]) => Promise<ReadonlyMap<string, number>>;
+  readonly userDirectory?: (request: DirectoryRequest) => Promise<DirectoryRead>;
   /** Read once, after `configure`, from the sign-in code alone: the policy that decides every request when an identity mode is set. A start with a mode and without it is refused; with no mode it is never read, and the Community policy answers. */
   readonly policyProvider?: (context: PolicyContext) => PolicyProvider | undefined;
   /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */
