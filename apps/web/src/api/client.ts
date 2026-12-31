@@ -690,7 +690,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && (path === '/v1/admin/overview' || path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || ADMIN_USERS_REQUEST.test(path.split('?')[0] ?? '') || path === '/v1/admin/ai-data' || path === '/v1/admin/ai-data/connection-test' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/overview' || path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || ADMIN_USERS_REQUEST.test(path.split('?')[0] ?? '') || /^\/v1\/admin\/invites(?:\/[^/]+)?$/u.test(path.split('?')[0] ?? '') || path === '/v1/admin/ai-data' || path === '/v1/admin/ai-data/connection-test' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {

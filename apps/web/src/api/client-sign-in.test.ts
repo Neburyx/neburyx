@@ -92,6 +92,16 @@ describe('what waits for /v1/me where people sign in', () => {
     expect(paths(sent)).toEqual(['/v1/me', '/v1/admin/ai-data/connection-test']);
   });
 
+  it('sends the invites, their later pages, an invite and a revoke for an Administrator with no grant', async () => {
+    const { client, sent } = signIn((path) => new Response(JSON.stringify(path === '/v1/me' ? { ...ME, identityMode: 'user_based', principal: { ...ME.principal, role: 'administrator' }, sources: [] } : {})));
+    await client.getMe();
+    await client.getAdminInvites(undefined);
+    await client.getAdminInvites('next');
+    await client.postAdminInvite({ name: 'Ada Example', email: 'ada@example.test', signInName: 'ada.example', role: 'viewer' });
+    await client.revokeAdminInvite('one');
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/admin/invites', '/v1/admin/invites?cursor=next', '/v1/admin/users', '/v1/admin/invites/one']);
+  });
+
   it('sends the overview for an Administrator with no grant', async () => {
     const { client, sent } = signIn((path) => new Response(JSON.stringify(path === '/v1/me' ? { ...ME, identityMode: 'sso', principal: { ...ME.principal, role: 'administrator' }, sources: [] } : { users: { total: 1, active: 1 }, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [], emergencySignIns: { newest: null, months: [] } })));
     const first = client.getAdminOverview();
