@@ -20,8 +20,14 @@ export async function readUnderAccess(target: Page | BrowserContext): Promise<vo
     const path = new URL(route.request().url()).pathname;
     const reads = path === OPEN ? method === 'POST' : method === 'GET' || path === '/v1/graph/read-refs';
     if (!reads) return route.fallback();
-    const response = await route.fetch();
-    if (!response.ok()) return route.fulfill({ response });
-    return route.fulfill({ response, json: { ...((await response.json()) as object), access: ACCESS } });
+    try {
+      const response = await route.fetch();
+      if (!response.ok()) return await route.fulfill({ response });
+      return await route.fulfill({ response, json: { ...((await response.json()) as object), access: ACCESS } });
+    } catch (error) {
+      // a read can still be here when its test is over, with the page closed or what was fetched disposed; any other failure is one
+      const gone = route.request().frame().page().isClosed() || String(error).includes('Response has been disposed');
+      if (!gone) throw error;
+    }
   });
 }
