@@ -76,7 +76,7 @@ describe('the evidence extension', () => {
   it('provides one daily purge task, which removes nothing and calls neither the audit nor the store when evidence is not ready or no period is set', async () => {
     const audit = { record: () => Promise.reject(new Error('the audit must not be called')) };
     const logger = { warn: () => undefined };
-    const tasks = (extension: ReturnType<typeof createEvidenceExtension>) => extension.maintenanceTasks?.({ audit, logger }) ?? [];
+    const tasks = (extension: ReturnType<typeof createEvidenceExtension>) => extension.maintenanceTasks?.({ audit, logger, auditRetention: () => Promise.resolve({ days: 365, origin: 'default' }) }) ?? [];
     const extension = createEvidenceExtension();
     expect(tasks(extension).map((task) => [task.name, task.schedule])).toEqual([['purge-expired-evidence-packs', '53 3 * * *']]);
     await expect(Promise.all(tasks(extension).map((task) => task.run()))).resolves.toBeDefined();

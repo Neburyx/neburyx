@@ -38,7 +38,7 @@ describe('the sign-in extension', () => {
   });
 
   it('has a daily task that removes dead sessions', () => {
-    expect(createIdentityExtension().maintenanceTasks?.({ audit: { record: async () => {} }, logger: { warn: () => {} } }).map((task) => task.name)).toEqual(['delete-dead-sessions']);
+    expect(createIdentityExtension().maintenanceTasks?.({ audit: { record: async () => {} }, logger: { warn: () => {} }, auditRetention: async () => ({ days: 365, origin: 'default' }) }).map((task) => task.name)).toEqual(['delete-dead-sessions']);
   });
 
   it.each([

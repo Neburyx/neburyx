@@ -1,6 +1,5 @@
 import {
   AUDIT_RETENTION_SETTING,
-  DEFAULT_AUDIT_RETENTION_DAYS,
   IDLE_IN_TRANSACTION_TIMEOUT_MS,
   MAX_AUDIT_RETENTION_DAYS,
   MIN_AUDIT_RETENTION_DAYS,
@@ -40,7 +39,6 @@ export function createAuditSealExtension(deps: AuditSealDeps = defaultDeps): Pro
   let signing: SealSigning = { state: 'unconfigured' };
   let pool: SealPool | undefined;
   let newId: (() => string) | undefined;
-  let retentionDays = DEFAULT_AUDIT_RETENTION_DAYS;
   let oldSeals: SignatureSettings = { earlierKeys: [] };
   return {
     name: 'audit-seals',
@@ -49,7 +47,6 @@ export function createAuditSealExtension(deps: AuditSealDeps = defaultDeps): Pro
     configure: async (_settings, env) => {
       signing = await loadSealSigning(env);
       const days = parseAuditRetentionDays(env[AUDIT_RETENTION_SETTING]);
-      if (days !== undefined) retentionDays = days;
       const problems = signing.state === 'refused' ? [...signing.problems] : [];
       const loaded = await loadSignatureSettings(env, readKeyFile, new Date());
       if (loaded.ok) oldSeals = loaded.value;
@@ -102,7 +99,7 @@ export function createAuditSealExtension(deps: AuditSealDeps = defaultDeps): Pro
       },
       createRetentionTask({
         logger: context.logger,
-        retentionDays: () => retentionDays,
+        retention: context.auditRetention,
         signatures: () => ({
           // earlier keys count only beside the key that signs today
           publicKeys: signing.state === 'ready' ? [signing.publicKeyPem, ...oldSeals.earlierKeys] : [],

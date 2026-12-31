@@ -134,7 +134,7 @@ describe('the job runner of the API', () => {
     const logger = createLogger({ write: (chunk: string) => lines.push(chunk) });
     const tasks = maintenanceTasks({
       ...idleExportDeps(),
-      retentionDays: 365,
+      retention: () => Promise.resolve({ days: 365, origin: 'default' as const }),
       newId: () => '0192f000-0000-7000-8000-0000000000e1',
       store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), ++purged) },
       audit: { record: () => (++sinkCalls === 1 ? Promise.reject(new Error('the sink is down')) : Promise.resolve()) },

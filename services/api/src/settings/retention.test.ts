@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { createRetentionRead } from './retention.js';
+
+const read = (pinned: number | undefined, saved: () => Promise<number | undefined>) => {
+  const lines: unknown[] = [];
+  let reads = 0;
+  const retention = createRetentionRead({
+    pinned,
+    store: {
+      readSavedRetention: () => {
+        reads += 1;
+        return saved();
+      },
+    },
+    logger: { error: (fields: unknown) => void lines.push(fields) } as never,
+  });
+  return { retention, lines, reads: () => reads };
+};
+
+describe('the audit retention in force', () => {
+  it('is the variable when it is set, with no saved value read', async () => {
+    const { retention, reads } = read(400, () => Promise.reject(new Error('unreadable')));
+    await expect(retention()).resolves.toEqual({ days: 400, origin: 'deployment' });
+    expect(reads()).toBe(0);
+  });
+
+  it('is the saved value, else the default, read at each call', async () => {
+    const values = [undefined, 730];
+    const { retention } = read(undefined, () => Promise.resolve(values.shift()));
+    await expect(retention()).resolves.toEqual({ days: 365, origin: 'default' });
+    await expect(retention()).resolves.toEqual({ days: 730, origin: 'console' });
+  });
+
+  it('is nothing when the saved value cannot be read: it rejects with a fixed code and logs no text of the failure', async () => {
+    const { retention, lines } = read(undefined, () => Promise.reject(new Error('connect to hunter2 failed')));
+    await expect(retention()).rejects.toThrow('RETENTION_SETTING_UNREADABLE');
+    expect(lines).toEqual([{ event: 'settings.retention_unreadable', code: 'RETENTION_SETTING_UNREADABLE' }]);
+  });
+});

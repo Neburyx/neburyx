@@ -28,6 +28,9 @@ const ok = (seals: readonly MonthSeal[], notChecked = 0): AuditVerification => (
   anchorsChecked: false,
 });
 
+const by = (days: number) => ({ days, origin: 'console' as const });
+const kept365 = () => Promise.resolve(by(365));
+
 const PLACE = { seq: 1n, windowStartMicros: null, windowEndMicros: null };
 const found = (finding: Finding): AuditVerification => ({ outcome: 'findings', findings: [finding], sealsCheckedBefore: 0 });
 const EVENTS_CHANGED: Finding = { ...PLACE, code: 'events-changed', stored: 2, found: 2 };
@@ -60,8 +63,9 @@ async function run(world: World) {
     },
   };
   const result = await removeExpiredMonths(store, {
-    retentionDays: 365,
+    retention: kept365,
     publicKeys: [],
+    onLeft: () => void order.push('left'),
     verify: world.verification ?? (() => Promise.resolve(ok(seals))),
     newId: () => 'event-id',
     onRemoving: () => void order.push('removing'),
@@ -206,12 +210,103 @@ describe('the removal of the months past the retention', () => {
       firstSeal: () => Promise.resolve(undefined),
       drop: () => Promise.reject(new Error('the answer was lost')),
     };
-    const result = await removeExpiredMonths(store, { retentionDays: 365, publicKeys: [], verify: () => Promise.resolve(ok(seals)), newId: () => 'event-id', onRemoving: () => undefined });
+    const result = await removeExpiredMonths(store, { retention: kept365, publicKeys: [], verify: () => Promise.resolve(ok(seals)), newId: () => 'event-id', onRemoving: () => undefined, onLeft: () => undefined });
     expect(result).toEqual({ dropped: [], kept: [] });
   });
 
   it('says nothing of a month that is already gone', async () => {
     const { result } = await run({ drop: () => Promise.resolve(undefined) });
+    expect(result).toEqual({ dropped: [], kept: [] });
+  });
+});
+
+describe('the retention read while a run goes', () => {
+  /** A store whose expired months depend on the days asked for, as the database's clock would say. */
+  const storeOf = (expired: (days: number) => readonly AuditMonth[], drop: (request: DropRequest) => Promise<number | undefined> = () => Promise.resolve(3)) => {
+    const drops: number[] = [];
+    const store: RetentionStore = {
+      recordStart: () => Promise.resolve(),
+      recordEnd: () => Promise.resolve(),
+      expiredMonths: (days) => Promise.resolve(expired(days)),
+      sealsOfMonth: () => Promise.resolve(TAIL),
+      firstSeal: () => Promise.resolve(undefined),
+      drop: (request) => {
+        drops.push(request.retentionDays);
+        return drop(request);
+      },
+    };
+    return { store, drops };
+  };
+  const runWith = async (store: RetentionStore, days: readonly (number | Error)[]) => {
+    const lines: string[] = [];
+    let read = 0;
+    const result = await removeExpiredMonths(store, {
+      retention: () => {
+        const next = days[Math.min(read++, days.length - 1)] ?? new Error('none');
+        return next instanceof Error ? Promise.reject(next) : Promise.resolve(by(next));
+      },
+      publicKeys: [],
+      verify: () => Promise.resolve(ok(TAIL)),
+      newId: () => 'event-id',
+      onRemoving: ({ month, retention }) => void lines.push(`removing ${month} ${retention.days}`),
+      onLeft: (month, retention) => void lines.push(`left ${month} ${retention.days}`),
+      sleep: () => Promise.resolve(),
+    });
+    return { result, lines };
+  };
+  const busy = Object.assign(new Error('busy'), { code: '55P03' });
+
+  it('leaves a month that a longer value saved during its check has put back inside the retention, with no line', async () => {
+    const { store, drops } = storeOf((days) => (days <= 365 ? [FEBRUARY] : []));
+    const { result, lines } = await runWith(store, [365, 730]);
+    expect({ result, lines, drops }).toEqual({ result: { dropped: [], kept: [] }, lines: [], drops: [] });
+  });
+
+  it('asks with the newer days when the month is still past them', async () => {
+    const { store, drops } = storeOf(() => [FEBRUARY]);
+    const { lines } = await runWith(store, [365, 180]);
+    expect({ lines, drops }).toEqual({ lines: ['removing 2026-02 180'], drops: [180] });
+  });
+
+  it('reads again before a second attempt, and says that the month announced is left', async () => {
+    const { store, drops } = storeOf(
+      (days) => (days <= 365 ? [FEBRUARY] : []),
+      () => Promise.reject(busy),
+    );
+    const { result, lines } = await runWith(store, [365, 365, 730]);
+    expect({ result, lines, drops }).toEqual({ result: { dropped: [], kept: [] }, lines: ['removing 2026-02 365', 'left 2026-02 730'], drops: [365] });
+  });
+
+  it('announces a second attempt again when it is made with other days', async () => {
+    let asked = 0;
+    const { store, drops } = storeOf(
+      () => [FEBRUARY],
+      () => (++asked === 1 ? Promise.reject(busy) : Promise.resolve(3)),
+    );
+    const { lines } = await runWith(store, [365, 365, 400]);
+    expect({ lines, drops }).toEqual({ lines: ['removing 2026-02 365', 'removing 2026-02 400'], drops: [365, 400] });
+  });
+
+  it('ends at once when the retention cannot be read, keeping what it did before', async () => {
+    // the same month listed twice stands for two months whose seals both verify
+    const { store, drops } = storeOf(() => [FEBRUARY, FEBRUARY]);
+    const { result, lines } = await runWith(store, [365, 365, new Error('unreadable')]);
+    expect(result).toEqual({ dropped: [{ month: '2026-02', events: 3 }], kept: [], stopped: true });
+    expect({ lines, drops }).toEqual({ lines: ['removing 2026-02 365'], drops: [365] });
+  });
+
+  it('rejects, looking at no month, when the first read fails', async () => {
+    const { store, drops } = storeOf(() => [FEBRUARY]);
+    await expect(runWith(store, [new Error('unreadable')])).rejects.toThrow();
+    expect(drops).toEqual([]);
+  });
+
+  it('counts no month as kept that the newest value no longer makes overdue', async () => {
+    const { store } = storeOf(
+      (days) => (days <= 365 ? [FEBRUARY] : []),
+      () => Promise.reject(Object.assign(new Error('refused'), { code: 'XX000' })),
+    );
+    const { result } = await runWith(store, [365, 365, 730]);
     expect(result).toEqual({ dropped: [], kept: [] });
   });
 });
@@ -231,7 +326,7 @@ describe('the retention task', () => {
     };
     const made = createRetentionTask({
       logger: { warn: () => undefined, error: (fields) => void failures.push(String(fields['event'])) },
-      retentionDays: () => 365,
+      retention: kept365,
       signatures: () => ({ publicKeys: [] }),
       run: () => ({ pool: { connect: () => Promise.reject(new Error('unused')) }, store: held, newId: () => 'run-id' }),
     });
@@ -249,6 +344,30 @@ describe('the retention task', () => {
     await expect(made.run()).rejects.toThrow('the audit retention could not be run');
     expect(calls).toEqual(['start']);
     expect(failures).toEqual(['audit.retention_failed']);
+  });
+
+  it('records no end when the retention cannot be read part way', async () => {
+    const calls: string[] = [];
+    let read = 0;
+    const made = createRetentionTask({
+      logger: { warn: () => undefined, error: () => undefined },
+      retention: () => (++read === 1 ? kept365() : Promise.reject(new Error('unreadable'))),
+      signatures: () => ({ publicKeys: [] }),
+      run: () => ({
+        pool: { connect: () => Promise.reject(new Error('unused')) },
+        store: {
+          recordStart: () => Promise.resolve(void calls.push('start')),
+          recordEnd: () => Promise.resolve(void calls.push('end')),
+          expiredMonths: () => Promise.resolve([FEBRUARY]),
+          sealsOfMonth: () => Promise.resolve([]),
+          firstSeal: () => Promise.resolve(undefined),
+          drop: () => Promise.resolve(undefined),
+        },
+        newId: () => 'run-id',
+      }),
+    });
+    await expect(made.run()).rejects.toThrow('the audit retention could not be run');
+    expect(calls).toEqual(['start']);
   });
 
   it('looks at no month when it cannot say it has started', async () => {

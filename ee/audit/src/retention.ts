@@ -1,4 +1,5 @@
 import { setTimeout as pause } from 'node:timers/promises';
+import type { ReadRetention, RetentionInForce } from '@neburyx/contracts';
 import type { AuditMonth, MonthSeal, RetentionStore, SealReference, SignatureState } from './retention-store.js';
 import type { AuditVerification, FindingCode } from './verify-findings.js';
 import { DEFAULT_WINDOW_MICROS } from './windows-due.js';
@@ -24,6 +25,18 @@ interface KeptMonth {
 export interface RetentionRun {
   readonly dropped: readonly RemovedMonth[];
   readonly kept: readonly KeptMonth[];
+  /** The retention could not be read part way, so the run ended with months not looked at. */
+  readonly stopped?: true;
+}
+
+class RetentionUnread extends Error {}
+
+async function retentionOf(options: RetentionOptions): Promise<RetentionInForce> {
+  try {
+    return await options.retention();
+  } catch {
+    throw new RetentionUnread();
+  }
 }
 
 interface MonthToRemove {
@@ -32,8 +45,12 @@ interface MonthToRemove {
   readonly signatures: SignatureState;
 }
 
+/** The month about to be removed, with the retention it is removed by. */
+type MonthRemoval = MonthToRemove & { readonly retention: RetentionInForce };
+
 export interface RetentionOptions {
-  readonly retentionDays: number;
+  /** The retention in force, read again before each attempt to remove a month. A rejection ends the run. */
+  readonly retention: ReadRetention;
   /** The public keys that may have signed the seals, none where no signing key is configured, and the signing date. */
   readonly publicKeys: readonly string[];
   readonly signedFromMicros?: bigint;
@@ -41,7 +58,9 @@ export interface RetentionOptions {
   readonly verify: (check: { readonly fromMicros: bigint; readonly toMicros: bigint; readonly publicKeys?: readonly string[]; readonly signedFromMicros?: bigint }) => Promise<AuditVerification>;
   readonly newId: () => string;
   /** Runs before a month is asked to be removed, so the log holds its last seal before the month is gone. */
-  readonly onRemoving: (month: MonthToRemove) => void;
+  readonly onRemoving: (month: MonthRemoval) => void;
+  /** A month that had been announced is within the retention by now and is left. */
+  readonly onLeft: (month: string, retention: RetentionInForce) => void;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
@@ -128,17 +147,35 @@ async function verifiedOf(store: RetentionStore, options: RetentionOptions, mont
   }
 }
 
-async function removeMonth(store: RetentionStore, options: RetentionOptions, month: AuditMonth): Promise<RemovedMonth | KeptMonth | undefined> {
+/** The retention for one attempt, or `undefined` when the month is no longer past it. The database's clock says which months are. */
+async function stillExpired(store: RetentionStore, options: RetentionOptions, month: AuditMonth, checkedDays: number): Promise<RetentionInForce | { readonly left: RetentionInForce }> {
+  const retention = await retentionOf(options);
+  if (retention.days === checkedDays) return retention;
+  const expired = await store.expiredMonths(retention.days);
+  return expired.some((held) => held.month === month.month) ? retention : { left: retention };
+}
+
+async function removeMonth(store: RetentionStore, options: RetentionOptions, month: AuditMonth, listedDays: number): Promise<RemovedMonth | KeptMonth | undefined> {
   const kept = (reason: KeptReason): KeptMonth => ({ month: month.month, reason });
   if (!isUtcMonth(month)) return kept('not-a-month');
   const verified = await verifiedOf(store, options, month);
   if (typeof verified === 'string') return kept(verified);
   const { reference, signatures } = verified;
-  options.onRemoving({ month: month.month, reference, signatures });
   const sleep = options.sleep ?? ((ms: number) => pause(ms));
+  let checkedDays = listedDays;
+  let announcedDays: number | undefined;
   for (let attempt = 1; ; attempt += 1) {
+    const retention = await stillExpired(store, options, month, checkedDays);
+    if ('left' in retention) {
+      if (announcedDays !== undefined) options.onLeft(month.month, retention.left);
+      return undefined;
+    }
+    checkedDays = retention.days;
+    // the log holds the days each removal was asked with
+    if (announcedDays !== retention.days) options.onRemoving({ month: month.month, reference, signatures, retention });
+    announcedDays = retention.days;
     try {
-      const events = await store.drop({ month, retentionDays: options.retentionDays, reference, signatures, eventId: options.newId(), traceId: 'retention' });
+      const events = await store.drop({ month, retentionDays: retention.days, reference, signatures, eventId: options.newId(), traceId: 'retention' });
       return events === undefined ? undefined : { month: month.month, events };
     } catch (error) {
       const state = sqlStateOf(error);
@@ -154,11 +191,13 @@ async function removeMonth(store: RetentionStore, options: RetentionOptions, mon
 export async function removeExpiredMonths(store: RetentionStore, options: RetentionOptions): Promise<RetentionRun> {
   const dropped: RemovedMonth[] = [];
   const kept: KeptMonth[] = [];
-  for (const month of await store.expiredMonths(options.retentionDays)) {
+  const { days } = await retentionOf(options);
+  for (const month of await store.expiredMonths(days)) {
     let outcome: RemovedMonth | KeptMonth | undefined;
     try {
-      outcome = await removeMonth(store, options, month);
-    } catch {
+      outcome = await removeMonth(store, options, month, days);
+    } catch (error) {
+      if (error instanceof RetentionUnread) return { dropped, kept, stopped: true };
       outcome = { month: month.month, reason: 'check-failed' };
     }
     if (outcome === undefined) continue;
@@ -166,7 +205,13 @@ export async function removeExpiredMonths(store: RetentionStore, options: Retent
     else dropped.push(outcome);
   }
   if (kept.length === 0) return { dropped, kept };
-  // another run, or a removal whose answer was lost, may have taken a month that was counted as kept
-  const left = new Set((await store.expiredMonths(options.retentionDays)).map(({ month }) => month));
+  let newest: RetentionInForce;
+  try {
+    newest = await retentionOf(options);
+  } catch {
+    return { dropped, kept, stopped: true };
+  }
+  // another run, or a removal whose answer was lost, may have taken a month that was counted as kept; a longer retention saved since makes one not overdue
+  const left = new Set((await store.expiredMonths(newest.days)).map(({ month }) => month));
   return { dropped, kept: kept.filter(({ month }) => left.has(month)) };
 }

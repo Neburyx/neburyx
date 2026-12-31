@@ -7,7 +7,7 @@ import type { AuditEvent } from '../seams/seams.js';
 import { maintenanceTasks, purgeDeletedInvestigations, purgeDeletedPatterns, type MaintenanceTaskDeps } from './maintenance.js';
 import { validateTasks } from './tasks.js';
 
-const HISTORY = { retentionDays: 365, newId: () => '0192f000-0000-7000-8000-0000000000e1' };
+const HISTORY = { retention: () => Promise.resolve({ days: 365, origin: 'default' as const }), newId: () => '0192f000-0000-7000-8000-0000000000e1' };
 
 function depsWith(purge: MaintenanceTaskDeps['store']['purgeExpiredInvestigations'], audited: AuditEvent[] = [], lines: string[] = []): MaintenanceTaskDeps {
   return {
@@ -106,7 +106,7 @@ describe('the removal of expired pattern history', () => {
   const run = async (purge: MaintenanceTaskDeps['store']['purgeExpiredPatternHistory']) => {
     const lines: string[] = [];
     const deps = depsWith(() => Promise.resolve(0), [], lines);
-    const task = maintenanceTasks({ ...deps, retentionDays: 120, store: { ...deps.store, purgeExpiredPatternHistory: purge } }).find((entry) => entry.name === 'purge-pattern-history');
+    const task = maintenanceTasks({ ...deps, retention: () => Promise.resolve({ days: 120, origin: 'console' as const }), store: { ...deps.store, purgeExpiredPatternHistory: purge } }).find((entry) => entry.name === 'purge-pattern-history');
     return { task, lines };
   };
 
@@ -120,6 +120,15 @@ describe('the removal of expired pattern history', () => {
     await task?.run(undefined);
     expect(calls).toEqual([[120, '0192f000-0000-7000-8000-0000000000e1', 'purge']]);
     expect(lines.join('')).toContain('"count":3');
+    expect(lines.join('')).toContain('"retentionDays":120,"retentionOrigin":"console"');
+  });
+
+  it('removes nothing when the retention cannot be read', async () => {
+    let asked = 0;
+    const deps = depsWith(() => Promise.resolve(0));
+    const task = maintenanceTasks({ ...deps, retention: () => Promise.reject(new Error('unreadable')), store: { ...deps.store, purgeExpiredPatternHistory: () => Promise.resolve((asked += 1)) } }).find((entry) => entry.name === 'purge-pattern-history');
+    await expect(task?.run(undefined)).rejects.toThrow('PATTERN_HISTORY_PURGE_FAILED');
+    expect(asked).toBe(0);
   });
 
   it('fails with a fixed code and never the store\'s own text', async () => {

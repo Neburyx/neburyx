@@ -61,7 +61,7 @@ async function started(deps: AuditSealDeps, env: Record<string, string | undefin
   const configured = await extension.configure?.({} as never, env, {} as never);
   const { logger: given, lines } = logger();
   const stores = extension.openStores?.(storeContext());
-  const context: ExtensionTaskContext = { audit: {} as never, logger: given };
+  const context: ExtensionTaskContext = { audit: {} as never, logger: given, auditRetention: () => Promise.resolve({ days: 365, origin: 'default' as const }) };
   const tasks = extension.maintenanceTasks?.(context) ?? [];
   return { extension, configured, stores, tasks, lines };
 }
@@ -170,7 +170,7 @@ describe('the audit seal extension', () => {
     const run = harness(() => Promise.resolve({ instantMicros: 1n, seals: [], lockHeldMs: [] }));
     const extension = createAuditSealExtension(run.deps);
     const { logger: given } = logger();
-    const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger: given }) ?? [];
+    const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger: given, auditRetention: () => Promise.resolve({ days: 365, origin: 'default' as const }) }) ?? [];
     await tasks[0]?.run();
     expect(run.options).toEqual([]);
   });

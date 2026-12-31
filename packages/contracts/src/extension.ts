@@ -1,3 +1,4 @@
+import type { ReadRetention } from './audit-retention.js';
 import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
 import type { AdminLimitKey } from './admin-limits.js';
@@ -776,6 +777,8 @@ export interface ExtensionTask {
 export interface ExtensionTaskContext {
   readonly audit: AuditSink;
   readonly logger: ExtensionLogger;
+  /** The audit retention in force, read at each call. */
+  readonly auditRetention: ReadRetention;
 }
 
 /** One account of the directory, as the account store holds it. */

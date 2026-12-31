@@ -37,7 +37,7 @@ async function runningSealer(database: TestDatabase) {
   const extension = createAuditSealExtension();
   await extension.configure?.({} as never, {}, {} as never);
   const stores = extension.openStores?.({ databaseUrl: database.appUrl, poolSize: 4, connectionTimeoutMs: 5000, statementTimeoutMs: 20_000, queryTimeoutMs: 20_000, newId: () => 'id', onConnectionError: () => undefined });
-  const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger }) ?? [];
+  const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger, auditRetention: () => Promise.resolve({ days: 365, origin: 'default' as const }) }) ?? [];
   const runner = await startJobRunner(database.appUrl, tasks.map((task): Task => ({ ...task, run: () => task.run() })), pino({ level: 'silent' }), () => undefined);
   return {
     lines,

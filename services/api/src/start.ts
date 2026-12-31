@@ -73,6 +73,7 @@ import { EMPTY_LOOKUP, type LookupRegistry } from './lookup/registry.js';
 import type { LookupTransport } from './lookup/transport.js';
 import { createExportFileStore } from './exports/store.js';
 import { maintenanceTasks } from './jobs/maintenance.js';
+import { createRetentionRead } from './settings/retention.js';
 import { TaskConfigError, validateTasks, type Task } from './jobs/tasks.js';
 import { typeDescriptionsOf } from './registry/profile.js';
 import { hiddenTypesByAiRole } from './registry/route-catalogs.js';
@@ -549,7 +550,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     seedFromStartup(reachability, results);
     const problem = (io.startupProblem ?? startupProblem)(results);
     if (problem !== undefined) throw new StartupStop(problem);
-    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger, retentionDays: config.auditRetentionDays, newId: uuidv7 }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger }) ?? [])];
+    const auditRetention = createRetentionRead({ pinned: config.auditRetentionPinned ? config.auditRetentionDays : undefined, store: openedStore, logger: io.logger });
+    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger, retention: auditRetention, newId: uuidv7 }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger, auditRetention }) ?? [])];
     try {
       validateTasks(tasks);
     } catch (error) {

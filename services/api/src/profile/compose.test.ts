@@ -103,7 +103,7 @@ describe('composeProfileExtensions', () => {
 
   it('joins the tasks of the members that provide them, in order, and provides none when no member does', () => {
     const task = (name: string) => ({ name, schedule: '1 2 * * *', run: () => Promise.resolve() });
-    const context = { audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined } };
+    const context = { audit: { record: () => Promise.resolve() }, logger: { warn: () => undefined }, auditRetention: () => Promise.resolve({ days: 365, origin: 'default' as const }) };
     const composed = composeProfileExtensions([{ name: 'a', routeGroups: [], maintenanceTasks: () => [task('first')] }, { name: 'b', routeGroups: [] }, { name: 'c', routeGroups: [], maintenanceTasks: () => [task('second'), task('third')] }]);
     expect(composed.maintenanceTasks?.(context).map((member) => member.name)).toEqual(['first', 'second', 'third']);
     expect(composeProfileExtensions([{ name: 'b', routeGroups: [] }]).maintenanceTasks).toBeUndefined();

@@ -128,9 +128,11 @@ Seals are read in the order of `seq`, 500 at a time, and the events of a window 
 
 ## Retention
 
-A month of the trail is removed once `NEBURYX_AUDIT_RETENTION_DAYS` days of 24 hours have passed since it ended (365 by default, never fewer than 90), by the database's clock. A daily task does it, at 02:47 UTC, where a sign-in mode is set; without one, no month is removed. The task does not run at start, so a retention set too short can be corrected before anything goes.
+A month of the trail is removed once the retention, in days of 24 hours, has passed since it ended (365 by default, never fewer than 90), by the database's clock. The retention is `NEBURYX_AUDIT_RETENTION_DAYS` when that is set and not empty; otherwise the newest value saved in the settings (`retention.audit_days`), otherwise 365. A daily task does it, at 02:47 UTC, where a sign-in mode is set; without one, no month is removed. The task does not run at start, so a retention set too short can be corrected before anything goes.
 
 The task first checks the month as `verify-audit` does, and removes it only when the check passes and the seals cover the whole month: every 5-minute window from its start, or from the first seal, to its end. A month that fails the check, or that is not fully sealed, is kept, logged as `audit.partition_kept` with the month and a reason, and looked at again the next day; the other months go on.
+
+**A saved value.** It is read at each run of either task, and again before each attempt to remove a month, so a longer value saved while a month is being checked keeps that month; `audit.partition_left` says so when its removal had already been announced. A value saved after the database has started the removal does not stop it. A saved value that cannot be read, or is not a whole number of days from 90 up, removes nothing: the log says `settings.retention_unreadable` and `/readyz` answers `unknown`. Setting `NEBURYX_AUDIT_RETENTION_DAYS` is the way out, since the saved value is then not read. A value saved while a sign-in mode was set still applies when it is turned off, and the variable is then the way to change it.
 
 **Signatures.** Where a signing key is configured, every seal of a month must also carry a signature that the configured key, or an earlier key you name, made. Where none is configured, signatures are not checked.
 
@@ -143,7 +145,7 @@ The log line and the `audit.partition.drop` event say which of the three it was 
 
 **Pattern history.** The history of saved patterns (who saved, changed, shared, copied or deleted one, and when) is kept for the same number of days. A daily task removes older rows at 03:53 UTC in every install, with or without a sign-in mode, through one database function; the database refuses every other way of removing a row. A run that removes rows writes `audit.pattern_events.purge` with their number in the same transaction, and when that event cannot be written nothing is removed. The function refuses a login that owns the table or belongs to its owner role, so the application needs a database role of its own.
 
-What goes is the events of the month. The seals stay, and `verify-audit` afterwards checks their chain and reports the month's windows as not checked against events. The removal is recorded in the trail as `audit.partition.drop`, in the transaction that removes the month, and the month's last seal number and hash are written to the log (`audit.partition_removing`) before it. A removed month cannot be brought back, so take what has to be kept longer out of the database first, or raise the setting.
+What goes is the events of the month. The seals stay, and `verify-audit` afterwards checks their chain and reports the month's windows as not checked against events. The removal is recorded in the trail as `audit.partition.drop`, in the transaction that removes the month, and the month's last seal number and hash are written to the log (`audit.partition_removing`, with the days it was asked with and where they came from) before it. A removed month cannot be brought back, so take what has to be kept longer out of the database first, or raise the setting.
 
 The removal gives way to the running product: it never waits for a lock that would hold an audit write back. When the trail is busy it leaves the month for the next day.
 

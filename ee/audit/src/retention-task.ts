@@ -1,4 +1,4 @@
-import type { ExtensionLogger, ExtensionTask } from '@neburyx/contracts';
+import type { ExtensionLogger, ExtensionTask, ReadRetention } from '@neburyx/contracts';
 import { isoOfMicros } from './event-lines.js';
 import type { RetentionPool, RetentionStore } from './retention-store.js';
 import { removeExpiredMonths } from './retention.js';
@@ -10,8 +10,8 @@ const RETENTION_SCHEDULE = '47 2 * * *';
 
 export interface RetentionTaskDeps {
   readonly logger: ExtensionLogger;
-  /** The days of the setting, read when the run starts. */
-  readonly retentionDays: () => number;
+  /** The retention in force, read through the run. */
+  readonly retention: ReadRetention;
   /** The keys a seal's signature is checked against, none where no signing key is configured, and the signing date. */
   readonly signatures: () => { readonly publicKeys: readonly string[]; readonly signedFromMicros?: bigint };
   /** What a run works with; `undefined` while the store is not open. */
@@ -19,7 +19,7 @@ export interface RetentionTaskDeps {
 }
 
 /** The daily removal of the audit months past the retention. Not run at start, so a changed retention can be taken back before anything is removed. */
-export function createRetentionTask({ logger, retentionDays, signatures: signatureSettings, run }: RetentionTaskDeps): ExtensionTask {
+export function createRetentionTask({ logger, retention, signatures: signatureSettings, run }: RetentionTaskDeps): ExtensionTask {
   return {
     name: RETENTION_TASK_NAME,
     schedule: RETENTION_SCHEDULE,
@@ -33,19 +33,22 @@ export function createRetentionTask({ logger, retentionDays, signatures: signatu
         const runId = held.newId();
         // a run that cannot say it has started removes nothing
         await held.store.recordStart(runId);
-        const { dropped, kept } = await removeExpiredMonths(held.store, {
-          retentionDays: retentionDays(),
+        const { dropped, kept, stopped } = await removeExpiredMonths(held.store, {
+          retention,
           ...signatureSettings(),
           verify: (range) => verifyAuditRange(held.pool, range),
           newId: held.newId,
-          onRemoving: ({ month, reference, signatures }) =>
+          onLeft: (month, now) => logger.info?.({ event: 'audit.partition_left', month, retentionDays: now.days, retentionOrigin: now.origin }, 'the audit month announced for removal is within the retention now and is left'),
+          onRemoving: ({ month, reference, signatures, retention: by }) =>
             logger.info?.(
-              { event: 'audit.partition_removing', month, seq: Number(reference.seq), sealHash: reference.sealHash.toString('hex'), windowEnd: reference.endMicros === null ? null : isoOfMicros(reference.endMicros), signatures },
+              { event: 'audit.partition_removing', month, seq: Number(reference.seq), sealHash: reference.sealHash.toString('hex'), windowEnd: reference.endMicros === null ? null : isoOfMicros(reference.endMicros), signatures, retentionDays: by.days, retentionOrigin: by.origin },
               'an audit month past the retention is about to be removed',
             ),
         });
         for (const { month, events } of dropped) logger.info?.({ event: 'audit.partition_removed', month, events }, 'an audit month past the retention was removed');
         for (const { month, reason } of kept) logger.error?.({ event: 'audit.partition_kept', month, reason }, 'an audit month past the retention was kept');
+        // a run that ended early records no end, so readiness says the state is unknown
+        if (stopped) throw new RetentionError();
         await held.store.recordEnd(runId, kept.length);
       } catch {
         logger.error?.({ event: 'audit.retention_failed', code: 'RETENTION_FAILED' }, 'the audit retention could not be run');

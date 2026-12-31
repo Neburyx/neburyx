@@ -106,6 +106,8 @@ const configSchema = z.object({
   auditBatchRows: z.number().int().min(AUDIT_BATCH_ROWS_BOUNDS.min).max(AUDIT_BATCH_ROWS_BOUNDS.max),
   /** How many days an audit month and a pattern event are kept before the daily tasks remove them. */
   auditRetentionDays: z.number().int().min(MIN_AUDIT_RETENTION_DAYS).max(MAX_AUDIT_RETENTION_DAYS),
+  /** The variable is set: its days are in force and the console's saved value is not used. */
+  auditRetentionPinned: z.boolean(),
   /** The key that signs page cursors; absent, the API makes one of its own for the process. */
   cursorKey: z
     .string()
@@ -159,6 +161,7 @@ export function parseConfig(
     auditBatchRows: parseAuditNumber(env[keys.auditBatchRows], AUDIT_BATCH_ROWS_BOUNDS),
     auditSinks: parseAuditSinks(env[keys.auditSinks]),
     auditRetentionDays: parseAuditRetentionDays(env[keys.auditRetentionDays]),
+    auditRetentionPinned: (env[keys.auditRetentionDays] ?? '') !== '',
   });
   if (result.success) return result.data;
 

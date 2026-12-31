@@ -113,7 +113,7 @@ export async function sealAndLog(database: TestDatabase, windows: number, env: R
   await extension.configure?.({} as never, env, {} as never);
   const stores = extension.openStores?.({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 20_000, queryTimeoutMs: 20_000, newId: () => 'id', onConnectionError: () => undefined });
   try {
-    const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger }) ?? [];
+    const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger, auditRetention: () => Promise.resolve({ days: 365, origin: 'default' }) }) ?? [];
     for (const task of tasks.filter((entry) => entry.name === SEAL_TASK_NAME)) await task.run();
   } finally {
     await stores?.close();

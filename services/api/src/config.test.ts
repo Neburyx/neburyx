@@ -78,6 +78,7 @@ describe('parseConfig', () => {
       auditBatchRows: 64,
       auditSinks: ['postgres'],
       auditRetentionDays: 365,
+      auditRetentionPinned: false,
     });
   });
 
@@ -227,6 +228,9 @@ describe('the audit retention setting', () => {
   it('takes its default and the value that is set', () => {
     expect(parseConfig({ ...database }, defaults).auditRetentionDays).toBe(365);
     expect(parseConfig({ ...database, NEBURYX_AUDIT_RETENTION_DAYS: '90' }, defaults).auditRetentionDays).toBe(90);
+    // set and not empty is a pin, whatever its value; the Compose files pass it through empty when it is left out
+    expect(parseConfig({ ...database, NEBURYX_AUDIT_RETENTION_DAYS: '365' }, defaults).auditRetentionPinned).toBe(true);
+    expect(parseConfig({ ...database, NEBURYX_AUDIT_RETENTION_DAYS: '' }, defaults).auditRetentionPinned).toBe(false);
   });
 
   it.each(['89', '2147483648', '1y', '90.5'])('refuses %j at start, sign-in mode or not, naming only the key', (value) => {

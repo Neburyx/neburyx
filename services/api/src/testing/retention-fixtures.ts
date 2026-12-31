@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { EVIDENCE_SETTING_NAMES } from '@neburyx/contracts';
+import { AUDIT_RETENTION_SETTING, DEFAULT_AUDIT_RETENTION_DAYS, EVIDENCE_SETTING_NAMES } from '@neburyx/contracts';
 import { RETENTION_TASK_NAME, createAuditSealExtension, createRetentionStore, removeExpiredMonths, verifyAuditRange, type RetentionOptions, type RetentionRun } from '@neburyx/ee-audit';
 import pg from 'pg';
 import { uuidv7 } from '../identity/uuid.js';
@@ -45,7 +45,8 @@ export async function runRetention(database: TestDatabase, options: { readonly r
   const pool = options.pool ?? own;
   try {
     return await removeExpiredMonths(createRetentionStore(pool), {
-      retentionDays: options.retentionDays,
+      retention: () => Promise.resolve({ days: options.retentionDays, origin: 'console' as const }),
+      onLeft: () => undefined,
       publicKeys: [],
       verify: options.verify ?? ((range) => verifyAuditRange(pool, range)),
       newId: uuidv7,
@@ -72,7 +73,7 @@ export async function retained(database: TestDatabase, options: { readonly signi
   await extension.configure?.({} as never, { ...options.env, ...(options.signing === true ? { [EVIDENCE_SETTING_NAMES.signingKeyFile]: signingKeyFile() } : {}) }, {} as never);
   const stores = extension.openStores?.({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined });
   try {
-    const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger }) ?? [];
+    const tasks = extension.maintenanceTasks?.({ audit: {} as never, logger, auditRetention: () => Promise.resolve({ days: Number(options.env?.[AUDIT_RETENTION_SETTING] ?? DEFAULT_AUDIT_RETENTION_DAYS), origin: 'default' }) }) ?? [];
     for (const task of tasks.filter((entry) => entry.name === RETENTION_TASK_NAME)) await task.run();
   } finally {
     await stores?.close();

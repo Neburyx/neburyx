@@ -157,6 +157,6 @@ export function maintenanceTasks(deps: MaintenanceTaskDeps): readonly Task[] {
     { name: PATTERN_PURGE_TASK, schedule: PATTERN_PURGE_SCHEDULE, run: async () => void (await purgeDeletedPatterns(deps)) },
     { name: EXPIRE_TASK, schedule: EXPIRE_SCHEDULE, run: async () => void (await expireExports(deps)) },
     auditPartitionsTask({ store: deps.store, logger: deps.logger }),
-    patternHistoryTask({ store: deps.store, logger: deps.logger, retentionDays: deps.retentionDays, newId: deps.newId }),
+    patternHistoryTask({ store: deps.store, logger: deps.logger, retention: deps.retention, newId: deps.newId }),
   ];
 }

@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditTransaction, commitTransaction, type AuditTransaction, type SettingChange, type SettingKey } from '@neburyx/contracts';
+import { AUDIT_RETENTION_KEY, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, type AuditTransaction, type SettingChange, type SettingKey } from '@neburyx/contracts';
 
 interface SavedSetting {
   readonly version: number;
@@ -11,6 +11,8 @@ export type SavedSettings = Partial<Record<SettingKey, SavedSetting>>;
 export interface SettingsStore {
   /** The newest saved value of each key that has one. A row whose value the key does not allow rejects the whole read. */
   readSettings(): Promise<SavedSettings>;
+  /** The newest saved audit retention in days, `undefined` when none was saved. It reads that key alone, and rejects on a value that is not allowed. */
+  readSavedRetention(): Promise<number | undefined>;
   /** The newest changes of all keys, newest first. */
   readSettingChanges(): Promise<readonly SettingChange[]>;
   /** Adds the next version of a key, when `expectedVersion` is its version now and the value differs. One transaction holds the row and what `beforeCommit` writes: if that rejects, no row is kept. */
@@ -77,6 +79,11 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
         [SETTING_KEYS],
       );
       return Object.fromEntries(result.rows.map((row) => [row.key, { version: row.version, value: SETTING_VALUE_SCHEMAS[row.key].parse(row.value) }]));
+    },
+    async readSavedRetention() {
+      const result = await pool.query<{ value: unknown }>('SELECT value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [AUDIT_RETENTION_KEY]);
+      const [newest] = result.rows;
+      return newest === undefined ? undefined : auditRetentionValueSchema.parse(newest.value);
     },
     async readSettingChanges() {
       const result = await pool.query<ChangeRow>(

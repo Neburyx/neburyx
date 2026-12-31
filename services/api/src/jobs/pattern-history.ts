@@ -1,3 +1,4 @@
+import type { ReadRetention } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Task } from './tasks.js';
 
@@ -21,8 +22,8 @@ export interface PatternHistoryStore {
 export interface PatternHistoryDeps {
   readonly store: PatternHistoryStore;
   readonly logger: FastifyBaseLogger;
-  /** The days the audit trail is kept: the history goes at the same age. */
-  readonly retentionDays: number;
+  /** The retention of the audit trail, read at each run: the history goes at the same age. */
+  readonly retention: ReadRetention;
   /** A version 7 id for the event the database writes. */
   readonly newId: () => string;
 }
@@ -30,13 +31,15 @@ export interface PatternHistoryDeps {
 /** Removes the pattern history that has passed the retention, in every install. Safe to run twice and at the same moment: a row is removed once, and a run that removes nothing records nothing. */
 async function purgePatternHistory(deps: PatternHistoryDeps): Promise<void> {
   let count: number;
+  let retention;
   try {
-    count = await deps.store.purgeExpiredPatternHistory(deps.retentionDays, deps.newId(), 'purge');
+    retention = await deps.retention();
+    count = await deps.store.purgeExpiredPatternHistory(retention.days, deps.newId(), 'purge');
   } catch {
     deps.logger.error({ event: 'pattern.history_purge_failed', code: FAILURE_CODE }, 'the expired pattern history could not be removed');
     throw new PatternHistoryError();
   }
-  deps.logger.info({ event: 'pattern.history_purged', count }, 'expired pattern history removed');
+  deps.logger.info({ event: 'pattern.history_purged', count, retentionDays: retention.days, retentionOrigin: retention.origin }, 'expired pattern history removed');
 }
 
 export function patternHistoryTask(deps: PatternHistoryDeps): Task {
