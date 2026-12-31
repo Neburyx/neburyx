@@ -413,6 +413,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'GET /v1/admin/audit': 'only an Administrator is answered and no source is read; what a rule on that role hides there is proved below',
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
   'GET /v1/admin/settings': 'the feature switches of the console: hold no type name',
+  'GET /v1/admin/policies/limits': 'the limits of a source, their versions and the names of the accounts that saved them: hold no type name',
   'PUT /v1/admin/settings/:key': 'a feature switch of the console: holds no type name',
   'GET /v1/me/preferences': 'display preferences: hold no type name',
   'PUT /v1/me/preferences': 'display preferences: hold no type name',
