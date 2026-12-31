@@ -137,6 +137,8 @@ const NOT_RUN_HERE: Readonly<Record<string, string>> = {
   'DELETE /v1/patterns/:id': REACHES_SOURCE,
   'GET /v1/evidence-packs/:id': 'the pack read refuses with its own reason when the grant is gone (`pack-routes.ts`); not run end to end here',
   'GET /v1/evidence-packs/:id/download': 'the pack download refuses with its own reason when the grant is gone (`pack-routes.ts`); not run end to end here',
+  'GET /v1/admin/policies/limits': 'reads no source; that a source with no grant answers as one that is not configured is proved in `registry/admin-limits.test.ts`, with the refusal of every other role',
+  'GET /v1/admin/audit': 'reads no source; that no event of a source with no grant is shown is proved in `audit/admin-view.integration.test.ts`, and the refusal of every other role in `audit/admin-view-route.test.ts`',
 };
 
 /** Routes of a person that name no source and read none, with the reason. */
@@ -163,6 +165,8 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/agent/investigations/:id/runs/:runId/result': RUN_REFUSED,
   'POST /v1/agent/investigations/:id/runs/:runId/cancel': RUN_REFUSED,
   'GET /v1/exports/:id': OWN_WORK,
+  'GET /v1/admin/settings': 'the switches of the console: who is refused is proved in `identity/admin-settings.integration.test.ts`',
+  'PUT /v1/admin/settings/:key': 'writes a switch of the console: who is refused, and that nothing is then written, is proved in `identity/admin-settings.integration.test.ts`',
 };
 
 function plain(answer: { readonly statusCode: number; readonly body: string; readonly headers: Readonly<Record<string, unknown>> }) {

@@ -444,14 +444,16 @@ describe('an upgrade of a database that migrate has not brought up to date', () 
   const NEEDS_MIGRATE = 'the mapping file has type rules and the database schema is behind this version: run neburyx migrate first\n';
   const NO_AUDIT_STORE = 'the audit store cannot take a write (missing-function): the database must hold the audit_events table and the audit_append function (run neburyx migrate) and the application login must be allowed to run it\n';
 
-  /** A database as release 0.2.2 left it: its migrations end before the audit trail that is written through a function. */
-  async function ofRelease022(): Promise<TestDatabase> {
+  async function migratedBefore(first: string): Promise<TestDatabase> {
     const directory = mkdtempSync(join(folder, 'release-'));
-    cpSync(SHIPPED, directory, { recursive: true, filter: (source) => !/^\d{4}-/u.test(basename(source)) || basename(source) < '0035' });
+    cpSync(SHIPPED, directory, { recursive: true, filter: (source) => !/^\d{4}-/u.test(basename(source)) || basename(source) < first });
     const database = await postgres.newDatabase();
     await migrate(database, directory);
     return database;
   }
+
+  /** A database as release 0.2.2 left it: its migrations end before the audit trail that is written through a function. */
+  const ofRelease022 = () => migratedBefore('0035');
 
   it('does not start on the database of release 0.2.2 without a rule, at the audit store, and starts once migrate has run', async () => {
     const database = await ofRelease022();
@@ -472,10 +474,8 @@ describe('an upgrade of a database that migrate has not brought up to date', () 
     expect(await startOn(database, fileText(RULE))).toEqual(STARTED);
   });
 
-  it('starts without a rule where only the table of the record is missing, is not ready, and is ready once migrate has run, without a restart', async () => {
-    const database = await installed();
-    await rows(database.ownerUrl, 'DROP TABLE recorded_type_rules');
-    await rows(database.ownerUrl, "DELETE FROM kysely_migration WHERE name = '0050-recorded-type-rules'");
+  it('starts without a rule on a database from before the table of the record, is not ready, and is ready once migrate has run, without a restart', async () => {
+    const database = await migratedBefore('0050');
     const file = written(fileText(undefined));
     const openSourceGate = (_options: SourceGateOptions): SourceGate => ({ ...testSourceGate(loadMappingFile(file), { executor: serverExecutor() }), close: () => Promise.resolve() });
     const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...START_ENV }, undefined, { ...BUILD, openSourceGate, startJobRunner: () => Promise.resolve(undefined), startupProblem: () => undefined });
@@ -488,6 +488,7 @@ describe('an upgrade of a database that migrate has not brought up to date', () 
     expect(await ready()).toEqual([503, 'pending']);
     await migrate(database);
     expect(await ready()).toEqual([200, 'ok']);
+    expect(await rows(database.ownerUrl, "SELECT to_regclass('recorded_type_rules') IS NOT NULL AS record, to_regclass('settings') IS NOT NULL AS settings")).toEqual([{ record: true, settings: true }]);
     await stopApi(result);
   });
 });
