@@ -39,6 +39,8 @@ export interface RequestRelease {
    * person as `ACCESS_DENIED`.
    */
   releaseOwnChange(): Promise<void>;
+  /** For the answer to a change the person made that ended their own sessions, which holds only what they sent it: released without another look, as they can no longer be read. */
+  releaseOwnEnd(): void;
   /** The action the refusal of a lost source is recorded under, in place of the one of the request's first read. */
   actsAs(action: string): void;
   /** Whether a look of this request has refused it. */
@@ -205,6 +207,10 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
       answersDenied(reason, sourceId) {
         const state = stateOf(request);
         if (state !== undefined) state.denied = { reason, sourceId };
+      },
+      releaseOwnEnd() {
+        const state = stateOf(request);
+        if (state !== undefined) state.released = true;
       },
       async releaseOwnChange() {
         const state = stateOf(request);

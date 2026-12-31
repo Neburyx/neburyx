@@ -6,7 +6,7 @@ import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 
 const admin = me({ identityMode: 'user_based' });
-const person: DirectoryUser = { id: 'person-1', name: 'Taylor Reed', email: 'taylor.reed@example.test', role: 'investigator', status: 'active', lastActiveAt: null, signInName: 'taylor', locked: false, breakGlass: false, sources: [] };
+const person: DirectoryUser = { id: 'person-1', name: 'Taylor Reed', email: 'taylor.reed@example.test', role: 'investigator', status: 'active', lastActiveAt: null, signInName: 'taylor', locked: false, breakGlass: false, version: 1, sources: [] };
 
 const stored = (over: Partial<AdminUserGrantsResponse> = {}): AdminUserGrantsResponse => ({
   userId: 'person-1', role: 'investigator', disabled: false, version: 4, keptElsewhere: false,

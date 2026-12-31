@@ -58,6 +58,9 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'invite-used': { message: 'The invite was already used.', retryable: false },
   'invite-closed': { message: 'The invite is no longer open.', retryable: false },
   'invite-open': { message: 'An invite for this sign-in name is still open. Revoke it or wait until it expires.', retryable: false },
+  'stale-version': { message: 'This account changed since it was shown. Reload it and make your change again.', retryable: false },
+  'account-disabled': { message: 'This account is disabled: enable it before changing its role.', retryable: false },
+  'last-administrator': { message: 'At least one active Administrator is required.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

@@ -3,6 +3,7 @@ import { grantAccess, listGrants, revokeAccess } from '@neburyx/ee-policy/testin
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { maskValue } from '../gate/redact/mask.js';
+import { held } from '../testing/held-row.js';
 import { baseSource } from '../testing/mapping.js';
 import { MODES, useInstallations, type Installation, type Mode, type Session } from '../testing/installation.js';
 
@@ -35,22 +36,6 @@ const failure = (answer: { statusCode: number; json: () => unknown }) => {
 };
 const grantsOf = (site: Installation, id: string) => site.sql('SELECT source_id, view_sensitive, granted_by FROM source_grants WHERE user_id = $1 ORDER BY source_id', [id]);
 const events = (site: Installation, id: string) => site.sql("SELECT actor_id, actor_role, source_id, detail FROM audit_events WHERE action = 'admin.grants.update' AND resource_ref = $1 AND actor_role = 'administrator' ORDER BY source_id", [id]);
-/** Holds the row of one person while `act` starts the saves that then wait on it, and lets them go once `waiting` of them do. */
-async function held<Answer>(site: Installation, userId: string, waiting: number, act: () => Promise<Answer>[], change?: string): Promise<Answer[]> {
-  const holder = new pg.Client({ connectionString: site.database.ownerUrl });
-  const watcher = new pg.Client({ connectionString: site.database.adminUrl });
-  await Promise.all([holder.connect(), watcher.connect()]);
-  try {
-    await holder.query('BEGIN');
-    await holder.query(change ?? 'SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [userId]);
-    const pending = act();
-    await expect.poll(async () => (await watcher.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rowCount, { timeout: 10_000 }).toBe(waiting);
-    await holder.query('COMMIT');
-    return await Promise.all(pending);
-  } finally {
-    await Promise.all([holder.end(), watcher.end()]);
-  }
-}
 const sourcesOf = async (site: Installation, session: Session): Promise<string[]> => {
   const answer = await site.call(session, { method: 'GET', url: '/v1/me' });
   expect(answer.statusCode, answer.body).toBe(200);

@@ -122,6 +122,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because('its event is written in the transaction that saves the limits, which needs Postgres; identity/source-limits.integration.test.ts pins the event', 'PUT /v1/admin/policies/limits', 'admin.limits.update'),
   ...because('it needs a signed-in Administrator and a configured model; settings/connection-test.test.ts pins the events', 'POST /v1/admin/ai-data/connection-test', 'ai.connection.test_attempted', 'ai.connection.test'),
   ...because(NEEDS_SIGN_IN_TABLES, 'PUT /v1/admin/users/:id/grants', 'admin.grants.update'),
+  ...because(NEEDS_SIGN_IN_TABLES, 'PUT /v1/admin/users/:id/role', 'user.role.changed'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users', 'user.invite'),
   ...because(NEEDS_SIGN_IN_TABLES, 'GET /v1/admin/invites', 'user.invite.list'),
   ...because(NEEDS_SIGN_IN_TABLES, 'DELETE /v1/admin/invites/:id', 'user.invite.revoke'),
@@ -820,7 +821,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
     exportFiles: idleExportDeps().files,
     // the export download sits with the routes that need a gate
     gate: testSourceGate(mapping, { seams }).gate,
-    identity: { ...local.identity, directoryAccountKind: async () => 'ordinary' as const, personGrants: { read: async () => ({ role: 'viewer', disabled: false, version: 1, grants: [] }), save: async () => ({ outcome: 'saved' as const, version: 2 }) }, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
+    identity: { ...local.identity, directoryAccountKind: async () => 'ordinary' as const, personGrants: { read: async () => ({ role: 'viewer', disabled: false, version: 1, grants: [] }), save: async () => ({ outcome: 'saved' as const, version: 2 }) }, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, version: 1, grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
     server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
     mapping: { ...mapping, auth: local.auth },
     store: memoryStoreWith({ sources }),

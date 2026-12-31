@@ -104,7 +104,7 @@ export async function signedInForAdminUsers(context: BrowserContext) {
   await signedInForOverview(context);
   await grantsOfAccounts(context);
   const source = (index: number) => ({ sourceId: `source-${index}`, name: `risk-investigations-sandbox-${index}`, viewSensitive: index === 0 });
-  const account = (index: number, over: object = {}) => ({ id: `0192f000-0000-7000-8000-${String(index).padStart(12, '0')}`, name: 'Maximiliana Featherstonehaugh-Vanterpool of the Regional Investigations Unit', email: 'maximiliana.featherstonehaugh-vanterpool@investigations.example.test', role: 'investigator', status: 'active', lastActiveAt: '2026-10-30T10:18:00.000Z', signInName: 'maximiliana.featherstonehaugh', locked: false, breakGlass: false, sources: Array.from({ length: 6 }, (_, at) => source(at)), ...over });
+  const account = (index: number, over: object = {}) => ({ id: `0192f000-0000-7000-8000-${String(index).padStart(12, '0')}`, name: 'Maximiliana Featherstonehaugh-Vanterpool of the Regional Investigations Unit', email: 'maximiliana.featherstonehaugh-vanterpool@investigations.example.test', role: 'investigator', status: 'active', lastActiveAt: '2026-10-30T10:18:00.000Z', signInName: 'maximiliana.featherstonehaugh', locked: false, breakGlass: false, version: 1, sources: Array.from({ length: 6 }, (_, at) => source(at)), ...over });
   await context.route((url) => url.pathname === '/v1/admin/users', (route) => {
     const after = new URL(route.request().url()).searchParams.get('cursor') === 'continuation';
     const items = after ? [account(3, { name: 'Jordan Pike', email: null, role: null, status: 'disabled', lastActiveAt: null, signInName: 'jordan.pike', sources: [] })] : [account(1), account(2, { name: 'Taylor Reed', email: 'taylor.reed@example.test', role: 'viewer', locked: true, signInName: 'taylor.reed' })];
@@ -179,7 +179,7 @@ export async function signedInForInvites(context: BrowserContext) {
     invite(4, { email: 'sam.okafor@example.test', signInName: 'sam.okafor', expiresAt: '2026-02-27T09:00:00.000Z', expired: true }),
     invite(3, { email: 'dana.cho@example.test', expiresAt: '2026-03-01T11:12:00.000Z', expired: true, usedAt: '2026-02-28T11:12:00.000Z' }),
   ];
-  const account = (number: number, name: string, role: string) => ({ id: `0192f000-0000-7000-8000-${String(number).padStart(12, '0')}`, name, email: `${name.toLowerCase().replace(' ', '.')}@example.test`, role, status: 'active', lastActiveAt: '2026-03-01T10:18:00.000Z', signInName: name.toLowerCase().replace(' ', '.'), locked: false, breakGlass: false, sources: [{ sourceId: 'demo', name: 'demo', viewSensitive: false }] });
+  const account = (number: number, name: string, role: string) => ({ id: `0192f000-0000-7000-8000-${String(number).padStart(12, '0')}`, name, email: `${name.toLowerCase().replace(' ', '.')}@example.test`, role, status: 'active', lastActiveAt: '2026-03-01T10:18:00.000Z', signInName: name.toLowerCase().replace(' ', '.'), locked: false, breakGlass: false, version: 1, sources: [{ sourceId: 'demo', name: 'demo', viewSensitive: false }] });
   const accounts = [account(1, 'Avery Quinn', 'administrator'), account(2, 'Taylor Reed', 'investigator'), account(3, 'Jordan Pike', 'viewer')];
   await context.route((url) => url.pathname === '/v1/admin/users', (route) => {
     if (route.request().method() !== 'POST') return route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items: accounts, total: { value: 3, quality: 'exact', scope: 'users' }, openInvites: 2, nextCursor: null } });

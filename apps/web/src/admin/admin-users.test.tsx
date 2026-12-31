@@ -8,7 +8,7 @@ import { ownPath } from '../sign-in/return-address.js';
 
 const admin = me({ identityMode: 'user_based' });
 
-const user = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => ({ id, name: `Person ${id}`, email: `${id}@example.test`, role: 'investigator', status: 'active', lastActiveAt: null, signInName: `person.${id}`, locked: false, breakGlass: false, sources: [], ...over });
+const user = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => ({ id, name: `Person ${id}`, email: `${id}@example.test`, role: 'investigator', status: 'active', lastActiveAt: null, signInName: `person.${id}`, locked: false, breakGlass: false, version: 1, sources: [], ...over });
 const sso = (...items: DirectoryUser[]): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'sso', items: items.map((item) => ({ ...item, signInName: null })), total: { value: items.length, quality: 'exact', scope: 'users' }, nextCursor: null } });
 const reply = (...items: DirectoryUser[]): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'user_based', items, total: { value: items.length, quality: 'exact', scope: 'users' }, nextCursor: null } });
 

@@ -419,6 +419,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'GET /v1/admin/audit': 'only an Administrator is answered and no source is read; what a rule on that role hides there is proved below',
   'GET /v1/admin/users/:id/grants': 'source ids and aliases with what a person holds: reads no source and holds no type name',
   'PUT /v1/admin/users/:id/grants': 'changes grants and answers a version: holds no type name',
+  'PUT /v1/admin/users/:id/role': 'changes a role and answers a version: holds no type name',
   'POST /v1/admin/users': 'answers an invite and its link: holds no type name',
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
   'GET /v1/admin/ai-data': 'the model and destinations of the AI features: hold no type name',

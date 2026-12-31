@@ -22,6 +22,8 @@ export const directoryUserSchema = z.strictObject({
   /** Whether an active local account is locked out of sign-in now; the lock's time is not given. */
   locked: z.boolean(),
   breakGlass: z.boolean(),
+  /** Raised by each change of the account's role or status; a change is made against it. */
+  version: z.number().int().positive(),
   sources: z.array(directorySourceSchema),
 });
 

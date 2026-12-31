@@ -45,7 +45,7 @@ export async function userDirectoryPage(deps: Deps, { principal, traceId, query 
   // a renamed or removed last account has moved in the order, so what follows it is no longer the rest of the list
   if (after !== undefined && (read.anchorName === undefined || mark(after, read.anchorName) !== position?.['mark'])) throw new AppError('CURSOR_INVALIDATED');
   // the sources of a row are taken from the caller's own list, so that a grant the store returned beyond it is in no answer
-  const items = read.accounts.slice(0, limit).map(({ id, name, email, role, status, lastActiveAt, signInName, locked, breakGlass, grants }) => ({
+  const items = read.accounts.slice(0, limit).map(({ id, name, email, role, status, lastActiveAt, signInName, locked, breakGlass, version, grants }) => ({
     id,
     name,
     email,
@@ -55,6 +55,7 @@ export async function userDirectoryPage(deps: Deps, { principal, traceId, query 
     signInName,
     locked,
     breakGlass,
+    version,
     sources: sources.flatMap((source) => grants.filter((grant) => grant.sourceId === source.id).map(({ viewSensitive }) => ({ sourceId: source.id, name: source.name, viewSensitive }))),
   }));
   const last = items.at(-1);

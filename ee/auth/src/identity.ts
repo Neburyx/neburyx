@@ -1,4 +1,5 @@
 import { accessTotals } from './accounts/access-totals.js';
+import { createAccountChanges } from './accounts/account-changes.js';
 import { directoryAccountKind, userDirectory } from './accounts/user-directory.js';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -246,6 +247,10 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     userDirectory: async (request) => {
       if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) throw new Error('account storage is unavailable');
       return userDirectory(database.pool, mode, issuer, request);
+    },
+    accountChanges: () => {
+      if (mode !== 'user_based' || consolePool === undefined || writer === undefined) return undefined;
+      return createAccountChanges({ pool: consolePool, writer });
     },
     userInvites: () => {
       if (mode !== 'user_based' || database === undefined || consolePool === undefined || writer === undefined) return undefined;

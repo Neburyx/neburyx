@@ -26,6 +26,7 @@ const RULES_PROVED = [
   'POST /v1/auth/logout',
   'POST /v1/me/password',
   'PUT /v1/admin/users/:id/grants',
+  'PUT /v1/admin/users/:id/role',
   'POST /v1/admin/users',
   'GET /v1/admin/invites',
   'DELETE /v1/admin/invites/:id',
@@ -172,6 +173,14 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const send = await signedIn(PASSWORDS.reset);
     const version = Number((await api.sql('SELECT grants_version FROM users WHERE id = $1', [id]))[0]?.['grants_version']);
     const saved = await send(`/v1/admin/users/${id}/grants`, { expectedVersion: version, changes: [{ sourceId: 'demo', held: true, sensitive: false }] }, 'PUT');
+    expect(saved.statusCode, saved.body).toBe(200);
+  });
+  await record('PUT /v1/admin/users/:id/role', ['user.role.changed'], async () => {
+    const colleague = '0192f000-0000-7000-8000-0000000000c1';
+    await api.sql("INSERT INTO users (id, issuer, subject, display_name, email, role, status) VALUES ($1, 'local', 'colleague', $2, $3, 'viewer', 'active')", [colleague, marked('colleague'), EMAIL]);
+    const send = await signedIn(PASSWORDS.reset);
+    const [held] = await api.sql('SELECT account_version FROM users WHERE id = $1', [colleague]);
+    const saved = await send(`/v1/admin/users/${colleague}/role`, { role: 'investigator', expectedVersion: Number(held?.['account_version']) }, 'PUT');
     expect(saved.statusCode, saved.body).toBe(200);
   });
   await record('POST /v1/admin/users', ['user.invite'], async () => {

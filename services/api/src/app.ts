@@ -79,6 +79,7 @@ import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
 import { adminOverview } from './overview/admin-overview.js';
+import { saveRole } from './directory/account-changes.js';
 import { personGrants, savePersonGrants } from './directory/person-grants.js';
 import { inviteUser, invitesPage, revokeConsoleInvite } from './directory/invites.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
@@ -440,7 +441,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/overview' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === '/v1/admin/invites' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants') reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/overview' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === '/v1/admin/invites' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants' || request.routeOptions.url === '/v1/admin/users/:id/role') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -930,6 +931,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // a change of the caller's own grants has moved their access: the answer names no source, and leaves only if they are still an Administrator
     if (request.params.id.toLowerCase() === principal.id.toLowerCase()) await release.of(request).releaseOwnChange();
     return saved;
+  });
+
+  app.put<{ Params: { id: string } }>('/v1/admin/users/:id/role', { config: { permission: 'principal' } }, async (request) => {
+    const principal = await consoleAdministrator(request);
+    const { answer, changed } = await saveRole(options.identity?.accountChanges?.(), { principal, traceId: request.id, personId: request.params.id, body: request.body, confirm: beforeWriteOf(request) });
+    // the caller's own sessions went with the change: nothing is left to look at them with
+    if (changed && request.params.id.toLowerCase() === principal.id.toLowerCase()) release.of(request).releaseOwnEnd();
+    return answer;
   });
 
   app.post('/v1/admin/users', { config: { permission: 'principal' } }, async (request) => {

@@ -426,6 +426,17 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('GET', `/v1/admin/users/${NO_ID}/grants`), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get(`/v1/admin/users/${NO_ID}/grants`))],
   },
+  'PUT /v1/admin/users/:id/role': {
+    success: [
+      signed('with the Administrator role', 200, [privileged('user.role.changed')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql("INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, 'local', $2, 'Morgan Example', 'viewer', 'active')", [id, `morgan.${id}`]);
+        return { method: 'PUT', url: `/v1/admin/users/${id}/role`, payload: { role: 'investigator', expectedVersion: 1 } };
+      }),
+    ],
+    refusal: [unsigned('PUT', `/v1/admin/users/${NO_ID}/role`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'PUT', url: `/v1/admin/users/${NO_ID}/role`, payload: {} }))],
+  },
   'PUT /v1/admin/users/:id/grants': {
     success: [
       signed('with the Administrator role', 200, [privileged('admin.grants.update')], async (world) => {

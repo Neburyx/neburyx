@@ -792,6 +792,7 @@ export interface DirectoryAccount {
   readonly signInName: string | null;
   readonly locked: boolean;
   readonly breakGlass: boolean;
+  readonly version: number;
   /** The person's grants on the sources the request named, and on no other. */
   readonly grants: readonly { readonly sourceId: string; readonly viewSensitive: boolean }[];
 }
@@ -876,6 +877,26 @@ export interface UserInvitesStore {
   issue(request: InviteIssue): Promise<InviteIssued>;
   list(request: InviteListRequest): Promise<InviteListRead>;
   revoke(request: { readonly id: string; readonly actorId: string; readonly traceId: string; readonly confirm: () => Promise<void> }): Promise<InviteRevoked>;
+}
+
+export interface RoleChange {
+  readonly personId: string;
+  readonly actorId: string;
+  readonly traceId: string;
+  readonly role: 'administrator' | 'investigator' | 'viewer';
+  readonly expectedVersion: number;
+  /** The look at the caller, taken while their account is held. */
+  readonly confirm: () => Promise<void>;
+}
+
+/** `unchanged`: the account already has the role, and nothing was written. `not-recorded`: nothing was changed. */
+export type RoleChanged =
+  | { readonly outcome: 'saved' | 'unchanged'; readonly version: number }
+  | { readonly outcome: 'refused'; readonly refusal: 'unknown-person' | 'account-disabled' | 'stale-version' | 'last-administrator' | 'not-allowed' | 'not-recorded' };
+
+/** The changes an Administrator makes to the accounts of a user-based deployment; each and its audit event are stored in one transaction. */
+export interface AccountChangesStore {
+  setRole(change: RoleChange): Promise<RoleChanged>;
 }
 
 export interface DirectoryRequest {
@@ -973,6 +994,7 @@ export interface ProfileExtension {
   readonly personGrants?: PersonGrantsStore;
   /** Undefined where people do not sign in with accounts of the deployment's own, and before the stores are open. */
   readonly userInvites?: () => UserInvitesStore | undefined;
+  readonly accountChanges?: () => AccountChangesStore | undefined;
   /** Read once, after `configure`, from the sign-in code alone: the policy that decides every request when an identity mode is set. A start with a mode and without it is refused; with no mode it is never read, and the Community policy answers. */
   readonly policyProvider?: (context: PolicyContext) => PolicyProvider | undefined;
   /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */

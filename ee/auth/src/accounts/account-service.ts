@@ -2,6 +2,7 @@ import { TransactionNotCommittedError, type AuditSink, type AuditTransaction } f
 import type pg from 'pg';
 import { inTransaction } from '../database.js';
 import { revokeSessions } from '../sessions/store.js';
+import { lockAdministrators } from './administrators.js';
 import { lockSignInName, normalizeSignInName } from './sign-in-name.js';
 
 export interface AccountServiceDependencies {
@@ -49,9 +50,6 @@ interface AccountRow {
 
 const ACCOUNT = 'SELECT id, issuer, subject, login_name, break_glass, display_name, role, status, updated_at FROM users';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// changes that could leave no Administrator run one after another; taken after the name's lock, never before it
-const ADMINISTRATORS_LOCK = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-const ADMINISTRATORS_KEY = JSON.stringify(['active-administrators']);
 const OTHER_ADMINISTRATORS = `SELECT 1 FROM users WHERE status = 'active' AND role = 'administrator' AND NOT (issuer = 'local' AND subject = 'local') AND id <> $1 LIMIT 1`;
 
 type Target = 'active' | 'disabled';
@@ -123,7 +121,7 @@ export function createAccountService({ pool, writer, newId }: AccountServiceDepe
     // a name is locked before anything is read; an account named another way has its name read first, which never changes
     const name = selector.by === 'name' ? selector.value : ((await matching(client, selector))[0]?.login_name ?? undefined);
     if (name !== undefined) await lockSignInName(client, name);
-    await client.query(ADMINISTRATORS_LOCK, [ADMINISTRATORS_KEY]);
+    await lockAdministrators(client);
 
     let found = await matching(client, selector, true);
     // a name no active account has may still be held by an invite, which disabling the name takes back

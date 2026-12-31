@@ -16,6 +16,7 @@ interface Row {
   sign_in_name: string | null;
   locked: boolean;
   break_glass: boolean;
+  account_version: number;
   grants: DirectoryAccount['grants'] | null;
 }
 
@@ -40,7 +41,7 @@ async function bounded<T>(pool: pg.Pool, timeoutMs: number | undefined, read: (q
 /** One statement, so the page, the total and the anchor are of one state of the accounts. */
 export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, { after, limit, readable, activeSince, timeoutMs }: DirectoryRequest): Promise<DirectoryRead> {
   const text = `WITH listed AS (
-       SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, u.last_active_at,
+       SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, u.account_version, u.last_active_at,
               CASE WHEN $1::text = 'user_based' THEN u.login_name END AS sign_in_name,
               $1::text = 'user_based' AND u.status = 'active' AND COALESCE(c.locked_until > now(), false) AS locked
          FROM users u
@@ -49,7 +50,7 @@ export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', i
      ), anchor AS (
        SELECT break_glass, display_name, id FROM listed WHERE id = $3::uuid
      )
-     SELECT counted.total, counted.active, counted.anchor_name, counted.open_invites, page.id, page.display_name, page.email, page.role, page.status, page.last_active_at, page.sign_in_name, page.locked, page.break_glass,
+     SELECT counted.total, counted.active, counted.anchor_name, counted.open_invites, page.id, page.display_name, page.email, page.role, page.status, page.last_active_at, page.sign_in_name, page.locked, page.break_glass, page.account_version,
             (SELECT json_agg(json_build_object('sourceId', g.source_id, 'viewSensitive', g.view_sensitive))
                FROM source_grants g WHERE g.user_id = page.id AND g.source_id = ANY($5::text[])) AS grants
        FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
@@ -67,7 +68,7 @@ export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', i
   const answer = await bounded(pool, timeoutMs, (queries) => queries.query<Row>(text, values));
   const [first] = answer.rows;
   if (first === undefined) throw new Error('the directory read answered nothing');
-  const accounts = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, role: row.role, status: row.status, lastActiveAt: row.last_active_at?.toISOString() ?? null, signInName: row.sign_in_name, locked: row.locked, breakGlass: row.break_glass, grants: row.grants ?? [] }]));
+  const accounts = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, role: row.role, status: row.status, lastActiveAt: row.last_active_at?.toISOString() ?? null, signInName: row.sign_in_name, locked: row.locked, breakGlass: row.break_glass, version: row.account_version, grants: row.grants ?? [] }]));
   return { mode, total: first.total, ...(first.open_invites === null ? {} : { openInvites: first.open_invites }), ...(activeSince === undefined ? {} : { active: first.active }), accounts, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
 }
 
