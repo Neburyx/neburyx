@@ -1,3 +1,15 @@
+/* the wrapper only scopes the heading: the sign-in badge sits beside the title here, as drawn */
+.admin-users {
+  display: contents;
+}
+
+.admin-users .page-title .page-tag {
+  margin-left: 0;
+  border-color: var(--color-accent-surface);
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
+}
+
 .admin-user-list {
   overflow-x: auto;
   border: var(--border-width) solid var(--color-border);
@@ -24,8 +36,17 @@
 }
 
 .admin-user-list thead th {
+  background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-weight: var(--font-weight-medium);
+}
+
+.admin-user-list .admin-user-viewed {
+  background: var(--color-accent-surface);
+}
+
+.admin-user-viewed .admin-user-name {
+  font-weight: var(--font-weight-semibold);
 }
 
 .admin-user-list tbody th {
@@ -58,6 +79,8 @@
 
 .admin-users-total {
   margin: 0;
+  padding-bottom: var(--space-8);
+  border-bottom: 2px solid var(--color-accent);
   color: var(--color-accent);
   font-weight: var(--font-weight-medium);
 }
@@ -123,6 +146,7 @@
 }
 
 .admin-role-permissions thead th {
+  background: var(--color-surface-muted);
   color: var(--color-text-muted);
 }
 

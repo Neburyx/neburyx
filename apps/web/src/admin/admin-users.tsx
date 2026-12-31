@@ -27,10 +27,10 @@ function LastActive({ at }: { readonly at: string | null }) {
   );
 }
 
-function Row({ user, userBased, onView }: { readonly user: DirectoryUser; readonly userBased: boolean; readonly onView: (opener: HTMLButtonElement) => void }) {
+function Row({ user, userBased, viewed, onView }: { readonly user: DirectoryUser; readonly userBased: boolean; readonly viewed: boolean; readonly onView: (opener: HTMLButtonElement) => void }) {
   const status = shownStatus(user);
   return (
-    <tr>
+    <tr className={viewed ? 'admin-user-viewed' : undefined}>
       <th scope="row">
         <span className="admin-user-name">{user.name}</span>
         <span className="admin-user-email">{user.breakGlass ? USERS_COPY.breakGlassLine : user.email ?? USERS_COPY.noEmail}</span>
@@ -146,6 +146,7 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
                 key={user.id}
                 user={user}
                 userBased={userBased}
+                viewed={user === person}
                 onView={(button) => {
                   opener.current = button;
                   setViewed(user.id);
@@ -199,9 +200,9 @@ export function AdminUsers() {
   // another person or another role reads the directory afresh and keeps nothing of the last one
   const version = JSON.stringify([me.data.principal.id, me.data.identityMode, me.data.principal.role, me.data.sources]);
   return (
-    <>
+    <div className="admin-users">
       <PageHeading title={USERS_COPY.title} source={null} focused {...(me.data.identityMode === 'none' ? {} : { description: PAGE_LINES[me.data.identityMode] })} {...(me.data.identityMode === 'user_based' ? { tag: USERS_COPY.userBased } : {})} />
       <Directory key={version} />
-    </>
+    </div>
   );
 }
