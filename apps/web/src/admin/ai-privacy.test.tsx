@@ -426,3 +426,77 @@ describe('the exports row of the retention card', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the assistant thread row of the retention card', () => {
+  const threads = (over: Partial<NonNullable<AdminSettingsResponse['threadRetention']>> = {}): NonNullable<AdminSettingsResponse['threadRetention']> => ({ rule: 'clear', origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, ...over });
+  const keeping = () => threads({ rule: 'keep', origin: 'console', saved: 'keep', version: 2 });
+  const cleared = () => threads({ origin: 'console', saved: 'clear', version: 3 });
+  const list = () => screen.findByRole<HTMLSelectElement>('combobox', { name: 'Assistant threads' });
+
+  async function open(read: AdminSettingsResponse['threadRetention'], answer = read, put = vi.fn(() => Promise.resolve({ ok: true as const, value: answer as NonNullable<typeof answer> }))) {
+    const { client } = reading([ok(settings({ threadRetention: read })), ok(settings({ threadRetention: answer }))]);
+    renderApp('/admin/ai-privacy', { ...client, putThreadRetention: put });
+    await screen.findByRole('heading', { name: 'Features' });
+    return put;
+  }
+
+  it('is absent where the answer holds no chat rule', async () => {
+    await open(undefined);
+    expect(screen.queryByRole('combobox', { name: 'Assistant threads' })).toBeNull();
+  });
+
+  it('saves keep without asking twice, and then says which closes it applies to', async () => {
+    const put = await open(threads(), keeping());
+    expect((await list()).value).toBe('clear');
+    expect(screen.queryByText('Only investigations closed from now on keep their chats.')).toBeNull();
+    await userEvent.selectOptions(await list(), 'keep');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(put).toHaveBeenCalledWith({ value: 'keep', expectedVersion: 1 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText('Only investigations closed from now on keep their chats.')).toBeTruthy();
+  });
+
+  it('asks before clearing, sends nothing when cancelled, and sends the version it asked against', async () => {
+    const put = await open(keeping(), cleared());
+    await userEvent.selectOptions(await list(), 'clear');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clear assistant chats at a close?' });
+    expect(dialog.textContent).toContain('will be deleted now and cannot be restored');
+    expect(dialog.textContent).not.toMatch(/\d/);
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(put).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(await list());
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete kept chats' }));
+    expect(put).toHaveBeenCalledWith({ value: 'clear', expectedVersion: 2 });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull());
+  });
+
+  it('keeps the choice and says why when the change was not recorded', async () => {
+    const put = vi.fn(() => Promise.resolve({ ok: false as const, failure: { code: 'AUDIT_UNAVAILABLE' as const, message: 'The change was not recorded.', retryable: true, traceId: 'synthetic' } }));
+    await open(threads(), threads(), put as never);
+    await userEvent.selectOptions(await list(), 'keep');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not save the setting.');
+    expect((await list()).value).toBe('keep');
+  });
+
+  it('shows the deployment value, locked, and names what is saved here', async () => {
+    await open(threads({ rule: 'keep', origin: 'deployment', saved: 'clear', version: 2, changeable: false }));
+    expect((await list()).disabled).toBe(true);
+    expect((await list()).value).toBe('keep');
+    expect(screen.getByText('Set in the deployment settings. Saved here: Clear when the investigation closes, which applies when the deployment setting is removed.')).toBeTruthy();
+  });
+
+  it('shows no list while the saved rule cannot be read', async () => {
+    await open(threads({ rule: null, origin: null, savedUnreadable: true, changeable: false }));
+    expect(screen.queryByRole('combobox', { name: 'Assistant threads' })).toBeNull();
+    expect(screen.getByText(/so no investigation can be closed or archived/)).toBeTruthy();
+  });
+
+  it('lists a saved change in words', async () => {
+    renderApp('/admin/ai-privacy', reading([ok(settings({ changes: [{ key: 'retention.assistant_threads', version: 2, from: 'clear', to: 'keep', by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }] }))]).client);
+    expect(await screen.findByText('Assistant thread retention: Clear when the investigation closes → Keep with the investigation')).toBeTruthy();
+  });
+});

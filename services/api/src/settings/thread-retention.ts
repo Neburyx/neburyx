@@ -1,4 +1,4 @@
-import type { AuditTransaction, ThreadRetention } from '@neburyx/contracts';
+import type { AuditTransaction, ThreadRetention, ThreadRetentionSetting } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SettingsStore } from '../db/settings-repository.js';
 import { AppError } from '../errors.js';
@@ -49,4 +49,19 @@ export function chatsAtClose({ pinned, store, logger }: ThreadRetentionDeps): Ch
       }
     },
   };
+}
+
+/** The rule as the console shows it: who decides it, what is saved, and the version a change is made from. */
+export async function threadRetentionSetting({ pinned, store }: Pick<ThreadRetentionDeps, 'pinned' | 'store'>): Promise<ThreadRetentionSetting> {
+  let saved: { readonly version: number; readonly rule: ThreadRetention } | undefined;
+  let unreadable = false;
+  try {
+    saved = await store.readSavedThreadRetention();
+  } catch {
+    unreadable = true;
+  }
+  const rule = pinned ?? (unreadable ? null : (saved?.rule ?? 'clear'));
+  const origin = pinned !== undefined ? 'deployment' : unreadable ? null : saved === undefined ? 'default' : 'console';
+  // a saved value that cannot be read has no version to change from
+  return { rule, origin, saved: saved?.rule ?? null, savedUnreadable: unreadable, version: saved?.version ?? 1, changeable: pinned === undefined && !unreadable };
 }

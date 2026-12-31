@@ -15,6 +15,7 @@ import { ChangedElsewhere } from './changed-elsewhere.js';
 import { ModelCard } from './ai-model-card.js';
 import { DayRetentionRow, DELETED_WORDS, EXPORT_WORDS, daysOf } from './day-retention-row.js';
 import { RetentionCard } from './retention-card.js';
+import { THREAD_RULE_NAMES, ThreadRetentionRow } from './thread-retention-row.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 
@@ -219,11 +220,13 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
     <div className="ai-privacy" {...{ [DIALOG_BEHIND_ATTRIBUTE]: '' }}>
       <ModelCard
         settings={items}
+        threadRetention={settings.threadRetention?.rule ?? null}
         features={<Features items={items} onSaved={(item) => setSaved((held) => ({ ...held, [item.key]: item }))} reload={reload} />}
         retention={
           <RetentionCard retention={settings.retention} reload={reload}>
             <DayRetentionRow words={DELETED_WORDS} setting={settings.deletedRetention} reload={reload} />
             <DayRetentionRow words={EXPORT_WORDS} setting={settings.exportRetention} reload={reload} />
+            {settings.threadRetention === undefined ? null : <ThreadRetentionRow setting={settings.threadRetention} reload={reload} />}
           </RetentionCard>
         }
         changes={
@@ -236,7 +239,11 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
               {settings.changes.map((change) => (
                 <ChangeRow key={`${change.key} ${change.version}`} by={change.by} at={change.at}>
                   <li>
-                    {change.key === 'retention.audit_days' || change.key === 'retention.exports_days' || change.key === 'retention.deleted_investigations_days' ? (
+                    {change.key === 'retention.assistant_threads' ? (
+                      <>
+                        {SETTING_NAMES[change.key]}: {THREAD_RULE_NAMES[change.from]} → {THREAD_RULE_NAMES[change.to]}
+                      </>
+                    ) : change.key === 'retention.audit_days' || change.key === 'retention.exports_days' || change.key === 'retention.deleted_investigations_days' ? (
                       <>
                         {SETTING_NAMES[change.key]}: {daysOf(change.from)} → {daysOf(change.to)}
                       </>
@@ -292,7 +299,7 @@ export function AiPrivacy() {
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
   return (
     <>
-      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on, where their data goes and how long audit events, deleted investigations and export files are kept. Keys are never shown." />
+      <PageHeading title="AI and privacy" source={null} focused description="Which AI features are on, where their data goes and how long records are kept. Keys are never shown." />
       <Settings key={me.data.principal.id} />
     </>
   );

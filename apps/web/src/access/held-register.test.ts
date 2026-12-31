@@ -131,6 +131,7 @@ const APP = [
   'putAdminSetting',
   'putAuditRetention',
   'putDayRetention',
+  'putThreadRetention',
   'getSources',
   'getProfile',
   'listTemplates',

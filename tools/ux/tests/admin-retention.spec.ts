@@ -51,3 +51,36 @@ test('the restore window and the export retention are saved from their own rows,
     ['retention.exports_days', { value: 30, expectedVersion: 1 }],
   ]);
 });
+
+test('keeping chats is saved at once, and going back to clearing them is confirmed, by keyboard', async ({ page, context }) => {
+  await signedInForAiPrivacy(context);
+  const sent: unknown[] = [];
+  await context.route((url) => url.pathname === '/v1/admin/settings/retention.assistant_threads', (route) => {
+    const body = route.request().postDataJSON() as { value: string; expectedVersion: number };
+    sent.push(body);
+    return route.fulfill({ json: { rule: body.value, origin: 'console', saved: body.value, savedUnreadable: false, version: body.expectedVersion + 1, changeable: true } });
+  });
+  await page.goto('/admin/ai-privacy');
+  const list = page.getByRole('combobox', { name: 'Assistant threads' });
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await expect(list).toHaveValue('clear');
+  await list.selectOption('keep');
+  await save.click();
+  await expect(page.getByText('Only investigations closed from now on keep their chats.')).toBeVisible();
+  await expect(save).toBeHidden();
+
+  await list.selectOption('clear');
+  await save.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Clear assistant chats at a close?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toBeFocused();
+  expect(sent).toHaveLength(1);
+
+  await save.click();
+  await dialog.getByRole('button', { name: 'Delete kept chats' }).click();
+  await expect(list).toBeFocused();
+  await expect(save).toBeHidden();
+  expect(sent).toEqual([{ value: 'keep', expectedVersion: 1 }, { value: 'clear', expectedVersion: 2 }]);
+});

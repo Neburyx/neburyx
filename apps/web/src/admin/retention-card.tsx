@@ -32,7 +32,7 @@ export function RetentionCard({ retention: read, reload, children }: Props) {
   const [confirming, setConfirming] = useState<{ readonly value: number; readonly from: number }>();
   const asked = useRef(false);
   const select = useRef<HTMLSelectElement>(null);
-  const { retention, unsaved, stale, saving, failed, busy, choose, discard, save } = useRetentionChoice({ read, put: (body) => client.putAuditRetention(body), reload });
+  const { retention, unsaved, stale, saving, failed, busy, choose, discard, save } = useRetentionChoice({ read, valueOf: (held) => held.days, put: (body) => client.putAuditRetention(body), reload });
   const { days, origin, version, changeable } = retention;
 
   // back to the list once the dialog is gone: until then the page behind it takes no focus

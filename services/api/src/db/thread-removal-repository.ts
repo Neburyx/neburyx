@@ -20,16 +20,33 @@ export interface ThreadRemovalStore {
   removeKeptChats(removal: KeptChatRemoval): Promise<number>;
 }
 
-const hasKeptChats = async (pool: pg.Pool | pg.PoolClient): Promise<boolean> =>
-  (await pool.query<{ present: boolean }>("SELECT to_regprocedure('assistant_remove_kept_chats(integer)') IS NOT NULL AS present")).rows[0]?.present === true;
+export interface AssistantChatPresence {
+  /** Whether this database holds the assistant's chats at all. */
+  hasAssistantChats(): Promise<boolean>;
+}
 
-export function createThreadRemovalStore(pool: pg.Pool): ThreadRemovalStore {
+const HAS_REMOVAL = "SELECT to_regprocedure('assistant_remove_kept_chats(integer)') IS NOT NULL AS present";
+/** The largest batch the function's parameter takes. */
+const EVERY_ONE = 2_147_483_647;
+
+const hasKeptChats = async (pool: pg.Pool): Promise<boolean> => (await pool.query<{ present: boolean }>(HAS_REMOVAL)).rows[0]?.present === true;
+
+/** The removal on the transaction of the save that makes the rule clear, which holds the rule's exclusive lock. Every investigation that waits is taken at once: nothing is saved unless all of it goes. */
+export async function removeKeptChatsOn(transaction: AuditTransaction): Promise<number> {
+  const found = (await transaction.query(HAS_REMOVAL, [])) as { rows: { present: boolean }[] };
+  if (found.rows[0]?.present !== true) return 0;
+  const result = (await transaction.query('SELECT assistant_remove_kept_chats($1) AS removed', [EVERY_ONE])) as { rows: { removed: number }[] };
+  return result.rows[0]?.removed ?? 0;
+}
+
+export function createThreadRemovalStore(pool: pg.Pool): ThreadRemovalStore & AssistantChatPresence {
   const settings = createSettingsStore(pool);
   return {
     async keptChatsExist() {
       if (!(await hasKeptChats(pool))) return false;
       return (await pool.query<{ waiting: boolean }>('SELECT EXISTS (SELECT assistant_waiting_kept_chats()) AS waiting')).rows[0]?.waiting === true;
     },
+    hasAssistantChats: () => hasKeptChats(pool),
     async removeKeptChats({ pinned, batch, beforeCommit }) {
       if (!(await hasKeptChats(pool))) return 0;
       const client = await pool.connect();

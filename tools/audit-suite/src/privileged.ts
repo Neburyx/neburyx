@@ -98,6 +98,7 @@ const disabledNothing = (row: string) => identity('account-commands', 'changes n
 
 /** The events that need no case here, by row and event: a test of their own has the database refuse that event. */
 const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[]>>>> = {
+  'PUT /v1/admin/settings/:key': { 'assistant.thread.removed': [identity('admin-settings', 'saves and removes nothing when the event %s cannot be written', "it.each(['admin.settings.update', 'assistant.thread.removed'])")] },
   'POST /v1/admin/audit/exports': {
     'audit.export.create': [auditExport('keeps no ready export when the database refuses its event')],
   },

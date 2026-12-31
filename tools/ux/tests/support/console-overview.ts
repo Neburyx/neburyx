@@ -148,6 +148,7 @@ export async function signedInForAiPrivacy(context: BrowserContext) {
     retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: '2026-12-30T10:00:00.000Z' },
     exportRetention: { days: 7, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true },
     deletedRetention: { days: 30, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true },
+    threadRetention: { rule: 'clear', origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true },
     changes: [{ key: 'features.summary', version: 2, from: true, to: false, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }],
   };
   const aiData: AdminAiDataResponse = {

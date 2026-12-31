@@ -1,5 +1,6 @@
 /** How an audit event is told in words: the same on the page and in the file made of it. */
 
+import { THREAD_RETENTION_KEY } from './thread-retention.js';
 import { AUDIT_RETENTION_KEY } from './audit-retention.js';
 import { DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY } from './day-retention.js';
 import type { SettingKey } from './admin-settings.js';
@@ -199,11 +200,12 @@ export const AUDIT_RESOURCE_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** The words for a console setting, on its page and in the audit log. */
-export const SETTING_NAMES: Readonly<Record<SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY | typeof DELETED_RETENTION_KEY, string>> = {
+export const SETTING_NAMES: Readonly<Record<SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY | typeof DELETED_RETENTION_KEY | typeof THREAD_RETENTION_KEY, string>> = {
   'features.ask': 'Ask',
   'features.summary': 'AI case summary',
   'features.assistant': 'Investigation assistant',
   [AUDIT_RETENTION_KEY]: 'Audit retention',
   [EXPORT_RETENTION_KEY]: 'Export retention',
   [DELETED_RETENTION_KEY]: 'Deleted investigation retention',
+  [THREAD_RETENTION_KEY]: 'Assistant thread retention',
 };

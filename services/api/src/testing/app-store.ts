@@ -177,6 +177,9 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     async readSavedThreadRetention() {
       return undefined;
     },
+    async hasAssistantChats() {
+      return false;
+    },
     async keptChatsExist() {
       return false;
     },

@@ -50,7 +50,7 @@ interface Props {
 export function DayRetentionRow({ words, setting: read, reload }: Props) {
   const client = useApiClient();
   const list = useRef<HTMLSelectElement>(null);
-  const { retention, unsaved, stale, saving, failed, choose, discard, save } = useRetentionChoice({ read, put: (body) => client.putDayRetention(words.key, body), reload });
+  const { retention, unsaved, stale, saving, failed, choose, discard, save } = useRetentionChoice({ read, valueOf: (held) => held.days, put: (body) => client.putDayRetention(words.key, body), reload });
   const { days, origin, version, changeable } = retention;
   const shown = unsaved?.value ?? days;
   return (

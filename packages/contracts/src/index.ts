@@ -21,6 +21,7 @@ export { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, AGENT_RUN_CAUSES, AGENT_RUN_DECISION
 export type { EvidencePackAccessAuditDetail, EvidencePackAuditDetail } from './audit.js';
 export { DAY_RETENTION_KEYS, DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY, MAX_DAY_RETENTION_DAYS, MIN_DAY_RETENTION_DAYS, dayRetentionValueSchema, type DayRetentionKey } from './day-retention.js';
 export { THREAD_RETENTION_KEY, threadRetentionValueSchema, type ThreadRetention } from './thread-retention.js';
+export { threadRetentionSettingSchema, threadRetentionWriteRequestSchema, type ThreadRetentionSetting, type ThreadRetentionWriteRequest } from './admin-settings.js';
 export { AUDIT_RETENTION_KEY, AUDIT_RETENTION_SETTING, DEFAULT_AUDIT_RETENTION_DAYS, MAX_AUDIT_RETENTION_DAYS, MIN_AUDIT_RETENTION_DAYS, auditRetentionValueSchema, parseAuditRetentionDays } from './audit-retention.js';
 export type { ReadRetention, RetentionInForce } from './audit-retention.js';
 export { EVIDENCE_PACK_REFUSAL_CAUSES, MAX_MAPPING_BYTES, MAX_SENSITIVE_FIELD_KEY, MAX_SENSITIVE_FIELD_KEYS, auditTransaction, isAuditLabel } from './audit.js';

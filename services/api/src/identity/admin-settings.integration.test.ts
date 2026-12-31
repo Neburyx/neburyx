@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { adminAiDataResponseSchema, adminSettingsResponseSchema } from '@neburyx/contracts';
+import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { MODES, useInstallations } from '../testing/installation.js';
 
@@ -413,5 +415,119 @@ describe('a change of a setting of the console', () => {
     expect([(await first).statusCode, second.statusCode].sort()).toEqual([200, 409]);
     expect(await rows(site)).toHaveLength(1);
     expect(await changeEvents(site)).toHaveLength(1);
+  });
+});
+
+describe('the chat retention of the console', () => {
+  const url = `${page.url}/retention.assistant_threads`;
+  const rule = (value: unknown, expectedVersion: number) => ({ method: 'PUT', url, payload: { value, expectedVersion } }) as const;
+  const savedRules = (site: Site) => site.sql("SELECT version, value FROM settings WHERE key = 'retention.assistant_threads' ORDER BY version");
+  const shownRule = async (site: Site, session: Awaited<ReturnType<typeof administrator>>) => adminSettingsResponseSchema.parse((await site.call(session, page)).json()).threadRetention;
+  const actions = async (site: Site) => (await site.sql("SELECT action, actor_id FROM audit_events WHERE action IN ('admin.settings.update', 'assistant.thread.removed') ORDER BY action"));
+
+  /** A closed investigation of another person with a chat that was kept, and an open one with a chat. */
+  async function chats(site: Site) {
+    const owner = await site.signIn(site.people.second);
+    const made: string[] = [];
+    for (const status of ['closed', 'open']) {
+      const investigation = randomUUID();
+      await site.sql("INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title) SELECT $1, id, 'i', $2, 'Synthetic' FROM sources ORDER BY id LIMIT 1", [investigation, owner.userId]);
+      if (status === 'closed') await site.sql("UPDATE investigations SET status = 'closed' WHERE id = $1", [investigation]);
+      await site.sql('INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES ($1, $2, $3, now(), now())', [randomUUID(), investigation, owner.userId]);
+      if (status === 'closed') await site.sql('INSERT INTO assistant_kept_investigations (investigation_id) VALUES ($1)', [investigation]);
+      made.push(investigation);
+    }
+    return { closed: made[0], open: made[1], left: async () => (await site.sql('SELECT investigation_id FROM assistant_threads')).map((row) => row['investigation_id']).sort(), both: [...made].sort() };
+  }
+
+  it.each(MODES)('is shown, saved as keep without touching a chat, and back to clear with the kept ones, in %s', async (mode) => {
+    const site = await install(mode);
+    const admin = await administrator(site);
+    const chat = await chats(site);
+    expect(await shownRule(site, admin)).toEqual({ rule: 'clear', origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true });
+
+    for (const value of ['delete', true, 30]) expect((await site.call(admin, rule(value, 1))).statusCode, String(value)).toBe(400);
+    expect((await site.call(admin, rule('clear', 1))).json()).toMatchObject({ rule: 'clear', origin: 'default', version: 1 });
+    expect(await savedRules(site)).toEqual([]);
+    expect(await chat.left()).toEqual(chat.both);
+
+    const keep = await site.call(admin, rule('keep', 1));
+    expect([keep.statusCode, keep.json()], keep.body).toEqual([200, { rule: 'keep', origin: 'console', saved: 'keep', savedUnreadable: false, version: 2, changeable: true }]);
+    expect(await chat.left()).toEqual(chat.both);
+    expect((await site.call(admin, rule('clear', 1))).statusCode).toBe(409);
+    expect(await chat.left()).toEqual(chat.both);
+
+    const clear = await site.call(admin, rule('clear', 2));
+    expect([clear.statusCode, clear.json()], clear.body).toEqual([200, { rule: 'clear', origin: 'console', saved: 'clear', savedUnreadable: false, version: 3, changeable: true }]);
+    expect(await chat.left()).toEqual([chat.open]);
+    expect(await actions(site)).toEqual([
+      { action: 'admin.settings.update', actor_id: admin.userId },
+      { action: 'admin.settings.update', actor_id: admin.userId },
+      { action: 'assistant.thread.removed', actor_id: admin.userId },
+    ]);
+    const body = adminSettingsResponseSchema.parse((await site.call(admin, page)).json());
+    expect(body.changes.map(({ key, from, to }) => [key, from, to])).toEqual([['retention.assistant_threads', 'keep', 'clear'], ['retention.assistant_threads', 'clear', 'keep']]);
+    const audit = await site.call(admin, { method: 'GET', url: '/v1/admin/audit' });
+    const listed = (audit.json().items as { action: string; details: unknown }[]).find(({ action }) => action === 'admin.settings.update');
+    expect(listed?.details).toEqual([{ field: 'settingBefore', value: 'keep' }, { field: 'settingAfter', value: 'clear' }, { field: 'settingVersion', value: 3 }]);
+  });
+
+  it.each(['admin.settings.update', 'assistant.thread.removed'])('saves and removes nothing when the event %s cannot be written', async (action) => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    const chat = await chats(site);
+    expect((await site.call(admin, rule('keep', 1))).statusCode).toBe(200);
+    await trigger(site, 'BEFORE', 'audit_events', `IF NEW.action = '${action}' THEN RAISE EXCEPTION 'refused by the test'; END IF;`);
+    const refused = await site.call(admin, rule('clear', 2));
+    expect([refused.statusCode, refused.json().error.code]).toEqual([503, 'AUDIT_UNAVAILABLE']);
+    expect(await savedRules(site)).toEqual([{ version: 2, value: 'keep' }]);
+    expect(await chat.left()).toEqual(chat.both);
+  });
+
+  it('is refused to everyone but an Administrator, and while the deployment sets it', async () => {
+    const site = await install('user_based', { env: { NEBURYX_ASSISTANT_THREAD_RETENTION: 'keep' } });
+    const admin = await administrator(site);
+    const chat = await chats(site);
+    const refused = await site.call(admin, rule('clear', 1));
+    expect([refused.statusCode, refused.json().error.details]).toEqual([409, { reason: 'setting-pinned' }]);
+    expect(await shownRule(site, admin)).toEqual({ rule: 'keep', origin: 'deployment', saved: null, savedUnreadable: false, version: 1, changeable: false });
+    await site.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [admin.userId]);
+    expect((await site.call(admin, rule('clear', 1))).statusCode).toBe(403);
+    expect(await savedRules(site)).toEqual([]);
+    expect(await chat.left()).toEqual(chat.both);
+  });
+
+  it('waits for a close that is reading the rule', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    // the lock a close holds, shared, from before it reads the rule until it commits
+    const closing = new pg.Client({ connectionString: site.database.appUrl });
+    await closing.connect();
+    await closing.query("BEGIN; SELECT pg_advisory_xact_lock_shared(hashtextextended('retention.assistant_threads', 0))");
+    let answered = false;
+    const save = site.call(admin, rule('keep', 1)).then((answer) => ((answered = true), answer));
+    await expect.poll(async () => (await site.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).length, { timeout: 5000, interval: 20 }).toBeGreaterThan(0);
+    expect([answered, await savedRules(site)]).toEqual([false, []]);
+    await closing.query('COMMIT');
+    await closing.end();
+    expect((await save).statusCode).toBe(200);
+  });
+
+  it('is absent, and cannot be saved, in a database that holds no assistant chats', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    await site.sql('DROP FUNCTION assistant_remove_kept_chats(integer)');
+    expect(await shownRule(site, admin)).toBeUndefined();
+    const answer = await site.call(admin, rule('keep', 1));
+    expect([answer.statusCode, answer.json().error.code]).toEqual([404, 'NOT_FOUND']);
+    expect(await savedRules(site)).toEqual([]);
+  });
+
+  it('keeps one of two changes of the same version', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    const answers = await Promise.all([site.call(admin, rule('keep', 1)), site.call(admin, rule('keep', 1))]);
+    expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 409]);
+    expect(await savedRules(site)).toHaveLength(1);
   });
 });

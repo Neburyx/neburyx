@@ -41,6 +41,7 @@ function recording(client: ApiClient) {
     postAdminInvite: (body, signal) => client.postAdminInvite(body, signal),
     getAdminInvites: (cursor, signal, issuedBy) => client.getAdminInvites(cursor, signal, issuedBy),
     revokeAdminInvite: (id, signal) => client.revokeAdminInvite(id, signal),
+    putThreadRetention: (body, signal) => client.putThreadRetention(body, signal),
     evidencePackStatus: (signal) => client.evidencePackStatus(signal),
     listEvidencePacks: (page, signal) => client.listEvidencePacks(page, signal),
     evidencePackSummary: (id, signal) => client.evidencePackSummary(id, signal),

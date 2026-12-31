@@ -5264,7 +5264,7 @@
       "put": {
         "operationId": "putAdminSetting",
         "summary": "Change one console setting, for a signed-in Administrator",
-        "description": "Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; the keys `retention.exports_days` and `retention.deleted_investigations_days` take a whole number of days from 1 to 365 and answer that retention; every other key takes `true` or `false` and answers the setting.",
+        "description": "Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.assistant_threads` takes `clear` or `keep`, answers the chat retention and is not found where the assistant keeps no chats; saving `clear` also deletes, in the same change, the chats kept for closed and archived investigations. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; the keys `retention.exports_days` and `retention.deleted_investigations_days` take a whole number of days from 1 to 365 and answer that retention; every other key takes `true` or `false` and answers the setting.",
         "parameters": [
           {
             "name": "key",
@@ -5278,7 +5278,8 @@
                 "features.assistant",
                 "retention.audit_days",
                 "retention.exports_days",
-                "retention.deleted_investigations_days"
+                "retention.deleted_investigations_days",
+                "retention.assistant_threads"
               ]
             }
           }
@@ -5297,6 +5298,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DayRetentionWriteRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ThreadRetentionWriteRequest"
                   }
                 ]
               }
@@ -5318,6 +5322,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DayRetentionSetting"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ThreadRetentionSetting"
                     }
                   ]
                 }
@@ -57750,6 +57757,8 @@
                               "added",
                               "removed",
                               "cleared",
+                              "threadRule",
+                              "ruleOrigin",
                               "clientAddress",
                               "settingBefore",
                               "settingAfter",
@@ -58443,6 +58452,9 @@
           "deletedRetention": {
             "$ref": "#/components/schemas/DayRetentionSetting"
           },
+          "threadRetention": {
+            "$ref": "#/components/schemas/ThreadRetentionSetting"
+          },
           "changes": {
             "maxItems": 10,
             "type": "array",
@@ -58596,6 +58608,54 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 365
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "from",
+                    "to",
+                    "version",
+                    "by",
+                    "at"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "const": "retention.assistant_threads"
+                    },
+                    "from": {
+                      "type": "string",
+                      "enum": [
+                        "clear",
+                        "keep"
+                      ]
+                    },
+                    "to": {
+                      "type": "string",
+                      "enum": [
+                        "clear",
+                        "keep"
+                      ]
                     },
                     "version": {
                       "type": "integer",
@@ -58945,6 +59005,96 @@
         },
         "required": [
           "version"
+        ],
+        "additionalProperties": false
+      },
+      "ThreadRetentionSetting": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clear",
+                  "keep"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deployment",
+                  "console",
+                  "default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clear",
+                  "keep"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savedUnreadable": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "changeable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rule",
+          "origin",
+          "saved",
+          "savedUnreadable",
+          "version",
+          "changeable"
+        ],
+        "additionalProperties": false
+      },
+      "ThreadRetentionWriteRequest": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "enum": [
+              "clear",
+              "keep"
+            ]
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2147483646
+          }
+        },
+        "required": [
+          "value",
+          "expectedVersion"
         ],
         "additionalProperties": false
       },

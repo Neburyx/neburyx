@@ -1,11 +1,12 @@
-import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse, type ThreadRetention } from '@neburyx/contracts';
+import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, threadRetentionSettingSchema, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse, type ThreadRetention } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { aiDataPolicyOf } from './ai-data.js';
-import { shownThreadRetention } from './thread-retention.js';
+import { shownThreadRetention, threadRetentionSetting } from './thread-retention.js';
 import { changeSetting } from './change.js';
 import { ADMIN_AI_CONNECTION_TEST_URL, createConnectionTestSlot, testConnection } from './connection-test.js';
 import type { SettingsStore } from '../db/settings-repository.js';
+import type { AssistantChatPresence } from '../db/thread-removal-repository.js';
 import { AppError } from '../errors.js';
 import { principalOf } from '../identity/request-principal.js';
 import { requireAdministrator } from '../investigations/oversight-list.js';
@@ -28,7 +29,7 @@ export interface SettingsRoutesDeps {
   /** Looks at the person again, as the last thing before a change is kept. */
   readonly beforeWriteOf: (request: FastifyRequest) => () => Promise<void>;
   readonly logger: FastifyBaseLogger;
-  readonly store: SettingsStore;
+  readonly store: SettingsStore & AssistantChatPresence;
   readonly enablement: AiEnablement;
   readonly configured: () => AiStatusResponse;
   /** Absent when no AI feature is part of this deployment. */
@@ -63,7 +64,8 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
     await requireConsole(deps, request);
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const [saved, changes, retention, exportRetention, deletedRetention] = await Promise.all([deps.store.readSettings(), deps.store.readSettingChanges(), shownRetention(deps.pinnedRetention, deps.store), shownDayRetention(deps, EXPORT_RETENTION_KEY), shownDayRetention(deps, DELETED_RETENTION_KEY)]);
-    return adminSettingsResponseSchema.parse({ items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), retention, exportRetention, deletedRetention, changes });
+    const threadRetention = (await deps.store.hasAssistantChats()) ? await threadRetentionSetting({ pinned: deps.pinnedThreadRetention, store: deps.store }) : undefined;
+    return adminSettingsResponseSchema.parse({ threadRetention, items: settingStates({ enablement: deps.enablement, configured: deps.configured(), saved }), retention, exportRetention, deletedRetention, changes });
   });
   app.get(ADMIN_AI_DATA_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
@@ -82,6 +84,6 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
   });
   app.put(`${ADMIN_SETTINGS_URL}/:key`, { config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
-    return z.union([adminSettingSchema, auditRetentionSettingSchema, dayRetentionSettingSchema]).parse(await changeSetting(deps, request));
+    return z.union([adminSettingSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, threadRetentionSettingSchema]).parse(await changeSetting(deps, request));
   });
 }

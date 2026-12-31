@@ -2,7 +2,7 @@ import { createPatternStore, type PatternStore } from './db/patterns-repository.
 import { createPreferenceStore, type PreferenceStore } from './db/preferences-repository.js';
 import { countTrail, listTrailChoices, listTrailEvents, listTrailMonths, liveInvestigations, type AuditViewStore } from './db/audit-view-repository.js';
 import { createSettingsStore, type SettingsStore } from './db/settings-repository.js';
-import { createThreadRemovalStore, type ThreadRemovalStore } from './db/thread-removal-repository.js';
+import { createThreadRemovalStore, type ThreadRemovalStore, type AssistantChatPresence } from './db/thread-removal-repository.js';
 import { createLookupApprovalStore, type LookupApprovalStore } from './db/lookup-approvals-repository.js';
 import type { AuditRetention, IdentityMode, ReadyChecks } from '@neburyx/contracts';
 import { createPool } from './db/pool.js';
@@ -30,7 +30,7 @@ import type { EffectiveRules } from './mapping/type-rules.js';
 import type { Deployment } from './identity/identity.js';
 import type { Principal } from './seams/seams.js';
 
-export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore, AuditViewStore, SettingsStore, ThreadRemovalStore {
+export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore, AuditViewStore, SettingsStore, ThreadRemovalStore, AssistantChatPresence {
   /**
    * Writes the first rows with this identity mode, and refuses a database that stores another one. This write and the ones below that take a `condition` ask it of the recorded type rules
    * in their own transaction, and write nothing where it throws.

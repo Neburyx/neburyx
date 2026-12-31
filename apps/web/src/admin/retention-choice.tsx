@@ -2,8 +2,8 @@ import { useRef, useState, type RefObject } from 'react';
 import { isServerFailure, type ApiFailure, type ApiResult } from '../api/client.js';
 import { useShellData } from '../shell/shell-data.js';
 
-interface Choice {
-  readonly value: number;
+interface Choice<V> {
+  readonly value: V;
   /** The version it was chosen on: a newer one in the answer means the newest has been read. */
   readonly from: number;
   /** A save of it came second: it waits for the newest to be read. */
@@ -11,36 +11,38 @@ interface Choice {
 }
 
 interface Held {
-  readonly days: number | null;
   readonly origin: 'deployment' | 'console' | 'default' | null;
   readonly savedUnreadable: boolean;
   readonly version: number;
   readonly changeable: boolean;
 }
 
-interface Source<T> {
+interface Source<T, V> {
   readonly read: T;
-  readonly put: (body: { value: number; expectedVersion: number }) => Promise<ApiResult<T>>;
+  /** The value in force; `null` when it cannot be read. */
+  readonly valueOf: (held: T) => V | null;
+  readonly put: (body: { value: V; expectedVersion: number }) => Promise<ApiResult<T>>;
   readonly reload: () => void;
 }
 
 /** A retention chosen in a list and held until it is saved, with what a save of it came to. */
-export function useRetentionChoice<T extends Held>({ read, put, reload }: Source<T>) {
+export function useRetentionChoice<T extends Held, V>({ read, valueOf, put, reload }: Source<T, V>) {
   const { refuseAdminRead } = useShellData();
   const [saved, setSaved] = useState<T>();
-  const [choice, setChoice] = useState<Choice>();
-  const [failed, setFailed] = useState<{ readonly value: number; readonly failure: ApiFailure }>();
+  const [choice, setChoice] = useState<Choice<V>>();
+  const [failed, setFailed] = useState<{ readonly value: V; readonly failure: ApiFailure }>();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   // what a save answered stands until a read of the settings holds it or something newer, or says that it no longer applies
   const retention = saved !== undefined && saved.version > read.version && !read.savedUnreadable && read.origin !== 'deployment' ? saved : read;
-  const { days, version, changeable } = retention;
+  const { version, changeable } = retention;
+  const current = valueOf(retention);
   // a choice that the newest version already holds, or that can no longer be saved, is gone
-  const unsaved = choice !== undefined && changeable && !(version > choice.from && days === choice.value) ? choice : undefined;
+  const unsaved = choice !== undefined && changeable && !(version > choice.from && current === choice.value) ? choice : undefined;
   if (choice !== undefined && unsaved === undefined) setChoice(undefined);
   const stale = unsaved?.refused === true && version <= unsaved.from;
 
-  async function save({ value, from }: Choice) {
+  async function save({ value, from }: Choice<V>) {
     // one save at a time: a second one while it runs sends nothing
     if (busy.current) return;
     busy.current = true;
@@ -74,9 +76,9 @@ export function useRetentionChoice<T extends Held>({ read, put, reload }: Source
     busy,
     save,
     /** A choice is held until it is saved: a list can change its value on every arrow key. */
-    choose(value: number) {
+    choose(value: V) {
       setFailed(undefined);
-      setChoice(value === days ? undefined : { value, from: version });
+      setChoice(value === current ? undefined : { value, from: version });
     },
     discard: () => setChoice(undefined),
   };

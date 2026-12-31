@@ -24,14 +24,14 @@ export interface SettingsStore {
   writeSetting(write: SettingWrite): Promise<SettingWriteOutcome>;
 }
 
-type ConsoleKey = SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY | typeof DELETED_RETENTION_KEY;
+type ConsoleKey = SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY | typeof DELETED_RETENTION_KEY | typeof THREAD_RETENTION_KEY;
 
 interface SettingWrite {
   readonly key: ConsoleKey;
-  readonly value: boolean | number;
+  readonly value: boolean | number | ThreadRetention;
   readonly expectedVersion: number;
   readonly userId: string;
-  readonly beforeCommit: (change: { readonly from: boolean | number; readonly version: number }, transaction: AuditTransaction) => Promise<void>;
+  readonly beforeCommit: (change: { readonly from: boolean | number | ThreadRetention; readonly version: number }, transaction: AuditTransaction) => Promise<void>;
 }
 
 /** `stale`: the key has another version by now. `unchanged`: the value asked for is the one in force, so nothing is written. */
@@ -54,25 +54,27 @@ const NUMBERS = {
 } as const;
 
 const isNumberKey = (key: ConsoleKey): key is keyof typeof NUMBERS => Object.hasOwn(NUMBERS, key);
-const valueSchemaOf = (key: ConsoleKey) => (isNumberKey(key) ? NUMBERS[key].schema : SETTING_VALUE_SCHEMAS[key]);
-/** What a key is before it is first changed: every switch is on. */
-const unsavedOf = (key: ConsoleKey): boolean | number => (isNumberKey(key) ? NUMBERS[key].unsaved : true);
+const valueSchemaOf = (key: ConsoleKey) => (key === THREAD_RETENTION_KEY ? threadRetentionValueSchema : isNumberKey(key) ? NUMBERS[key].schema : SETTING_VALUE_SCHEMAS[key]);
+/** What a key is before it is first changed: every switch is on, and chats are cleared. */
+const unsavedOf = (key: ConsoleKey): boolean | number | ThreadRetention => (key === THREAD_RETENTION_KEY ? 'clear' : isNumberKey(key) ? NUMBERS[key].unsaved : true);
 
 /** A change as the list shows it, or nothing for a retention change that cannot be read: it is left out, never shown with a made-up value. A switch row that cannot be read rejects the list. */
 function changeOf(row: ChangeRow): readonly SettingChange[] {
   const before = row.previous === null ? unsavedOf(row.key) : row.previous;
   const entry = { version: row.version, by: row.display_name, at: row.updated_at.toISOString() };
-  if (isNumberKey(row.key)) {
+  if (isNumberKey(row.key) || row.key === THREAD_RETENTION_KEY) {
     // only the first change was made from the default: nothing before a later one is a value that cannot be read
     if (row.previous === null && row.version !== 2) return [];
-    const from = NUMBERS[row.key].schema.safeParse(before);
-    const to = NUMBERS[row.key].schema.safeParse(row.value);
-    return from.success && to.success ? [{ ...entry, key: row.key, from: from.data, to: to.data }] : [];
+    const from = valueSchemaOf(row.key).safeParse(before);
+    const to = valueSchemaOf(row.key).safeParse(row.value);
+    return from.success && to.success ? [{ ...entry, key: row.key, from: from.data, to: to.data } as SettingChange] : [];
   }
   return [{ ...entry, key: row.key, from: SETTING_VALUE_SCHEMAS[row.key].parse(before), to: SETTING_VALUE_SCHEMAS[row.key].parse(row.value) }];
 }
 
 async function write(client: pg.PoolClient, { key, value, expectedVersion, userId, beforeCommit }: SettingWrite): Promise<SettingWriteOutcome> {
+  // a close reads the chat rule under the shared lock of this key, so a change of it and a close never cross
+  if (key === THREAD_RETENTION_KEY) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
   const held = await client.query<{ version: number; value: unknown }>('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [key]);
   const [newest] = held.rows;
   if ((newest?.version ?? 1) !== expectedVersion) return 'stale';
@@ -137,7 +139,7 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
          WHERE changed.key = ANY($1)
          ORDER BY changed.updated_at DESC, changed.version DESC
          LIMIT $2`,
-        [[...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY], SETTING_CHANGES_LIMIT],
+        [[...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, THREAD_RETENTION_KEY], SETTING_CHANGES_LIMIT],
       );
       return result.rows.flatMap(changeOf);
     },

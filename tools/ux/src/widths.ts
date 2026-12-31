@@ -9,6 +9,7 @@ export const AGENT_IMAGE = 'agent-image';
 export const WIDTH_DEPENDENT: readonly string[] = [
   'access-changed.spec.ts',
   'admin-audit.spec.ts',
+  'admin-retention.spec.ts',
   'ai-connection-test.spec.ts',
   'console-invites.spec.ts',
   'console-overview.spec.ts',

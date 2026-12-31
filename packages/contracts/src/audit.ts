@@ -1,3 +1,4 @@
+import { THREAD_RETENTION_KEY, threadRetentionValueSchema } from './thread-retention.js';
 import { AUDIT_RETENTION_KEY, auditRetentionValueSchema } from './audit-retention.js';
 import { adminLimitChangeSchema, adminLimitKeys } from './admin-limits.js';
 import { SETTING_KEYS } from './admin-settings.js';
@@ -443,6 +444,7 @@ const settingChangeAuditDetailSchema = z.union([
   z.strictObject({ key: z.literal(AUDIT_RETENTION_KEY), from: auditRetentionValueSchema, to: auditRetentionValueSchema, version: wholeCount }),
   z.strictObject({ key: z.literal(EXPORT_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, version: wholeCount }),
   z.strictObject({ key: z.literal(DELETED_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, version: wholeCount }),
+  z.strictObject({ key: z.literal(THREAD_RETENTION_KEY), from: threadRetentionValueSchema, to: threadRetentionValueSchema, version: wholeCount }),
 ]);
 
 /** A saved change of a source's query limits: the version it made, and each limit the person changed, before and after. */

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY, dayRetentionValueSchema } from './day-retention.js';
 import { AUDIT_RETENTION_KEY, auditRetentionValueSchema } from './audit-retention.js';
+import { THREAD_RETENTION_KEY, threadRetentionValueSchema } from './thread-retention.js';
 
 /** The AI features a deployment and the console can turn off. */
 export type AiFeature = 'ask' | 'summary' | 'assistant';
@@ -49,6 +50,7 @@ export const settingChangeSchema = z.union([
   z.strictObject({ key: z.literal(AUDIT_RETENTION_KEY), from: auditRetentionValueSchema, to: auditRetentionValueSchema, ...changedBy }),
   z.strictObject({ key: z.literal(EXPORT_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, ...changedBy }),
   z.strictObject({ key: z.literal(DELETED_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, ...changedBy }),
+  z.strictObject({ key: z.literal(THREAD_RETENTION_KEY), from: threadRetentionValueSchema, to: threadRetentionValueSchema, ...changedBy }),
 ]);
 export type SettingChange = z.infer<typeof settingChangeSchema>;
 
@@ -94,11 +96,33 @@ export const dayRetentionWriteRequestSchema = z.strictObject({
 });
 export type DayRetentionWriteRequest = z.infer<typeof dayRetentionWriteRequestSchema>;
 
+/** What a close does with the assistant's chats, as the console shows it. */
+export const threadRetentionSettingSchema = z.strictObject({
+  /** The rule in force; `null` when the saved value cannot be read and the deployment sets none. */
+  rule: threadRetentionValueSchema.nullable(),
+  origin: z.enum(['deployment', 'console', 'default']).nullable(),
+  /** What is saved here, also while the deployment's value is in force; `null` when nothing is saved or it cannot be read. */
+  saved: threadRetentionValueSchema.nullable(),
+  savedUnreadable: z.boolean(),
+  /** The version a change is made from: 1 while nothing is saved. */
+  version: z.number().int().positive(),
+  changeable: z.boolean(),
+});
+export type ThreadRetentionSetting = z.infer<typeof threadRetentionSettingSchema>;
+
+export const threadRetentionWriteRequestSchema = z.strictObject({
+  value: threadRetentionValueSchema,
+  expectedVersion: z.number().int().positive().max(2147483646),
+});
+export type ThreadRetentionWriteRequest = z.infer<typeof threadRetentionWriteRequestSchema>;
+
 export const adminSettingsResponseSchema = z.strictObject({
   items: z.array(adminSettingSchema).max(SETTING_KEYS.length),
   retention: auditRetentionSettingSchema,
   exportRetention: dayRetentionSettingSchema,
   deletedRetention: dayRetentionSettingSchema,
+  /** Absent where the assistant keeps no chats in this deployment. */
+  threadRetention: threadRetentionSettingSchema.optional(),
   changes: z.array(settingChangeSchema).max(SETTING_CHANGES_LIMIT),
 });
 export type AdminSettingsResponse = z.infer<typeof adminSettingsResponseSchema>;

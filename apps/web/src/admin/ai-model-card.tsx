@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, type ReactNode } from 'react';
-import type { AdminAiDataResponse, AdminSetting, AiDataFeature, AiTracing } from '@neburyx/contracts';
+import type { AdminAiDataResponse, AdminSetting, ThreadRetention, AiDataFeature, AiTracing } from '@neburyx/contracts';
 import { boundedRead } from '../api/read-wait.js';
 import { useApiClient } from '../api/client-context.js';
 import { useRequest } from '../api/use-request.js';
@@ -82,9 +82,10 @@ function Model({ policy, turnedOff, outcomes }: { readonly policy: AdminAiDataRe
   );
 }
 
-export function ModelCard({ settings, features, retention, changes }: { readonly settings: readonly AdminSetting[]; readonly features: ReactNode; readonly retention: ReactNode; readonly changes: ReactNode }) {
+export function ModelCard({ settings, threadRetention, features, retention, changes }: { readonly settings: readonly AdminSetting[]; readonly threadRetention: ThreadRetention | null; readonly features: ReactNode; readonly retention: ReactNode; readonly changes: ReactNode }) {
   const client = useApiClient();
-  const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminAiData(own), signal), [client]);
+  // what the card says of kept chats follows the rule, so it is read again when the rule changes
+  const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminAiData(own), signal), [client, threadRetention]);
   const { state, reload } = useRequest(load);
   const { refuseAdminRead } = useShellData();
   const answer = answeredData(state);
