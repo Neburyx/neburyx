@@ -65,7 +65,6 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
   'GET /v1/admin/settings': 'reads no source',
   'PUT /v1/admin/settings/:key': 'reads no source',
   'GET /v1/admin/audit': 'reads no source: the audit trail, from the application database only',
-  'POST /v1/admin/audit/exports': 'reads no source: the audit trail, from the application database only',
   'GET /v1/sources/:id/profile': 'reads no source',
   'GET /v1/templates': 'reads no source',
   'GET /v1/investigations': 'reads no source',
