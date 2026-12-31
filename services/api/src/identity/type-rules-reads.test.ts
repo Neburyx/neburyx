@@ -410,6 +410,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'POST /v1/auth/links/verify': 'sign-in: reads no source',
   'GET /v1/admin/sources': 'only an Administrator is answered, so the rule of this file hides nothing from whoever asks: its counts under a rule on the Administrator role are proved below',
   'GET /v1/admin/users': 'accounts and the names of sources: reads no source and holds no type name',
+  'GET /v1/admin/audit': 'only an Administrator is answered and no source is read; what a rule on that role hides there is proved below',
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
   'GET /v1/admin/settings': 'the feature switches of the console: hold no type name',
   'PUT /v1/admin/settings/:key': 'a feature switch of the console: holds no type name',
@@ -592,6 +593,33 @@ describe('the Administrator’s table of sources under a rule on the Administrat
     expect([summaryOf(table.body).keyedEntityTypes, summaryOf(open.body).keyedEntityTypes]).toEqual([1, 2]);
     // the name of the field that holds the password variable is not a value of the source
     expect(table.body.replace('"secretReference"', '')).not.toMatch(HIDDEN);
+  });
+});
+
+describe('the Administrator’s audit trail under a rule on the Administrator role', () => {
+  const recordedAs = (action: string, over: object) => ({ id: '0192f000-0000-7000-8000-0000000000a1', at: '2026-03-02T10:00:00.000000Z', actorId: '0192f000-0000-7000-8000-0000000000a2', actorName: 'Sam Synthetic', actorRole: 'investigator', action, result: 'success' as const, sourceId: 'demo', resourceType: null, resourceRef: null, resourceName: null, caseRef: null, detail: null, resourceIsLive: false, ...over });
+  const events = [recordedAs('sensitive.access', { detail: { sensitiveAccess: { fields: ['vault.secretCode'] } } }), recordedAs('ask.question', { resourceType: 'ask-intent', resourceRef: 'secret-holders' })];
+
+  it('leaves out every name of the mapping, and asks the store for no refused or denied event that could tell of a hidden type', async () => {
+    const file = written('ruled-audit', { administrator: RULE.investigator });
+    const openFile = written('open-audit', undefined);
+    const readUnder = async (rules: Recorded) => {
+      const asked: (readonly string[])[] = [];
+      const shared = database();
+      const store = Object.assign(shared.store, {
+        listTrailEvents: (query: { readonly restrictedSourceIds: readonly string[] }) => (asked.push(query.restrictedSourceIds), Promise.resolve(events)),
+        listTrailChoices: () => Promise.resolve({ actors: [], actions: [] }),
+      });
+      const reply = await answered('administrator', get('/v1/admin/audit'), { rules, database: { ...shared, store } });
+      expect(reply.status, reply.body).toBe(200);
+      return { body: reply.body, asked };
+    };
+    const ruledRead = await readUnder({ file, held: await recorded(file) });
+    const openRead = await readUnder({ file: openFile, held: await recorded(openFile) });
+    expect([ruledRead.asked, openRead.asked]).toEqual([[['demo']], [[]]]);
+    expect(openRead.body).toMatch(/vault\.secretCode/u);
+    expect(openRead.body).toContain('secret-holders');
+    expect(ruledRead.body).not.toMatch(HIDDEN);
   });
 });
 
