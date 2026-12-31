@@ -104,18 +104,7 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
   }
   // the last answer may name a source the person can no longer read, so none of it stays
   if (accessChanged) {
-    return (
-      <FailureBox
-        failure={failure}
-        retry={{
-          name: RETRY_NAMES.users,
-          run: () => {
-            reloadMe();
-            reload();
-          },
-        }}
-      />
-    );
+    return <FailureBox failure={failure} retry={{ name: RETRY_NAMES.users, run: reloadMe }} />;
   }
   if (failure !== undefined && (refused || answer === undefined)) return <FailureBox failure={failure} retry={{ name: RETRY_NAMES.users, run: refused ? reloadMe : reload }} />;
   if (answer === undefined) return <p role="status">{USERS_COPY.loading}</p>;

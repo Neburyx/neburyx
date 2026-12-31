@@ -236,11 +236,11 @@ describe('the Users and access page', () => {
   });
 
   it('reads the list again from the retry after a change of access', async () => {
-    const { reads } = openScripted(page([held], null, 1), moved, page([user('3')], null, 1), page([user('3')], null, 1));
+    const { reads } = openScripted(page([held], null, 1), moved, page([user('3')], null, 1));
     await userEvent.click(await screen.findByRole('button', { name: 'Refresh users' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Try again to read the users' }));
     expect(await screen.findByText('Person 3')).toBeTruthy();
-    expect(reads.length).toBeGreaterThan(2);
+    expect(reads).toHaveLength(3);
   });
 
   it('keeps the page reached when an earlier read answers late', async () => {
