@@ -209,6 +209,7 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
   return (
     <div className="ai-privacy">
       <ModelCard
+        settings={settings.items}
         features={<Features settings={settings} reload={reload} />}
         changes={
         <section className="ai-privacy-card" aria-labelledby="ai-changes-title">

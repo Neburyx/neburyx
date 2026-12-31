@@ -1,7 +1,7 @@
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import type { AdminAiDataResponse } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type { AdminAiDataResponse, AdminSetting } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 
@@ -137,6 +137,47 @@ describe('the Data sent to the model card', () => {
     const region = await sent();
     expect(within(region).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Ask']);
     expect(within(region).queryByText('Earlier turns used')).toBeNull();
+  });
+
+  it('says what a mask leaves, what the application keeps and what a later call holds', async () => {
+    show(ok(all));
+    const text = (await sent()).textContent ?? '';
+    for (const part of [
+      'A mask can leave part of a value: the first letter of each word of a name, the first letter of an email address, or the country code and last two digits of a phone number.',
+      'for the days NEBURYX_SUMMARY_RUN_RETENTION_DAYS sets.',
+      'for the days NEBURYX_ASSISTANT_RUN_RETENTION_DAYS sets.',
+      'Each person’s thread also keeps their questions and the answers',
+      'which of them are selected and which one the investigation was opened on',
+      'with the titles, IDs, properties and relationships of the elements in view.',
+      'An answer that is not accepted also gets back what was removed from it and why.',
+    ])
+      expect(text).toContain(part);
+  });
+
+  it('marks a feature that is set up and turned off in the console, and follows the switch', async () => {
+    const setting = (on: boolean, version: number): AdminSetting => ({ key: 'features.summary', on, available: on, reason: on ? null : 'console', origin: on ? 'default' : 'console', changeable: true, version, saved: on ? null : false });
+    let current = setting(true, 1);
+    const client: ApiClient = {
+      ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
+      getAdminSettings: async () => ({ ok: true, value: { items: [current], changes: [] } }),
+      putAdminSetting: async (_key, input) => {
+        current = setting(input.value, input.expectedVersion + 1);
+        return { ok: true, value: current };
+      },
+      getAdminAiData: async () => ok(all),
+    };
+    renderApp('/admin/ai-privacy', client);
+    const off = 'Turned off here: nothing is sent while it is off. When on, it sends:';
+    const region = await sent();
+    expect(within(region).queryByText(off)).toBeNull();
+    expect(screen.queryByText('Turned off here')).toBeNull();
+    await userEvent.click(screen.getByRole('switch', { name: 'AI case summary' }));
+    expect(await within(region).findByText(off)).toBeTruthy();
+    expect((await rows())[2]).toEqual(['AI case summary', 'model-s', 'Configured', 'Turned off here']);
+    expect(within(region).getAllByText(off)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('switch', { name: 'AI case summary' }));
+    await vi.waitFor(() => expect(within(region).queryByText(off)).toBeNull());
+    expect((await rows())[2]).toEqual(['AI case summary', 'model-s', 'Configured']);
   });
 
   it('says nothing is sent where no feature is set up', async () => {

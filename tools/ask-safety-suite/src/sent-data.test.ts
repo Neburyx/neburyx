@@ -53,6 +53,8 @@ async function summarize(rig: AssistantRig, replies: readonly string[], mask = f
 let token: string | undefined;
 
 const EDGE_KEY = JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'L-1']);
+/** The text of each result of a read a request of a tool step holds. */
+const toolResults = (body: string): string[] => (JSON.parse(body) as { messages: { content: unknown }[] }).messages.flatMap(({ content }) => (Array.isArray(content) ? (content as { type: string; content?: unknown }[]).filter((block) => block.type === 'tool_result').map((block) => JSON.stringify(block.content)) : []));
 const isStep = (body: string): boolean => 'tools' in (JSON.parse(body) as Record<string, unknown>);
 const stepsReplies = (tool: string, ...more: string[]): string[] => [route({ route: 'view' }), JSON.stringify({ tool, values: {} }), ...more, '{"done":true}', sentences('Widget W-1 is in view.')];
 
@@ -142,6 +144,15 @@ describe('what the assistant sends', () => {
   it('is recorded per call with the model, the instructions’ name, version and hash, the token counts and the run, and no text sent or received', async () => {
     const rig = await start({ threads: true });
     await rig.turn(FIRST, replies, { viewElementKeys: [KEY] });
+    await rig.threadWritten(1);
+    // beside the audit log, the application's own records keep what was sent and what came back, and the thread keeps the question and the answer
+    expect(rig.callText()).toContain('MARKFIRST');
+    expect(rig.callText()).toContain(REPLY);
+    expect(rig.threadText()).toContain('MARKFIRST');
+    expect(rig.threadText()).toContain(REPLY);
+    await rig.clearChat();
+    expect(rig.callText()).not.toContain('MARKFIRST');
+    expect(rig.threadText()).not.toContain('MARKFIRST');
     const calls = modelCalls(rig);
     expect(calls.length).toBeGreaterThan(1);
     for (const { ai } of calls) expect(Object.keys(ai).sort()).toEqual(['cacheReadTokens', 'cacheWriteTokens', 'modelRef', 'promptId', 'promptSha256', 'promptVersion', 'runId', 'tokensIn', 'tokensOut']);
@@ -190,15 +201,15 @@ describe('an identifier the mapping marks personal', () => {
 describe('what the assistant sends with a message', () => {
   const PROSE = 'MARKTYPED is Ana Silva linked? Call +1 415 555 0100.';
 
-  it('is the message as typed, the keys, types, IDs and relationships in view, the earlier titles, the person’s saved patterns without their condition values, and the operator’s classification instructions', async () => {
-    const rig = await start({ threads: true, classification: 'MARKCLASS choose.', moreEntities: [{ type: 'crate', label: 'Crate', stable_id: 'crateId', filterable: ['colour'] }], moreRelationships: [{ type: 'PACKED_IN', from: 'widget', to: 'crate' }] });
-    const saved = await rig.app.inject({ method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', name: 'MARKPATTERN makers', kind: 'definition', definition: { anchorType: 'widget', steps: [{ relationshipTypes: ['PACKED_IN'], direction: 'out', arrivesAt: 'crate', conditions: [{ op: 'eq', on: 'neighbor', property: 'colour', value: { kind: 'text', value: 'MARKCONDITION' } }] }] } } });
+  it('is the message as typed, the keys, types, IDs and relationships in view, which are selected and which the investigation was opened on, the earlier titles, the person’s saved patterns with the counts and time gaps of their steps and without their condition values, and the operator’s classification instructions', async () => {
+    const rig = await start({ threads: true, classification: 'MARKCLASS choose.', moreEntities: [{ type: 'crate', label: 'Crate', stable_id: 'crateId', filterable: ['colour'] }], moreRelationships: [{ type: 'PACKED_IN', from: 'widget', to: 'crate', observed_at: 'packedAt' }] });
+    const saved = await rig.app.inject({ method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', name: 'MARKPATTERN makers', kind: 'definition', definition: { anchorType: 'widget', steps: [{ relationshipTypes: ['PACKED_IN'], direction: 'out', arrivesAt: 'crate', conditions: [{ op: 'eq', on: 'neighbor', property: 'colour', value: { kind: 'text', value: 'MARKCONDITION' } }], fan: { atLeast: 9 } }, { relationshipTypes: ['PACKED_IN'], direction: 'in', arrivesAt: 'widget', conditions: [], after: 'previous', within: { hours: 7 } }] } } });
     expect(saved.statusCode, saved.body).toBeLessThan(300);
-    const over = { viewElementKeys: [KEY, EDGE_KEY] };
+    const over = { viewElementKeys: [KEY, EDGE_KEY], selectionKeys: [KEY] };
     await turnSent(rig, 'What is in view?', stepsReplies('view'), over);
     await rig.threadWritten(1);
     const [router = ''] = await turnSent(rig, PROSE, stepsReplies('view'), over);
-    for (const part of [PROSE, 'n1', 'widget', 'W-1', 'MADE_FROM', 'Earlier turns of this thread', NAME, 'MARKPATTERN makers', 'MARKCLASS choose.']) expect(router, part).toContain(part);
+    for (const part of [PROSE, 'n1', 'widget', 'W-1', 'MADE_FROM', 'Earlier turns of this thread', NAME, 'MARKPATTERN makers', 'no later than 7 hours after it', 'at least 9 neighbours', 'MARKCLASS choose.', '(selected)', '(anchor)']) expect(router, part).toContain(part);
     expect(router).not.toContain('MARKCONDITION');
     await rig.close();
   });
@@ -212,11 +223,31 @@ describe('what the assistant sends with a message', () => {
     await rig.close();
   });
 
+  it('is, for an answer with an attached summary, also the elements only the summary cites', async () => {
+    const rig = await start({ summary: true, stores: true, maxSteps: 1 });
+    await summarize(rig, [sentences('Widget W-2 is plainly listed.')], false, { ...WIDGET, stableId: 'W-2' });
+    const sent = await turnSent(rig, 'What is in view?', [route({ route: 'view' }), sentences('Widget W-1 is in view.')], { summaryToken: token });
+    expect(sent[0]).not.toContain('W-2');
+    expect(sent[1]).toContain('W-2');
+    await rig.close();
+  });
+
+  it('is, in a tool step after an answer that is not accepted, the conversation again with the model’s own reply and what was removed', async () => {
+    const rig = await start();
+    const answer = JSON.stringify({ sentences: [{ text: 'Widget W-1 is in view.', cites: ['n1'] }, { text: 'MARKREMOVED is linked.', cites: ['n9'] }] });
+    const steps = (await turnSent(rig, 'What is in view?', [route({ route: 'view' }), JSON.stringify({ tool: 'view', values: {} }), '{"done":true}', answer])).filter(isStep);
+    const last = steps.at(-1) ?? '';
+    expect(toolResults(last).join('\n')).toContain('ownerName');
+    for (const part of ['MARKREMOVED is linked.', 'removed']) expect(toolResults(last).at(-1), part).toContain(part);
+    expect(last).toContain('"type":"tool_use"');
+    await rig.close();
+  });
+
   it('is, for the overview, a request the product writes in place of the message', async () => {
     const rig = await start({ maxSteps: 1 });
     const sent = await turnSent(rig, 'MARKVERDICT is this owner laundering money?', [route({ route: 'refuse', cause: 'verdict' }), JSON.stringify({ sentences: [{ text: 'A widget is made from a gadget.', cites: ['e1'] }] })], { viewElementKeys: [KEY, EDGE_KEY] });
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toContain('Describe only what the elements in view are connected by');
+    for (const part of ['Describe only what the elements in view are connected by', 'title:', NAME, 'W-1', 'ownerName', 'MADE_FROM']) expect(sent[1], part).toContain(part);
     expect(sent[1]).not.toContain('MARKVERDICT');
     await rig.close();
   });
@@ -228,7 +259,8 @@ describe('what the assistant sends with a message', () => {
     expect(tools(read[0] ?? '{}').map((tool) => tool.name)).toEqual(expect.arrayContaining(['view', 'typology', 'ai-notes', 'ai-summary']));
     for (const tool of tools(read[0] ?? '{}')) expect(tool.description, tool.name).not.toBe('');
     for (const part of [NAME, 'ownerName', 'MARKDESCRIPTION']) expect(read.at(-1), part).toContain(part);
-    expect(read.at(-1)).toContain('MARKTYPOLOGY');
+    expect(read[0]).toContain('MARKTYPOLOGY');
+    expect(toolResults(read.at(-1) ?? '{}').at(-1)).toContain('MARKTYPOLOGY');
 
     const drafted = (await turnSent(rig, 'Draft a summary.', stepsReplies('ai-summary', sentences('Widget W-1 is drafted here.')))).filter(isStep);
     expect(drafted.at(-1)).toContain('drafted here');

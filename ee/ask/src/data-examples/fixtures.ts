@@ -1,3 +1,4 @@
+import { FULL_MASK } from '@neburyx/contracts';
 import type { AskPatternListing, AskSourceFolder, GraphEdge, GraphNode, SummaryReading, TypeDescriptions } from '@neburyx/contracts';
 
 /** What stands in an example where a file of the operator's stands in a real request. */
@@ -57,7 +58,7 @@ export const EXAMPLE_READING: SummaryReading = {
   nodes: [
     node('item', 'item-1', 'Example item', [
       { key: 'colour', value: 'blue', dataClass: 'text', masked: false },
-      { key: 'reference', value: '••••42', dataClass: 'text', masked: true },
+      { key: 'reference', value: FULL_MASK, dataClass: 'text', masked: true },
     ]),
     node('group', 'group-1', 'Example group', []),
   ],

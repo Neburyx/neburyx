@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, type ReactNode } from 'react';
-import type { AdminAiDataResponse, AiDataFeature, AiTracing } from '@neburyx/contracts';
+import type { AdminAiDataResponse, AdminSetting, AiDataFeature, AiTracing } from '@neburyx/contracts';
 import { boundedRead } from '../api/read-wait.js';
 import { useApiClient } from '../api/client-context.js';
 import { useRequest } from '../api/use-request.js';
@@ -25,7 +25,7 @@ function tracingText(tracing: AiTracing): string {
   }
 }
 
-function Model({ policy }: { readonly policy: AdminAiDataResponse['policy'] }) {
+function Model({ policy, turnedOff }: { readonly policy: AdminAiDataResponse['policy']; readonly turnedOff: ReadonlySet<AiDataFeature['feature']> }) {
   if (policy === null) return <p>No AI feature is part of this deployment.</p>;
   const { provider, features, tracing } = policy;
   return (
@@ -44,6 +44,7 @@ function Model({ policy }: { readonly policy: AdminAiDataResponse['policy'] }) {
           <dd>
             {item.model === null ? null : <span>{item.model}</span>}
             <span className="ai-privacy-state">{stateText(item.state)}</span>
+            {turnedOff.has(item.feature) ? <span className="ai-privacy-state">Turned off here</span> : null}
           </dd>
         </div>
       ))}
@@ -70,7 +71,7 @@ function Model({ policy }: { readonly policy: AdminAiDataResponse['policy'] }) {
   );
 }
 
-export function ModelCard({ features, changes }: { readonly features: ReactNode; readonly changes: ReactNode }) {
+export function ModelCard({ settings, features, changes }: { readonly settings: readonly AdminSetting[]; readonly features: ReactNode; readonly changes: ReactNode }) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminAiData(own), signal), [client]);
   const { state, reload } = useRequest(load);
@@ -89,6 +90,9 @@ export function ModelCard({ features, changes }: { readonly features: ReactNode;
       </>
     );
   const policy = answer?.policy ?? null;
+  const turnedOff = new Set(
+    (policy?.features ?? []).filter((item) => item.state === 'configured' && settings.some((setting) => setting.key === `features.${item.feature}` && setting.reason === 'console')).map((item) => item.feature),
+  );
   return (
     <>
       <div className="ai-privacy-main">
@@ -101,11 +105,11 @@ export function ModelCard({ features, changes }: { readonly features: ReactNode;
           ) : (
             <>
               {failure !== undefined ? <p>Last known model settings</p> : null}
-              <Model policy={answer.policy} />
+              <Model policy={answer.policy} turnedOff={turnedOff} />
             </>
           )}
         </section>
-        {policy === null ? null : <SentCard policy={policy} />}
+        {policy === null ? null : <SentCard policy={policy} turnedOff={turnedOff} />}
       </div>
       <div className="ai-privacy-side">
         {policy === null ? null : <ExamplesCard examples={policy.examples} />}

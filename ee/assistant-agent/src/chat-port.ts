@@ -23,8 +23,6 @@ export interface CallTrace {
   end(outcome: { readonly error?: unknown; readonly aborted: boolean; readonly failure?: { readonly code: string; readonly errorClass: string; readonly errorType?: string; readonly errorCode?: string } }): void;
 }
 
-/** The address of the service; a test points the model at a stub on the loopback address instead, and the environment's own base address is never used. */
-
 /** What the host says of the call a model serves: who asked, which prompt, and, if it keeps one, the record of each call. Nothing about the audit sink: the adapter holds it. */
 export interface ChatCallHook {
   /** Who asked and where the call belongs; read at each call, so one model can serve one turn. */
