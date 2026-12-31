@@ -10,6 +10,10 @@ interface Row {
   email: string | null;
   role: DirectoryAccount['role'];
   status: DirectoryAccount['status'];
+  last_active_at: Date | null;
+  sign_in_name: string | null;
+  locked: boolean;
+  break_glass: boolean;
   grants: DirectoryAccount['grants'] | null;
 }
 
@@ -17,12 +21,16 @@ interface Row {
 export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, { after, limit, readable }: DirectoryRequest): Promise<DirectoryRead> {
   const answer = await pool.query<Row>(
     `WITH listed AS (
-       SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass FROM users u
+       SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, u.last_active_at,
+              CASE WHEN $1::text = 'user_based' THEN u.login_name END AS sign_in_name,
+              $1::text = 'user_based' AND u.status = 'active' AND COALESCE(c.locked_until > now(), false) AS locked
+         FROM users u
+         LEFT JOIN local_credentials c ON c.user_id = u.id
         WHERE ${accountsOfMode(1, 2)}
      ), anchor AS (
        SELECT break_glass, display_name, id FROM listed WHERE id = $3::uuid
      )
-     SELECT counted.total, counted.anchor_name, page.id, page.display_name, page.email, page.role, page.status,
+     SELECT counted.total, counted.anchor_name, page.id, page.display_name, page.email, page.role, page.status, page.last_active_at, page.sign_in_name, page.locked, page.break_glass,
             (SELECT json_agg(json_build_object('sourceId', g.source_id, 'viewSensitive', g.view_sensitive))
                FROM source_grants g WHERE g.user_id = page.id AND g.source_id = ANY($5::text[])) AS grants
        FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total, (SELECT display_name FROM anchor) AS anchor_name) AS counted
@@ -37,6 +45,6 @@ export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', i
   );
   const [first] = answer.rows;
   if (first === undefined) throw new Error('the directory read answered nothing');
-  const accounts = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, role: row.role, status: row.status, grants: row.grants ?? [] }]));
+  const accounts = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, role: row.role, status: row.status, lastActiveAt: row.last_active_at?.toISOString() ?? null, signInName: row.sign_in_name, locked: row.locked, breakGlass: row.break_glass, grants: row.grants ?? [] }]));
   return { mode, total: first.total, accounts, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
 }

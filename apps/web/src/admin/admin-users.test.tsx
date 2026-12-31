@@ -8,7 +8,8 @@ import { ownPath } from '../sign-in/return-address.js';
 
 const admin = me({ identityMode: 'user_based' });
 
-const user = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => ({ id, name: `Person ${id}`, email: `${id}@example.test`, role: 'investigator', status: 'active', sources: [], ...over });
+const user = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => ({ id, name: `Person ${id}`, email: `${id}@example.test`, role: 'investigator', status: 'active', lastActiveAt: null, signInName: `person.${id}`, locked: false, breakGlass: false, sources: [], ...over });
+const sso = (...items: DirectoryUser[]): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'sso', items: items.map((item) => ({ ...item, signInName: null })), total: { value: items.length, quality: 'exact', scope: 'users' }, nextCursor: null } });
 const reply = (...items: DirectoryUser[]): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'user_based', items, total: { value: items.length, quality: 'exact', scope: 'users' }, nextCursor: null } });
 
 function open(person: MeResponse, answer: ApiResult<AdminUsersResponse> = reply(user('1'))) {
@@ -29,8 +30,8 @@ describe('the Users and access page', () => {
     open(admin, reply(user('1', { name: 'Maya Chen' }), user('2', { name: 'No Mail', email: null, role: null, status: 'disabled' })));
     const table = await screen.findByRole('table', { name: 'Users' });
     const [, first, second] = within(table).getAllByRole('row');
-    expect(first?.textContent).toBe('Maya Chen1@example.testInvestigatorActive—View access');
-    expect(second?.textContent).toBe('No MailNo emailNo roleDisabled—View access');
+    expect(first?.textContent).toBe('Maya Chen1@example.testperson.1InvestigatorActiveNever—View access');
+    expect(second?.textContent).toBe('No MailNo emailperson.2No roleDisabledNever—View access');
     expect(within(table).getAllByRole('button').map((button) => button.textContent)).toEqual(['View access', 'View access']);
     expect(within(table).queryByRole('link')).toBeNull();
     expect(screen.getByRole('link', { name: 'Users and access' }).getAttribute('aria-current')).toBe('page');
@@ -67,10 +68,10 @@ describe('the Users and access page', () => {
   });
 
   it('says where identity comes from in SSO mode', async () => {
-    open(me({ identityMode: 'sso' }), { ok: true, value: { mode: 'sso', items: [user('1')], total: { value: 1, quality: 'exact', scope: 'users' }, nextCursor: null } });
+    open(me({ identityMode: 'sso' }), sso(user('1')));
     expect(await screen.findByText('Roles and source grants. Identity and roles come from SSO.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'View access of Person 1' }));
-    expect(screen.getByRole('dialog').textContent).toContain('Identity from SSO · read-only');
+    expect(screen.getByRole('dialog').textContent).toContain('Identity and role from SSO · read-only');
   });
 
   it.each([
@@ -105,6 +106,39 @@ describe('the Users and access page', () => {
     await keys.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(view);
+  });
+
+  it('tells locked, disabled and active accounts apart and shows the last activity in UTC', async () => {
+    open(admin, reply(user('1', { locked: true }), user('2', { locked: true, status: 'disabled' }), user('3', { lastActiveAt: '2026-10-30T10:18:00.000Z' })));
+    const [, locked, disabled, active] = within(await screen.findByRole('table', { name: 'Users' })).getAllByRole('row');
+    expect(locked?.textContent).toContain('LockedNever');
+    expect(disabled?.textContent).toContain('DisabledNever');
+    expect(active?.textContent).toContain('Active30 Oct 202610:18 UTC');
+    expect(screen.getByText('User-based sign-in')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Sign-in name' })).toBeTruthy();
+  });
+
+  it('has no sign-in name or lock in SSO mode and offers no access view for the emergency account', async () => {
+    open(me({ identityMode: 'sso' }), sso(user('1'), user('2', { name: 'Emergency administrator', role: 'administrator', breakGlass: true })));
+    const [, , emergency] = within(await screen.findByRole('table', { name: 'Users' })).getAllByRole('row');
+    expect(screen.queryByRole('columnheader', { name: 'Sign-in name' })).toBeNull();
+    expect(screen.queryByText('User-based sign-in')).toBeNull();
+    expect(emergency?.textContent).toContain('Emergency administratorLocal account · break-glassBreak-glass');
+    expect(emergency?.textContent).toContain('Not editable');
+    expect(within(emergency as HTMLElement).queryByRole('button')).toBeNull();
+  });
+
+  it('shows what each role may do under the accounts', async () => {
+    open(admin);
+    const table = await screen.findByRole('table', { name: 'Role permissions' });
+    expect(within(table).getAllByRole('row').map((row) => row.textContent)).toEqual([
+      'PermissionAdministratorInvestigatorViewer',
+      'Explore✓Yes✓Yes✓Yes',
+      'Save✓Yes✓Yes—No',
+      'Export✓Yes✓Yes—No',
+      'View sensitive properties✓YesExplicit grant—No',
+      'Manage users✓Yes—No—No',
+    ]);
   });
 
   it('can be returned to after signing in', () => {

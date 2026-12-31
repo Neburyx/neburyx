@@ -1,4 +1,4 @@
-import { allowanceOf, CAPABILITIES, rolePolicyDecisionSchema, type Capability, type ResolvedPrincipal } from '@neburyx/contracts';
+import { allowanceOf, CAPABILITIES, ROLE_PERMISSIONS, rolePolicyDecisionSchema, type Capability, type ResolvedPrincipal, type RoleCell } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createRolePolicy } from './role-policy.js';
 
@@ -229,5 +229,23 @@ describe('the types a mapping hides from a role', () => {
   it('are said to be enforced only by a policy that was given them', () => {
     expect(ruled.enforcesTypeRules).toBe(true);
     expect(plain).not.toHaveProperty('enforcesTypeRules');
+  });
+});
+
+describe('the permissions table of the Users page', () => {
+  it('says for each role what this policy grants', async () => {
+    for (const { capability, ...cells } of ROLE_PERMISSIONS) {
+      for (const [role, cell] of Object.entries(cells) as [Role, RoleCell][]) {
+        const held = async (granted: boolean): Promise<boolean> => {
+          const decision = await createRolePolicy({ sensitiveGrantOf: () => Promise.resolve(granted) }).decidePerson?.({ principal: person(role) });
+          return decision?.allowed === true && decision.capabilities.includes(capability);
+        };
+        expect({ capability, role, without: await held(false), with: await held(true) }).toEqual({ capability, role, without: cell === 'yes', with: cell !== 'no' });
+      }
+    }
+  });
+
+  it('leaves out only the AI capability', () => {
+    expect([...ROLE_PERMISSIONS.map((row) => row.capability), 'ai'].sort()).toEqual([...CAPABILITIES].sort());
   });
 });

@@ -7,6 +7,17 @@ export const USERS_COPY = {
   noEmail: 'No email',
   sourcesLine: 'Assigned sources lists the sources you can read.',
   noSources: '—',
+  never: 'Never',
+  breakGlass: 'Break-glass',
+  breakGlassLine: 'Local account · break-glass',
+  notEditable: 'Not editable',
+  userBased: 'User-based sign-in',
+  permissions: 'Role permissions',
+  permissionsNote: 'Source grants further constrain each role. Sensitive properties require an explicit grant for Investigators.',
+  permission: 'Permission',
+  explicitGrant: 'Explicit grant',
+  held: 'Yes',
+  notHeld: 'No',
   viewAccess: 'View access',
   close: 'Close',
   role: 'Role',
@@ -20,15 +31,20 @@ export const PAGE_LINES = {
 } as const;
 
 export const IDENTITY_LINES = {
-  sso: 'Identity from SSO · read-only',
+  sso: 'Identity and role from SSO · read-only',
   user_based: 'User-based sign-in · read-only',
 } as const;
 
 const ROLES = { administrator: 'Administrator', investigator: 'Investigator', viewer: 'Viewer' } as const;
-const STATUSES = { active: 'Active', disabled: 'Disabled' } as const;
+const STATUSES = { active: 'Active', locked: 'Locked', disabled: 'Disabled' } as const;
+
+export const PERMISSION_NAMES = { explore: 'Explore', save: 'Save', export: 'Export', viewSensitive: 'View sensitive properties', manageUsers: 'Manage users' } as const;
 
 export const roleName = (role: DirectoryUser['role']): string => (role === null ? 'No role' : ROLES[role]);
-export const statusName = (status: DirectoryUser['status']): string => STATUSES[status];
+export type ShownStatus = keyof typeof STATUSES;
+/** A lock is not a stored status: an active account that is locked reads Locked, and a disabled one Disabled. */
+export const shownStatus = (user: Pick<DirectoryUser, 'status' | 'locked'>): ShownStatus => (user.status === 'active' && user.locked ? 'locked' : user.status);
+export const statusName = (status: ShownStatus): string => STATUSES[status];
 
 /** Whether the person is shown sensitive properties of a source: the role decides before the grant does. */
 export function sensitiveLine(role: DirectoryUser['role'], source: DirectorySource): string {

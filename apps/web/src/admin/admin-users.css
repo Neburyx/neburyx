@@ -66,6 +66,41 @@
   text-decoration: underline;
 }
 
+.pill-locked {
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+}
+
+.admin-role-permissions h2 {
+  margin: 0;
+  font-size: var(--font-size-heading-2);
+}
+
+.admin-role-permissions > p {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.admin-role-permissions table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.admin-role-permissions th,
+.admin-role-permissions td {
+  padding: var(--space-12);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.admin-role-permissions th {
+  font-weight: var(--font-weight-regular);
+}
+
+.admin-role-permissions thead th {
+  color: var(--color-text-muted);
+}
+
 .access-drawer-scrim {
   position: fixed;
   inset: 0;

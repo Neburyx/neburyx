@@ -15,6 +15,13 @@ export const directoryUserSchema = z.strictObject({
   email: z.string().nullable(),
   role: z.enum(['administrator', 'investigator', 'viewer']).nullable(),
   status: z.enum(['active', 'disabled']),
+  /** Null for an account that has never been active. */
+  lastActiveAt: z.iso.datetime().nullable(),
+  /** The name a local account signs in with; null where people sign in through the provider. */
+  signInName: z.string().nullable(),
+  /** Whether an active local account is locked out of sign-in now; the lock's time is not given. */
+  locked: z.boolean(),
+  breakGlass: z.boolean(),
   sources: z.array(directorySourceSchema),
 });
 
@@ -27,3 +34,15 @@ export const adminUsersResponseSchema = z.strictObject({
 
 export type DirectoryUser = z.infer<typeof directoryUserSchema>;
 export type AdminUsersResponse = z.infer<typeof adminUsersResponseSchema>;
+
+/** A role's cell of the permissions table: held, not held, or held only with the person's sensitive-properties grant. */
+export type RoleCell = 'yes' | 'no' | 'grant';
+
+/** The permissions table of the Users page, in its order. It says what the policy does; a test of the policy fails when they differ. */
+export const ROLE_PERMISSIONS = [
+  { capability: 'explore', administrator: 'yes', investigator: 'yes', viewer: 'yes' },
+  { capability: 'save', administrator: 'yes', investigator: 'yes', viewer: 'no' },
+  { capability: 'export', administrator: 'yes', investigator: 'yes', viewer: 'no' },
+  { capability: 'viewSensitive', administrator: 'yes', investigator: 'grant', viewer: 'no' },
+  { capability: 'manageUsers', administrator: 'yes', investigator: 'no', viewer: 'no' },
+] as const;

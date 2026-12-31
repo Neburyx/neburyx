@@ -807,7 +807,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   const admin = { ...person, id: OVERSEER, role: 'administrator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] };
   const sources = [{ id: 'demo', alias: marked('alias'), state: 'unknown' as const, stateReason: null, lastTestAt: null, synthetic: true }];
   const consoleApp = await appOf({
-    identity: { ...local.identity, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
+    identity: { ...local.identity, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
     server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
     mapping: { ...mapping, auth: local.auth },
     store: memoryStoreWith({ sources }),

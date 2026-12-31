@@ -68,4 +68,29 @@ describe('the user directory', () => {
     expect(row?.sources.every((source) => source.viewSensitive)).toBe(true);
     expect(JSON.stringify(answer)).not.toMatch(/retired|Retired/);
   });
+
+  it('reads a live lock as locked, an expired one as not, a disabled account as disabled, and gives the last activity', async () => {
+    const site = await install('user_based');
+    const person = await site.signIn(site.people.first);
+    const other = await site.signIn(site.people.second);
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    const row = async (): Promise<AdminUsersResponse['items'][number] | undefined> => {
+      const answer = await site.call(person, page());
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(answer.body).not.toMatch(/password|totp|secret|locked_until|lockedUntil|failed|subject/i);
+      return adminUsersResponseSchema.parse(answer.json()).items.find(({ id }) => id === other.userId);
+    };
+    const set = (lock: string) => site.sql(`UPDATE local_credentials SET locked_until = ${lock} WHERE user_id = $1`, [other.userId]);
+    await set("now() + interval '1 hour'");
+    expect(await row()).toMatchObject({ status: 'active', locked: true });
+    await set("now() - interval '1 second'");
+    expect(await row()).toMatchObject({ status: 'active', locked: false });
+    await set("now() + interval '1 hour'");
+    await site.sql("UPDATE users SET status = 'disabled', last_active_at = '2026-10-30T10:18:00Z' WHERE id = $1", [other.userId]);
+    expect(await row()).toMatchObject({ status: 'disabled', locked: false, lastActiveAt: '2026-10-30T10:18:00.000Z', breakGlass: false });
+    await site.sql('UPDATE users SET last_active_at = NULL WHERE id = $1', [other.userId]);
+    const never = await row();
+    expect(never?.lastActiveAt).toBeNull();
+    expect(never?.signInName).not.toBeNull();
+  });
 });

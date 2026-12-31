@@ -773,6 +773,10 @@ export interface DirectoryAccount {
   readonly email: string | null;
   readonly role: 'administrator' | 'investigator' | 'viewer' | null;
   readonly status: 'active' | 'disabled';
+  readonly lastActiveAt: string | null;
+  readonly signInName: string | null;
+  readonly locked: boolean;
+  readonly breakGlass: boolean;
   /** The person's grants on the sources the request named, and on no other. */
   readonly grants: readonly { readonly sourceId: string; readonly viewSensitive: boolean }[];
 }

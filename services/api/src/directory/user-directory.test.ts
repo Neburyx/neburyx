@@ -14,7 +14,7 @@ import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const id = (n: number): string => `0192f000-0000-7000-8000-${String(n).padStart(12, '0')}`;
-const account = (n: number, name: string, over: Partial<DirectoryAccount> = {}): DirectoryAccount => ({ id: id(n), name, email: `p${n}@example.test`, role: 'investigator', status: 'active', grants: [], ...over });
+const account = (n: number, name: string, over: Partial<DirectoryAccount> = {}): DirectoryAccount => ({ id: id(n), name, email: `p${n}@example.test`, role: 'investigator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, grants: [], ...over });
 
 const ADMIN: Principal = { ...LOCAL_IDENTITY.principal, id: id(900), role: 'administrator', grantsVersion: 1, grants: [] };
 
@@ -78,7 +78,7 @@ describe('the user directory', () => {
     expect(answer.headers['cache-control']).toBe('no-store');
     const page = adminUsersResponseSchema.parse(answer.json());
     expect(page.items.map(({ id: each }) => each)).toEqual([id(1), id(2), id(3)]);
-    expect(page.items[1]).toEqual({ id: id(2), name: 'Maya Chen', email: null, role: null, status: 'disabled', sources: [] });
+    expect(page.items[1]).toEqual({ id: id(2), name: 'Maya Chen', email: null, role: null, status: 'disabled', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, sources: [] });
     expect(page).toMatchObject({ mode: 'user_based', total: { value: 3, quality: 'exact', scope: 'users' }, nextCursor: null });
     expect(events).toEqual([{ actorId: ADMIN.id, actorRole: 'administrator', action: 'user.list', result: 'success', traceId: expect.any(String) }]);
   });
