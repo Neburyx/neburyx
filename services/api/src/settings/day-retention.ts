@@ -38,7 +38,7 @@ export async function shownDayRetention({ mapping, store }: Pick<DayRetentionDep
   } catch {
     savedUnreadable = true;
   }
-  const shown = { saved: saved?.days ?? null, savedUnreadable, version: saved?.version ?? 1, changeable: false };
+  const shown = { saved: saved?.days ?? null, savedUnreadable, version: saved?.version ?? 1, changeable: retention.pinned?.includes(key) !== true && !savedUnreadable };
   if (retention.pinned?.includes(key) === true) return { days: held, origin: 'deployment', ...shown };
   if (savedUnreadable) return { days: null, origin: null, ...shown };
   return saved === undefined ? { days: held, origin: 'default', ...shown } : { days: saved.days, origin: 'console', ...shown };

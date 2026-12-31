@@ -358,4 +358,32 @@ describe('the exports row of the retention card', () => {
     expect(screen.queryByRole('combobox', { name: 'Exports' })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Audit events' })).toBeTruthy();
   });
+
+  const saved = (days: number): AdminSettingsResponse['exportRetention'] => exported({ days, origin: 'console', saved: days, version: 2 });
+
+  it('saves a shorter value without asking twice, and says what it applies to', async () => {
+    const put = vi.fn(() => Promise.resolve({ ok: true as const, value: saved(1) }));
+    const { client } = reading([ok(settings({ exportRetention: exported() }))]);
+    renderApp('/admin/ai-privacy', { ...client, putDayRetention: put });
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Exports' }), '1');
+    expect(put).not.toHaveBeenCalled();
+    expect(screen.getByText('Applies to exports made from now on.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(put).toHaveBeenCalledWith('retention.exports_days', { value: 1, expectedVersion: 1 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull());
+  });
+
+  it('keeps the choice when someone else changed it, and sends it again only when saved again', async () => {
+    const put = vi.fn(() => Promise.resolve({ ok: false as const, failure: { code: 'CONFLICT' as const, message: 'Changed.', retryable: false, traceId: 'synthetic' } }));
+    const { client } = reading([ok(settings({ exportRetention: exported() })), ok(settings({ exportRetention: saved(30) }))]);
+    renderApp('/admin/ai-privacy', { ...client, putDayRetention: put });
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Exports' }), '90');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/Someone else changed the export retention since/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(await screen.findByText('Not saved: someone else changed the export retention.')).toBeTruthy();
+    expect((screen.getByRole('combobox', { name: 'Exports' }) as HTMLSelectElement).value).toBe('90');
+    expect(put).toHaveBeenCalledTimes(1);
+  });
 });

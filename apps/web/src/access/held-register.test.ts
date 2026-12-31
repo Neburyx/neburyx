@@ -129,6 +129,7 @@ const APP = [
   'putAdminLimits',
   'putAdminSetting',
   'putAuditRetention',
+  'putDayRetention',
   'getSources',
   'getProfile',
   'listTemplates',

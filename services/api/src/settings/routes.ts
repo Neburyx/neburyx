@@ -1,4 +1,4 @@
-import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, EXPORT_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse } from '@neburyx/contracts';
+import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, EXPORT_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { aiDataPolicyOf } from './ai-data.js';
@@ -78,6 +78,6 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
   });
   app.put(`${ADMIN_SETTINGS_URL}/:key`, { config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
-    return z.union([adminSettingSchema, auditRetentionSettingSchema]).parse(await changeSetting(deps, request));
+    return z.union([adminSettingSchema, auditRetentionSettingSchema, dayRetentionSettingSchema]).parse(await changeSetting(deps, request));
   });
 }

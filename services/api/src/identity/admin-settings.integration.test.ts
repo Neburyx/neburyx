@@ -288,6 +288,30 @@ describe('a change of a setting of the console', () => {
     expect(await changeEvents(site)).toEqual([]);
   });
 
+  it('of the export retention is versioned and recorded, and not made without its event or over the file', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    const url = `${page.url}/retention.exports_days`;
+    const put = (value: unknown, expectedVersion: number) => site.call(admin, { method: 'PUT', url, payload: { value, expectedVersion } });
+    const saved = () => site.sql("SELECT version, value FROM settings WHERE key = 'retention.exports_days' ORDER BY version");
+    for (const value of [0, 366, 1.5, true]) expect((await put(value, 1)).statusCode, String(value)).toBe(400);
+    expect((await put(7, 1)).json()).toMatchObject({ days: 7, origin: 'default', version: 1 });
+    const allow = await trigger(site, 'BEFORE', 'audit_events', "IF NEW.action = 'admin.settings.update' THEN RAISE EXCEPTION 'refused by the test'; END IF;");
+    const unrecorded = await put(90, 1);
+    expect([unrecorded.statusCode, unrecorded.json().error.code]).toEqual([503, 'AUDIT_UNAVAILABLE']);
+    expect(await saved()).toEqual([]);
+    await allow();
+
+    expect((await put(90, 1)).json()).toEqual({ days: 90, origin: 'console', saved: 90, savedUnreadable: false, version: 2, changeable: true });
+    expect((await put(30, 1)).statusCode).toBe(409);
+    expect(await saved()).toEqual([{ version: 2, value: 90 }]);
+    expect(await changeEvents(site)).toMatchObject([{ resource_ref: 'retention.exports_days', detail: { setting: { key: 'retention.exports_days', from: 7, to: 90, version: 2 } } }]);
+    const shown = adminSettingsResponseSchema.parse((await site.call(admin, page)).json());
+    expect(shown.changes.map(({ key, from, to }) => [key, from, to])).toEqual([['retention.exports_days', 7, 90]]);
+    // the other day setting is not one that can be saved here
+    expect((await site.call(admin, { method: 'PUT', url: `${page.url}/retention.deleted_investigations_days`, payload: { value: 14, expectedVersion: 1 } })).statusCode).toBe(404);
+  });
+
   it('is not made when its event cannot be written or the commit fails', async () => {
     const site = await install('user_based');
     const admin = await administrator(site);

@@ -4928,7 +4928,8 @@
                 "features.ask",
                 "features.summary",
                 "features.assistant",
-                "retention.audit_days"
+                "retention.audit_days",
+                "retention.exports_days"
               ]
             }
           }
@@ -4938,12 +4939,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
+                "anyOf": [
                   {
                     "$ref": "#/components/schemas/SettingWriteRequest"
                   },
                   {
                     "$ref": "#/components/schemas/AuditRetentionWriteRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DayRetentionWriteRequest"
                   }
                 ]
               }
@@ -4962,6 +4966,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AuditRetentionSetting"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DayRetentionSetting"
                     }
                   ]
                 }
@@ -56951,68 +56958,7 @@
             "$ref": "#/components/schemas/AuditRetentionSetting"
           },
           "exportRetention": {
-            "type": "object",
-            "properties": {
-              "days": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 365
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "origin": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "deployment",
-                      "console",
-                      "default"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "saved": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 365
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "savedUnreadable": {
-                "type": "boolean"
-              },
-              "version": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "changeable": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "days",
-              "origin",
-              "saved",
-              "savedUnreadable",
-              "version",
-              "changeable"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/DayRetentionSetting"
           },
           "changes": {
             "maxItems": 10,
@@ -57079,6 +57025,50 @@
                       "type": "integer",
                       "minimum": 90,
                       "maximum": 2147483647
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "from",
+                    "to",
+                    "version",
+                    "by",
+                    "at"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "const": "retention.exports_days"
+                    },
+                    "from": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 365
+                    },
+                    "to": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 365
                     },
                     "version": {
                       "type": "integer",
@@ -57264,6 +57254,90 @@
             "type": "integer",
             "minimum": 90,
             "maximum": 2147483647
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2147483646
+          }
+        },
+        "required": [
+          "value",
+          "expectedVersion"
+        ],
+        "additionalProperties": false
+      },
+      "DayRetentionSetting": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deployment",
+                  "console",
+                  "default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savedUnreadable": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "changeable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days",
+          "origin",
+          "saved",
+          "savedUnreadable",
+          "version",
+          "changeable"
+        ],
+        "additionalProperties": false
+      },
+      "DayRetentionWriteRequest": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
           },
           "expectedVersion": {
             "type": "integer",

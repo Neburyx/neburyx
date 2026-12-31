@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, dayRetentionValueSchema, type AuditTransaction, type DayRetentionKey, type SettingChange, type SettingKey } from '@neburyx/contracts';
+import { RETENTION_DEFAULTS } from '../mapping/retention.js';
+import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, EXPORT_RETENTION_KEY, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, dayRetentionValueSchema, type AuditTransaction, type DayRetentionKey, type SettingChange, type SettingKey } from '@neburyx/contracts';
 
 interface SavedSetting {
   readonly version: number;
@@ -21,7 +22,7 @@ export interface SettingsStore {
   writeSetting(write: SettingWrite): Promise<SettingWriteOutcome>;
 }
 
-type ConsoleKey = SettingKey | typeof AUDIT_RETENTION_KEY;
+type ConsoleKey = SettingKey | typeof AUDIT_RETENTION_KEY | typeof EXPORT_RETENTION_KEY;
 
 interface SettingWrite {
   readonly key: ConsoleKey;
@@ -43,19 +44,26 @@ interface ChangeRow {
   readonly display_name: string | null;
 }
 
-const valueSchemaOf = (key: ConsoleKey) => (key === AUDIT_RETENTION_KEY ? auditRetentionValueSchema : SETTING_VALUE_SCHEMAS[key]);
-/** What a key is before it is first changed: every switch is on, and the trail is kept the default days. */
-const unsavedOf = (key: ConsoleKey): boolean | number => (key === AUDIT_RETENTION_KEY ? DEFAULT_AUDIT_RETENTION_DAYS : true);
+/** The keys that hold a number of days: what a saved value of each may be, and what it is before it is first changed. */
+const NUMBERS = {
+  [AUDIT_RETENTION_KEY]: { schema: auditRetentionValueSchema, unsaved: DEFAULT_AUDIT_RETENTION_DAYS },
+  [EXPORT_RETENTION_KEY]: { schema: dayRetentionValueSchema, unsaved: RETENTION_DEFAULTS.exportsDays },
+} as const;
+
+const isNumberKey = (key: ConsoleKey): key is keyof typeof NUMBERS => Object.hasOwn(NUMBERS, key);
+const valueSchemaOf = (key: ConsoleKey) => (isNumberKey(key) ? NUMBERS[key].schema : SETTING_VALUE_SCHEMAS[key]);
+/** What a key is before it is first changed: every switch is on. */
+const unsavedOf = (key: ConsoleKey): boolean | number => (isNumberKey(key) ? NUMBERS[key].unsaved : true);
 
 /** A change as the list shows it, or nothing for a retention change that cannot be read: it is left out, never shown with a made-up value. A switch row that cannot be read rejects the list. */
 function changeOf(row: ChangeRow): readonly SettingChange[] {
   const before = row.previous === null ? unsavedOf(row.key) : row.previous;
   const entry = { version: row.version, by: row.display_name, at: row.updated_at.toISOString() };
-  if (row.key === AUDIT_RETENTION_KEY) {
+  if (isNumberKey(row.key)) {
     // only the first change was made from the default: nothing before a later one is a value that cannot be read
     if (row.previous === null && row.version !== 2) return [];
-    const from = auditRetentionValueSchema.safeParse(before);
-    const to = auditRetentionValueSchema.safeParse(row.value);
+    const from = NUMBERS[row.key].schema.safeParse(before);
+    const to = NUMBERS[row.key].schema.safeParse(row.value);
     return from.success && to.success ? [{ ...entry, key: row.key, from: from.data, to: to.data }] : [];
   }
   return [{ ...entry, key: row.key, from: SETTING_VALUE_SCHEMAS[row.key].parse(before), to: SETTING_VALUE_SCHEMAS[row.key].parse(row.value) }];
@@ -120,7 +128,7 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
          WHERE changed.key = ANY($1)
          ORDER BY changed.updated_at DESC, changed.version DESC
          LIMIT $2`,
-        [[...SETTING_KEYS, AUDIT_RETENTION_KEY], SETTING_CHANGES_LIMIT],
+        [[...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY], SETTING_CHANGES_LIMIT],
       );
       return result.rows.flatMap(changeOf);
     },

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dayRetentionValueSchema } from './day-retention.js';
+import { EXPORT_RETENTION_KEY, dayRetentionValueSchema } from './day-retention.js';
 import { AUDIT_RETENTION_KEY, auditRetentionValueSchema } from './audit-retention.js';
 
 /** The AI features a deployment and the console can turn off. */
@@ -47,6 +47,7 @@ const changedBy = { version, by: z.string().nullable(), at: z.iso.datetime() };
 export const settingChangeSchema = z.union([
   z.strictObject({ key: settingKeySchema, from: z.boolean(), to: z.boolean(), ...changedBy }),
   z.strictObject({ key: z.literal(AUDIT_RETENTION_KEY), from: auditRetentionValueSchema, to: auditRetentionValueSchema, ...changedBy }),
+  z.strictObject({ key: z.literal(EXPORT_RETENTION_KEY), from: dayRetentionValueSchema, to: dayRetentionValueSchema, ...changedBy }),
 ]);
 export type SettingChange = z.infer<typeof settingChangeSchema>;
 
@@ -85,6 +86,12 @@ export const dayRetentionSettingSchema = z.strictObject({
   changeable: z.boolean(),
 });
 export type DayRetentionSetting = z.infer<typeof dayRetentionSettingSchema>;
+
+export const dayRetentionWriteRequestSchema = z.strictObject({
+  value: dayRetentionValueSchema,
+  expectedVersion: z.number().int().positive().max(2147483646),
+});
+export type DayRetentionWriteRequest = z.infer<typeof dayRetentionWriteRequestSchema>;
 
 export const adminSettingsResponseSchema = z.strictObject({
   items: z.array(adminSettingSchema).max(SETTING_KEYS.length),

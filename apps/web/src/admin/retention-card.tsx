@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MIN_AUDIT_RETENTION_DAYS, type AuditRetentionSetting } from '@neburyx/contracts';
-import { isServerFailure, type ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { ConfirmDialog } from '../lifecycle/confirm-dialog.js';
-import { useShellData } from '../shell/shell-data.js';
 import { ChangedElsewhere } from './changed-elsewhere.js';
+import { useRetentionChoice, UnsavedRetention } from './retention-choice.js';
 
 /** 90 and 180 days, then 1, 2, 3, 5 and 7 years. */
 const CHOICES = [90, 180, 365, 730, 1095, 1825, 2555];
@@ -19,14 +18,6 @@ const optionOf = (days: number): string => `${daysOf(days)} (minimum ${MIN_AUDIT
 const cutOff = (days: number, asOf: string): string =>
   new Date(Math.max(Date.parse(asOf), Date.now()) + (2 - days) * DAY_MS).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-interface Choice {
-  readonly value: number;
-  /** The version it was chosen on: a newer one in the answer means the newest has been read. */
-  readonly from: number;
-  /** A save of it came second: it waits for the newest to be read. */
-  readonly refused?: boolean;
-}
-
 interface Props {
   readonly retention: AuditRetentionSetting;
   readonly reload: () => void;
@@ -37,23 +28,12 @@ interface Props {
 /** How long audit events are kept, who decides it, and the change of it. A shorter value is asked for twice, against the value it would replace. */
 export function RetentionCard({ retention: read, reload, children }: Props) {
   const client = useApiClient();
-  const { refuseAdminRead } = useShellData();
-  const [saved, setSaved] = useState<AuditRetentionSetting>();
-  const [choice, setChoice] = useState<Choice>();
   /** A shorter value being asked about, with the version it was asked against, which is the one it is sent with. */
-  const [confirming, setConfirming] = useState<Choice>();
+  const [confirming, setConfirming] = useState<{ readonly value: number; readonly from: number }>();
   const asked = useRef(false);
-  const [failed, setFailed] = useState<{ readonly value: number; readonly failure: ApiFailure }>();
-  const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
   const select = useRef<HTMLSelectElement>(null);
-  // what a save answered stands until a read of the settings holds it or something newer, or says that it no longer applies
-  const retention = saved !== undefined && saved.version > read.version && !read.savedUnreadable && read.origin !== 'deployment' ? saved : read;
+  const { retention, unsaved, stale, saving, failed, busy, choose, discard, save } = useRetentionChoice({ read, put: (body) => client.putAuditRetention(body), reload });
   const { days, origin, version, changeable } = retention;
-  // a choice that the newest version already holds, or that can no longer be saved, is gone
-  const unsaved = choice !== undefined && changeable && !(version > choice.from && days === choice.value) ? choice : undefined;
-  if (choice !== undefined && unsaved === undefined) setChoice(undefined);
-  const stale = unsaved?.refused === true && version <= unsaved.from;
 
   // back to the list once the dialog is gone: until then the page behind it takes no focus
   useEffect(() => {
@@ -61,42 +41,11 @@ export function RetentionCard({ retention: read, reload, children }: Props) {
     asked.current = confirming !== undefined;
   }, [confirming]);
 
-  async function save({ value, from }: Choice) {
-    // one save at a time: a second one while it runs sends nothing
-    if (busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    setFailed(undefined);
-    const result = await client.putAuditRetention({ value, expectedVersion: from });
-    busy.current = false;
-    setSaving(false);
-    if (result.ok) {
-      setSaved(result.value);
-      setChoice(undefined);
-      reload();
-      return;
-    }
-    const { failure } = result;
-    if (failure.code === 'ACCESS_DENIED' || failure.code === 'UNAUTHENTICATED') refuseAdminRead?.(failure);
-    else if (isServerFailure(failure) && failure.code === 'CONFLICT' && failure.details?.reason === undefined) setChoice({ value, from, refused: true });
-    else {
-      setFailed({ value, failure });
-      // the change may have been made or refused for something that is different now
-      reload();
-    }
-  }
-
   /** Every send goes through here: what is shorter than the value in force on the version being sent is confirmed first. */
   function send(value: number) {
     if (busy.current || days === null) return;
     if (value < days) setConfirming({ value, from: version });
     else void save({ value, from: version });
-  }
-
-  /** A choice is held until it is saved: a list can change its value on every arrow key. */
-  function choose(value: number) {
-    setFailed(undefined);
-    setChoice(value === days ? undefined : { value, from: version });
   }
 
   // the control pressed leaves the page, so the focus goes to the list
@@ -133,18 +82,7 @@ export function RetentionCard({ retention: read, reload, children }: Props) {
             <span role="status">{saving ? 'Saving…' : ''}</span>
           </div>
           {unsaved === undefined ? null : (
-            <>
-              {unsaved.refused === true && !stale ? <p role="status" className="ai-privacy-reason">Not saved: someone else changed the audit retention.</p> : null}
-              <p className="ai-privacy-reason">Your unsaved value · was {daysOf(days)}</p>
-              <div className="ai-privacy-actions">
-                <button type="button" className="primary" aria-disabled={stale || saving} onClick={() => (stale || saving ? undefined : (focusList(), send(unsaved.value)))}>
-                  Save changes
-                </button>
-                <button type="button" className="secondary" onClick={() => (focusList(), setChoice(undefined))}>
-                  Discard
-                </button>
-              </div>
-            </>
+            <UnsavedRetention what="audit retention" was={daysOf(days)} refused={unsaved.refused === true && !stale} blocked={stale || saving} list={select} save={() => send(unsaved.value)} discard={discard} />
           )}
           {origin !== 'deployment' ? null : (
             <p className="ai-privacy-reason">
