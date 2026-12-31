@@ -233,6 +233,16 @@ describe('POST /v1/admin/ai-data/connection-test', () => {
     await app.close();
   });
 
+  it('names no time of a test where no model could be called', async () => {
+    const { app, test, events } = await started({ env: { NEBURYX_ASK_CLASSIFICATION_MODEL: 'model of ask', NEBURYX_SUMMARY_MODEL: 'model of summary', NEBURYX_ASSISTANT_MODEL: 'model of assistant' } });
+    const response = await test();
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toMatchObject({ testedAt: null });
+    expect(events).toEqual([]);
+    expect(stub.bodies).toEqual([]);
+    await app.close();
+  });
+
   it('refuses a query or a body', async () => {
     const { app, test } = await started();
     for (const request of [{ url: `${URL}?feature=ask` }, { payload: {} }]) {

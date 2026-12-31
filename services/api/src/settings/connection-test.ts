@@ -86,5 +86,5 @@ async function recorded({ probes, audit, beforeSend, principal, traceId, signal 
   );
   if (stored.some(({ status }) => status === 'rejected')) throw new AppError('AUDIT_UNAVAILABLE');
   const ended = new Map(called.map(({ probe, reply }) => [probe.modelRef, reply.outcome]));
-  return { testedAt: new Date().toISOString(), outcomes: probes.map(({ modelRef, features }) => ({ model: modelRef, features: [...features], outcome: ended.get(modelRef) ?? 'name-not-recordable' })) };
+  return { testedAt: called.length === 0 ? null : new Date().toISOString(), outcomes: probes.map(({ modelRef, features }) => ({ model: modelRef, features: [...features], outcome: ended.get(modelRef) ?? 'name-not-recordable' })) };
 }

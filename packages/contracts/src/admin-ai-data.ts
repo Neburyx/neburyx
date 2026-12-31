@@ -18,7 +18,7 @@ export const aiDataFeatureSchema = z.strictObject({
   feature: z.enum(['ask', 'summary', 'assistant']),
   state: z.enum(AI_DATA_STATES),
   /** Null when the settings of the feature are not read. */
-  model: z.string().max(300).nullable(),
+  model: z.string().nullable(),
 });
 export type AiDataFeature = z.infer<typeof aiDataFeatureSchema>;
 

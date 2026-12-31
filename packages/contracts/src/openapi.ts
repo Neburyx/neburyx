@@ -1128,7 +1128,7 @@ export function buildOpenApiDocument(
           summary: 'Test whether the configured models answer, for a signed-in Administrator',
           description: 'Calls each distinct model of the configured AI features once with a short fixed text, with no retry, and says how each call ended. Nothing of the reply is kept or answered. The attempt is stored in the audit log before anything is sent, and the result before the answer. The provider may charge for the calls. No source is read. Takes no query parameters and no body.',
           responses: {
-            '200': { description: 'One outcome for each model called; none where no AI feature is configured', content: jsonBody('AdminAiConnectionTestResponse') },
+            '200': { description: 'One outcome for each configured model, a model whose name cannot be recorded being marked and not called; none where no AI feature is configured', content: jsonBody('AdminAiConnectionTestResponse') },
             '400': { description: 'INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '401': { description: 'UNAUTHENTICATED', content: jsonBody('ErrorResponse') },
             '403': { description: 'ACCESS_DENIED', content: jsonBody('ErrorResponse') },

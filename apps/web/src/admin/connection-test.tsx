@@ -38,7 +38,8 @@ function noticeOf(failure: ApiFailure): string {
   if (failure.code === 'CONFLICT' && 'details' in failure) {
     if (failure.details?.reason === 'connection-test-running') return 'A model connection test is already running. Try again when it has finished.';
     if (failure.details?.reason === 'connection-test-too-soon') {
-      const from = new Date(Date.now() + (failure.details.retryAfterMs ?? 0)).toISOString().slice(11, 19);
+      // rounded up to a whole second, so that a press at the time named is not refused again
+      const from = new Date(Math.ceil((Date.now() + (failure.details.retryAfterMs ?? 0)) / 1_000) * 1_000).toISOString().slice(11, 19);
       return `A model connection test has just run. You can test again from ${from} UTC.`;
     }
   }
@@ -68,9 +69,9 @@ export function useConnectionTest(policy: AdminAiDataResponse['policy'], reread:
     void boundedRead((signal) => client.testAiConnection(signal), own.signal, CONNECTION_TEST_WAIT_MS).then((answer) => {
       if (own.signal.aborted) return;
       running.current = undefined;
-      // a refusal to repeat leaves the earlier outcome standing: nothing about the models has changed
+      // a refusal to repeat leaves the earlier outcome standing; the settings are read again, as someone else's test ran and may have followed a change
       setHeld(answer.ok ? { kind: 'answered', of, result: answer.value } : { kind: 'failed', of, failure: answer.failure, notice: noticeOf(answer.failure), earlier: tooSoon(answer.failure) ? earlier : undefined });
-      if (answer.ok) reread();
+      if (answer.ok || tooSoon(answer.failure)) reread();
     });
   }, [client, held, of, reread]);
 
@@ -93,7 +94,9 @@ export function useConnectionTest(policy: AdminAiDataResponse['policy'], reread:
           ? ''
           : connected
             ? `The models answered at ${at}. This does not check that every feature works.`
-            : `Tested at ${at}: not every model answered. Each feature shows how its model ended.`,
+            : result.testedAt === null
+              ? 'No model was tested. Each feature shows why.'
+              : `Tested at ${at}: not every model answered. Each feature shows how its model ended.`,
     notice: held.kind === 'failed' ? held.notice : '',
     run,
   };

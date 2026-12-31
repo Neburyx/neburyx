@@ -405,6 +405,19 @@ describe('Test model connection', () => {
     expect((await status()).textContent).toMatch(/^The models answered at 14:05 UTC\..*You can test again from \d\d:\d\d:\d\d UTC\.$/u);
   });
 
+  it('names a time to test again that is never before the wait ends', async () => {
+    showTest(async () => refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 20_000 }));
+    const found = await button();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T14:05:09.900Z') });
+    try {
+      fireEvent.click(found);
+      await act(async () => undefined);
+      expect((await status()).textContent).toBe('A model connection test has just run. You can test again from 14:05:30 UTC.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('aborts the request when the page is left', async () => {
     const test = vi.fn((_signal?: AbortSignal) => new Promise<Tested>(() => undefined));
     const view = showTest(test);
