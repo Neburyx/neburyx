@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { AUDIT_RESULTS, type AdminAuditEvent, type AdminAuditResponse } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import type { AdminAuditFilters } from '../api/client.js';
@@ -9,6 +9,7 @@ import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { AuditEventPanel, ResultPill, resourceName } from './audit-event.js';
+import { AuditExport } from './audit-export.js';
 import { actionChoiceName, actionName, actionNote, rangeName, rangeRefusal, utcClock, utcDay } from './audit-labels.js';
 import './admin-audit.css';
 
@@ -220,7 +221,7 @@ function EventsPage({ narrowing, page, previous, advance, restart, hold, paged }
   );
 }
 
-function Events() {
+function Events({ heading }: { readonly heading: ReactNode }) {
   const [narrowing, setNarrowing] = useState<Narrowing>({});
   const [pages, setPages] = useState<readonly Continuation[]>([]);
   const [run, setRun] = useState(0);
@@ -238,6 +239,7 @@ function Events() {
   };
   return (
     <>
+      <AuditExport heading={heading} narrowing={narrowing} shown={held.shown} />
       <Filters narrowing={narrowing} narrow={narrow} choices={held.choices} shown={held.shown} />
       <EventsPage
         key={JSON.stringify([run, narrowing, page?.cursor ?? null])}
@@ -255,6 +257,7 @@ function Events() {
         hold={setHeld}
         paged={paged}
       />
+      <p className="audit-export-note">Audit exports contain event metadata only.</p>
     </>
   );
 }
@@ -266,10 +269,6 @@ export function AdminAudit() {
   if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
   const version = JSON.stringify([me.data.principal.id, me.data.identityMode, me.data.principal.localAccount, me.data.sources]);
-  return (
-    <>
-      <PageHeading title="Audit log" source={null} focused description="Recorded events on the sources you can read. Where a source has something hidden from you, some refused and denied requests are not listed." />
-      <Events key={version} />
-    </>
-  );
+  const heading = <PageHeading title="Audit log" source={null} focused description="Recorded events on the sources you can read. Where a source has something hidden from you, some refused and denied requests are not listed." />;
+  return <Events key={version} heading={heading} />;
 }

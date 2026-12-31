@@ -35,6 +35,16 @@ describe('the shipped maintenance tasks', () => {
   });
 });
 
+describe('the export expiry task', () => {
+  it('removes the old rows of audit exports', async () => {
+    let removals = 0;
+    const deps = depsWith(() => Promise.resolve(0));
+    const task = maintenanceTasks({ ...deps, exports: { ...deps.exports, deleteOldAuditExports: () => Promise.resolve((removals += 1)) } }).find((each) => each.name === 'expire-exports');
+    await task?.run(undefined);
+    expect(removals).toBe(1);
+  });
+});
+
 describe('purgeDeletedInvestigations', () => {
   it('records one purge event for each investigation before it is deleted, as the system, and logs the count only', async () => {
     const audited: AuditEvent[] = [];

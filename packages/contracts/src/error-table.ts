@@ -77,6 +77,9 @@ export const EVIDENCE_UNAVAILABLE_ENTRIES: Readonly<Record<EvidenceUnavailableRe
   'store-not-configured': { message: 'Evidence packs are not set up: no store is configured.', retryable: false },
 };
 
+/** What an export of the audit log refused for its size says in place of the message of a view's export. */
+export const AUDIT_EXPORT_TOO_LARGE_MESSAGE = 'More events match than one export holds. Choose a shorter range, or a user, action or status, then export again.';
+
 /** The sentence of each reason of `INVALID_REQUEST`; the limit itself is in the details. */
 export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit<ErrorEntry, 'status'>>> = {
   'password-too-short': { message: 'The password must be at least 12 characters.', retryable: false },

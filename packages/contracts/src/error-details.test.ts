@@ -70,6 +70,8 @@ describe('allowedDetails', () => {
     expect(allowedDetails('ACCESS_DENIED', { reason: 'access-changed', owner: 'x' })).toEqual({ reason: 'access-changed' });
     expect(allowedDetails('ACCESS_DENIED', { reason: 'export-source-changed', owner: 'x' })).toEqual({ reason: 'export-source-changed' });
     expect(allowedDetails('ACCESS_DENIED', { reason: 'unreachable' })).toBeUndefined();
+    // the number an export of the audit log was refused at reaches the page, which states it
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'export-too-large', maxEvents: 10_000 })).toEqual({ reason: 'export-too-large', maxEvents: 10_000 });
     expect(allowedDetails('INVALID_REQUEST', { reason: 'export-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: 'entities' })).toEqual({ reason: 'export-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: 'entities' });
     expect(allowedDetails('INVALID_REQUEST', { maxEntities: 300 })).toBeUndefined();
     expect(allowedDetails('INVALID_REQUEST', { reason: 'access-changed' })).toBeUndefined();

@@ -1,9 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import type { AdminAuditEvent, AdminAuditResponse, MeResponse } from '@neburyx/contracts';
-import type { AdminAuditFilters, ApiFailure, ApiResult } from '../api/client.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AdminAuditEvent, AdminAuditExportRequest, AdminAuditResponse, MeResponse } from '@neburyx/contracts';
+import type { AdminAuditFilters, ApiClient, ApiFailure, ApiResult } from '../api/client.js';
+import { saveFile } from '../exports/save-file.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
+
+vi.mock('../exports/save-file.js', () => ({ saveFile: vi.fn() }));
 
 const admin = me({ identityMode: 'user_based' });
 
@@ -201,5 +204,117 @@ describe('the Audit log page', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByRole('button', { name: 'Previous' });
     expect(screen.queryByText('Details unavailable')).toBeNull();
+  });
+});
+
+describe('the export of the audit log', () => {
+  const FILE = { ok: true as const, value: { blob: new Blob(['rows']), filename: 'neburyx-audit-20260302T101736Z.csv' } };
+  const RECORD = { ok: true as const, value: { id: '0192f000-0000-7000-8000-0000000000e1', status: 'ready' as const, format: 'csv' as const, filename: FILE.value.filename, sizeBytes: 4, createdAt: '2026-03-02T10:17:36Z', expiresAt: '2026-03-09T10:17:36Z' } };
+  const refused = (code: string, details?: object) => ({ ok: false as const, failure: { code, message: 'Said by the server.', retryable: false, traceId: 't', ...(details === undefined ? {} : { details }) } as unknown as ApiFailure });
+  type Made = Awaited<ReturnType<ApiClient['createAuditExport']>>;
+  type Downloaded = Awaited<ReturnType<ApiClient['downloadAuditExport']>>;
+
+  function exporting(made: (call: number) => Made | Promise<Made> = () => RECORD, downloaded: () => Downloaded = () => FILE) {
+    const asked: { readonly request: AdminAuditExportRequest; readonly key: string }[] = [];
+    const downloads: string[] = [];
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminAudit: async (filters) => ok(answer({ from: filters.from ?? '2026-03-02', to: filters.to ?? '2026-03-02' })),
+      createAuditExport: async (request, key) => {
+        asked.push({ request, key });
+        return made(asked.length);
+      },
+      downloadAuditExport: async (id) => {
+        downloads.push(id);
+        return downloaded();
+      },
+    };
+    renderApp('/admin/audit', client);
+    return { asked, downloads, user: userEvent.setup() };
+  }
+
+  const button = () => screen.findByRole('button', { name: 'Export audit CSV' });
+  const press = async (user: ReturnType<typeof userEvent.setup>) => {
+    const found = await button();
+    await waitFor(() => expect(found.getAttribute('aria-disabled')).toBe('false'));
+    await user.click(found);
+  };
+
+  beforeEach(() => vi.mocked(saveFile).mockClear());
+
+  it('asks for the days and filters in force, saves the file and says so', async () => {
+    const { asked, downloads, user } = exporting();
+    await table();
+    expect(screen.getByText('Audit exports contain event metadata only.')).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('Status'), 'denied');
+    await press(user);
+    await screen.findByText('Audit export saved.');
+    expect(asked.map(({ request }) => request)).toEqual([{ from: '2026-03-02', to: '2026-03-02', result: 'denied' }]);
+    expect(downloads).toEqual([RECORD.value.id]);
+    expect(saveFile).toHaveBeenCalledWith(FILE.value);
+  });
+
+  it('is busy while the file is made, and a second press does nothing', async () => {
+    let finish: (made: Made) => void = () => undefined;
+    const { asked, user } = exporting(() => new Promise<Made>((resolve) => (finish = resolve)));
+    await press(user);
+    const found = await button();
+    expect([found.getAttribute('aria-busy'), found.getAttribute('aria-disabled'), screen.getByText('Making the file').textContent]).toEqual(['true', 'true', 'Making the file']);
+    await user.click(found);
+    finish(RECORD);
+    await screen.findByText('Audit export saved.');
+    expect(asked).toHaveLength(1);
+  });
+
+  it('says how to narrow a selection that is too large, and keeps the filters', async () => {
+    const { user } = exporting(() => refused('INVALID_REQUEST', { reason: 'export-too-large', maxEvents: 10_000 }));
+    await table();
+    await user.selectOptions(screen.getByLabelText('Status'), 'denied');
+    await press(user);
+    await screen.findByText('More than 10,000 events match, so no file was made. Choose a shorter range, or a user, action or status, and export again.');
+    expect((screen.getByLabelText('Status') as HTMLSelectElement).value).toBe('denied');
+    expect(saveFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['as it is made', () => refused('CONFLICT', { reason: 'read-access-changed' }), () => FILE],
+    ['as it is handed out', () => RECORD, () => refused('ACCESS_DENIED', { reason: 'access-changed' })],
+  ])('says that access changed %s, keeps the page and asks under a new key', async (_when, made, downloaded) => {
+    const { asked, user } = exporting(made, downloaded);
+    await press(user);
+    await screen.findByText('Your access could not be confirmed as unchanged, so no file was handed out. Export again.');
+    await press(user);
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]?.key).not.toBe(asked[0]?.key);
+    expect(screen.getByRole('heading', { name: 'Audit log' })).toBeTruthy();
+    expect(saveFile).not.toHaveBeenCalled();
+  });
+
+  it('repeats a request that got no answer under its key, but not once the filters differ', async () => {
+    const { asked, user } = exporting(() => refused('NETWORK_UNAVAILABLE'));
+    await press(user);
+    await user.click(await screen.findByRole('button', { name: 'Retry audit export' }));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]?.key).toBe(asked[0]?.key);
+    await user.selectOptions(screen.getByLabelText('Status'), 'denied');
+    await press(user);
+    await waitFor(() => expect(asked).toHaveLength(3));
+    expect(asked[2]?.key).not.toBe(asked[0]?.key);
+  });
+
+  it('asks under a new key after a file that could no longer be had', async () => {
+    const { asked, downloads, user } = exporting(() => RECORD, () => refused('NOT_FOUND'));
+    await press(user);
+    await waitFor(async () => expect([downloads.length, (await button()).getAttribute('aria-busy')]).toEqual([1, 'false']));
+    await press(user);
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]?.key).not.toBe(asked[0]?.key);
+  });
+
+  it('removes the page from a person who may no longer export', async () => {
+    const { user } = exporting(() => refused('ACCESS_DENIED'));
+    await press(user);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Export audit CSV' })).toBeNull());
+    expect(screen.queryByRole('table', { name: 'Audit events' })).toBeNull();
   });
 });

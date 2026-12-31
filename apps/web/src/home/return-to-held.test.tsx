@@ -21,6 +21,8 @@ function recording(client: ApiClient) {
   const wrapped: ApiClient = {
     getAdminSources: (cursor, signal) => client.getAdminSources(cursor, signal),
     getAdminAudit: (filters, signal) => client.getAdminAudit(filters, signal),
+    createAuditExport: (request, key, signal) => (calls.push('createAuditExport'), client.createAuditExport(request, key, signal)),
+    downloadAuditExport: (id, signal) => (calls.push('downloadAuditExport'), client.downloadAuditExport(id, signal)),
     getAdminUsers: (cursor, signal) => client.getAdminUsers(cursor, signal),
     getAdminLimits: (sourceId, signal) => client.getAdminLimits(sourceId, signal),
     getAdminSettings: (signal) => client.getAdminSettings(signal),

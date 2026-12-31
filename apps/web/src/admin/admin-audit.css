@@ -199,7 +199,7 @@
 
 /* the panel stands beside the table, not over it */
 .audit-with-panel,
-:has(> .audit-with-panel) > :is(.page-heading, .audit-filters) {
+:has(> .audit-with-panel) > :is(.audit-head, .audit-filters, .audit-export-message, .audit-export-note) {
   padding-inline-end: var(--audit-panel-width);
 }
 
@@ -210,4 +210,37 @@
 
 .audit-with-panel :is(th, td) {
   padding-inline: var(--space-6);
+}
+
+/* the export stands at the end of the heading's line, and under it where the page is narrow */
+.audit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.audit-head > .page-heading {
+  flex: 1 1 var(--inspector-label-width);
+}
+
+/* beside the whole header, muted with the accent's words, as the export of this page is drawn */
+.audit-head > button.secondary {
+  align-self: center;
+  background: var(--color-surface-muted);
+  color: var(--color-accent);
+}
+
+/* the region is on the page before it has words, so that they are announced; empty, it takes no room between heading and filters */
+.audit-export-message:empty {
+  position: absolute;
+}
+
+.audit-export-message > p {
+  margin: 0;
+}
+
+.audit-export-note {
+  color: var(--color-text-muted);
 }

@@ -108,6 +108,8 @@ const CANVAS = ['getEntity', 'getEdge', 'lookupEntity', 'openInvestigation', 'ge
 const APP = [
   'getMe',
   'getAdminAudit',
+  'createAuditExport',
+  'downloadAuditExport',
   'getSignInFacts',
   'openSignIn',
   'signInWithPassword',
@@ -161,7 +163,8 @@ const APP = [
 
 /** Where a file is saved and where the clipboard is written, so that what is held leaves the page only from a place that asked. */
 const SINKS: readonly { readonly what: string; readonly pattern: RegExp; readonly files: readonly string[] }[] = [
-  { what: 'saving a file', pattern: /\bsaveFile\b|\bcreateObjectURL\b|\bshowSaveFilePicker\b|\.download\s*=(?!=)/u, files: ['access/file-held.ts', 'exports/save-file.ts'] },
+  // the audit page's file is of the trail, which the server judges again as it hands it out; the page saves it only while it is still the one that asked
+  { what: 'saving a file', pattern: /\bsaveFile\b|\bcreateObjectURL\b|\bshowSaveFilePicker\b|\.download\s*=(?!=)/u, files: ['access/file-held.ts', 'admin/audit-export.tsx', 'exports/save-file.ts'] },
   {
     what: 'writing to the clipboard',
     pattern: /\bnavigator\s*(?:\?\.|\.)\s*clipboard\b|\bnavigator\s*\[|\{[^{}]*\bclipboard\b[^{}]*\}\s*=\s*(?:window\.)?navigator|\bwriteText\b|\bexecCommand\b|\bClipboardItem\b|\bcopyText\b|\bCopyButton\b|\bwriteAllowed\b/u,

@@ -4550,7 +4550,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT: the person or their access changed while the file was made",
+            "description": "CONFLICT: the person or their access changed while the file was made; or the key was used with another request, its first call is still running, or the file it made may no longer be downloaded",
             "content": {
               "application/json": {
                 "schema": {
@@ -7087,7 +7087,7 @@
       "get": {
         "operationId": "getExport",
         "summary": "The state of an export the caller requested",
-        "description": "Answers the export whatever its status (pending, ready, failed, expired), without its storage key or hash. Another person's export, an unknown ID and an export of a deleted investigation are one answer: NOT_FOUND. An export that is not ready (pending, failed, expired) has no file to download and is answered with no name and no size. A ready export whose file the caller would be refused at download (without mask=false) is refused the same way, with no name and no size; nothing is deleted or expired, and the refusal is recorded as export.download denied, or refused where what the file holds could not be checked. A check that ends without an answer is that check's own error, recorded as export.download refused.",
+        "description": "Answers the export whatever its status (pending, ready, failed, expired), without its storage key or hash; an export of the audit log is judged as its download is. Another person's export, an unknown ID and an export of a deleted investigation are one answer: NOT_FOUND. An export that is not ready (pending, failed, expired) has no file to download and is answered with no name and no size. A ready export whose file the caller would be refused at download (without mask=false) is refused the same way, with no name and no size; nothing is deleted or expired, and the refusal is recorded as export.download denied, or refused where what the file holds could not be checked. A check that ends without an answer is that check's own error, recorded as export.download refused.",
         "parameters": [
           {
             "name": "id",
@@ -7214,7 +7214,7 @@
       "get": {
         "operationId": "downloadExport",
         "summary": "The file of an export the caller requested",
-        "description": "Re-checks, at this moment, that the caller still owns the investigation, may still read its source, may still export and is under the policy version the file was made under. If any of that changed, the answer is ACCESS_DENIED with details.reason access-changed, or export-not-allowed for a caller who may no longer export, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. Under a policy that masks, a file made with values is handed out only to a request with mask=false from a person who may still read without the mask, after a sensitive.access event stored for that download alone. Without mask=false such a person gets ACCESS_DENIED with details.reason access-changed, and the export and its file are kept. For a caller a type is hidden from, everything the file names is read again first: an element that no longer comes back is ACCESS_DENIED access-changed and the file is deleted. Where what the file holds cannot be checked (a file made before its references were kept, references that cannot be read or name another source, or more of them than one check reads) the answer is the same ACCESS_DENIED, but the file is kept until it expires and export.download is recorded refused, not denied. A source that gives no answer is that read's own retryable error and the file is kept. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.",
+        "description": "Re-checks, at this moment, that the caller still owns the investigation, may still read its source, may still export and is under the policy version the file was made under. If any of that changed, the answer is ACCESS_DENIED with details.reason access-changed, or export-not-allowed for a caller who may no longer export, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. Under a policy that masks, a file made with values is handed out only to a request with mask=false from a person who may still read without the mask, after a sensitive.access event stored for that download alone. Without mask=false such a person gets ACCESS_DENIED with details.reason access-changed, and the export and its file are kept. For a caller a type is hidden from, everything the file names is read again first: an element that no longer comes back is ACCESS_DENIED access-changed and the file is deleted. Where what the file holds cannot be checked (a file made before its references were kept, references that cannot be read or name another source, or more of them than one check reads) the answer is the same ACCESS_DENIED, but the file is kept until it expires and export.download is recorded refused, not denied. A source that gives no answer is that read's own retryable error and the file is kept. An export of the audit log has no investigation and no source: it is handed to the Administrator who made it only while their role, their grants, the sources they can read, what is hidden or masked in those and the investigations its events point to are as when it was made, and is otherwise ACCESS_DENIED access-changed. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.",
         "parameters": [
           {
             "name": "id",
@@ -7240,7 +7240,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The file: application/json, application/zip, or text/csv for a table export",
+            "description": "The file: application/json, application/zip, or text/csv for a table export or an export of the audit log",
             "content": {
               "application/json": {
                 "schema": {
@@ -40091,6 +40091,54 @@
                         "additionalProperties": false
                       }
                     ]
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "More events match than one export holds. Choose a shorter range, or a user, action or status, then export again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "export-too-large"
+                      },
+                      "maxEvents": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "maxEvents"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signedInForAudit } from './support/console-overview.ts';
+import { signedInForAudit, signedInForAuditExport } from './support/console-overview.ts';
 
 test('the audit log is read, narrowed and opened by keyboard', async ({ page }) => {
   await signedInForAudit(page.context());
@@ -33,5 +33,42 @@ test('the audit log is read, narrowed and opened by keyboard', async ({ page }) 
   await page.getByLabel('Status').selectOption('refused');
   await expect(page.getByText('No events to show for this range and these filters.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+test('the audit log is exported by keyboard and the file is saved under the name the server gave', async ({ page }) => {
+  await signedInForAuditExport(page.context(), 'ready');
+  await page.goto('/admin/audit');
+  await expect(page.getByRole('table', { name: 'Audit events' }).getByRole('row')).toHaveCount(7);
+  await expect(page.getByText('Audit exports contain event metadata only.')).toBeVisible();
+  const button = page.getByRole('button', { name: 'Export audit CSV' });
+  // the button stands at the end of the heading's line
+  const [heading, placed] = [await page.getByRole('heading', { name: 'Audit log' }).boundingBox(), await button.boundingBox()];
+  expect((placed?.x ?? 0)).toBeGreaterThan((heading?.x ?? 0) + (heading?.width ?? 0));
+  await button.focus();
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  expect((await download).suggestedFilename()).toBe('neburyx-audit-20260302T101736Z.csv');
+  await expect(page.getByText('Audit export saved.')).toBeVisible();
+
+  // beside the open panel neither the button nor the line runs under it
+  await page.getByRole('button', { name: 'AI case summary' }).click();
+  const panel = await page.getByRole('complementary', { name: 'AI case summary' }).boundingBox();
+  const placedBeside = await button.boundingBox();
+  expect((placedBeside?.x ?? 0) + (placedBeside?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
+  // the line's box reaches under the panel by its padding, so its words are what is measured
+  const words = await page.getByText('Audit exports contain event metadata only.').evaluate((line) => {
+    const range = line.ownerDocument.createRange();
+    range.selectNodeContents(line);
+    return range.getBoundingClientRect().right;
+  });
+  expect(words).toBeLessThanOrEqual(panel?.x ?? 0);
+});
+
+test('a selection too large for one file is said, with the filters kept', async ({ page }) => {
+  await signedInForAuditExport(page.context(), 'too-large');
+  await page.goto('/admin/audit');
+  await page.getByRole('button', { name: 'Export audit CSV' }).click();
+  await expect(page.getByText('More than 10,000 events match, so no file was made.', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });

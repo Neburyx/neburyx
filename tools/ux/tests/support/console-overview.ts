@@ -65,6 +65,19 @@ export async function signedInForAudit(context: BrowserContext) {
   });
 }
 
+/** The synthetic audit log with its export: a ready file the download gives, or a selection too large for one. */
+export async function signedInForAuditExport(context: BrowserContext, outcome: 'ready' | 'too-large') {
+  await signedInForAudit(context);
+  await context.route((url) => url.pathname === '/v1/admin/audit/exports', (route) =>
+    outcome === 'ready'
+      ? route.fulfill({ status: 201, json: { id: '0198c0de-0000-7000-8000-0000000000e1', status: 'ready', format: 'csv', filename: 'neburyx-audit-20260302T101736Z.csv', sizeBytes: 4, createdAt: '2026-03-02T10:17:36Z', expiresAt: '2026-03-09T10:17:36Z' } })
+      : route.fulfill({ status: 400, json: { error: { code: 'INVALID_REQUEST', message: 'More events match than one export holds. Choose a shorter range, or a user, action or status, then export again.', retryable: false, traceId: 'trace', details: { reason: 'export-too-large', maxEvents: 10_000 } } } }),
+  );
+  await context.route((url) => url.pathname === '/v1/exports/0198c0de-0000-7000-8000-0000000000e1/download', (route) =>
+    route.fulfill({ headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="neburyx-audit-20260302T101736Z.csv"' }, body: 'rows' }),
+  );
+}
+
 /** Two pages of accounts with long names and many sources, so that the page is tried at its widest. */
 export async function signedInForAdminUsers(context: BrowserContext) {
   await signedInForOverview(context);

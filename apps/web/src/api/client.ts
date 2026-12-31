@@ -118,10 +118,12 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type DraftWriteRequest,
   type DraftWriteResponse,
   createExportResponseSchema,
+  exportRecordSchema,
   evidencePackCreatedSchema,
   type EvidencePackCaptureRequest,
   type EvidencePackCreated,
   type CreateExportResponse,
+  type ExportRecord,
   type ExportRequest,
   type ReadRefsRequest,
   type RenameResponse,
@@ -164,7 +166,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditResponse, type AdminUsersResponse,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminUsersResponse,
   type AdminLimitsResponse,
   type AdminSettingsResponse,
   type SourcesResponse,
@@ -286,6 +288,10 @@ export interface ApiClient {
   getAiStatus(signal?: AbortSignal): Promise<ApiResult<AiStatusResponse>>;
   getAdminSources(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminSourcesResponse>>;
   getAdminAudit(filters: AdminAuditFilters, signal?: AbortSignal): Promise<ApiResult<AdminAuditResponse>>;
+  /** Has the server make a CSV file of the audit log; the file is read by `downloadExport` under the returned ID. */
+  createAuditExport(request: AdminAuditExportRequest, key: string, signal?: AbortSignal): Promise<ApiResult<ExportRecord>>;
+  /** The CSV file `createAuditExport` made, which holds events of the trail and nothing read from a source for this call. */
+  downloadAuditExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
@@ -654,7 +660,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path.split('?')[0] === '/v1/admin/users' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || path.split('?')[0] === '/v1/admin/users' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -998,6 +1004,11 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}`, renameResponseSchema, signal, 'PUT', { title, expectedVersion });
       return result.ok && result.value.investigation.id !== id ? failed('SCHEMA_MISMATCH') : result;
     },
+    createAuditExport: async (body, key, signal) => {
+      const result = await request(fetcher, '/v1/admin/audit/exports', exportRecordSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } });
+      return result.ok && result.value.status !== 'ready' ? failed('SCHEMA_MISMATCH') : result;
+    },
+    downloadAuditExport: (id, signal) => download(fetcher, `/v1/exports/${encodeURIComponent(id)}/download`, signal),
     createExport: async (investigationId, body, key, signal) => {
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/exports`, createExportResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } });
       return result.ok && 'status' in result.value && result.value.status !== 'ready' ? failed('SCHEMA_MISMATCH') : result;

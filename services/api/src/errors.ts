@@ -1,4 +1,4 @@
-import { ACCESS_DENIED_ENTRIES, ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_ENTRIES, ASK_UNSUPPORTED_REASONS, allowedDetails, EVIDENCE_UNAVAILABLE_ENTRIES, EVIDENCE_UNAVAILABLE_REASONS, CONFLICT_ENTRIES, CONFLICT_REASONS, INVALID_REQUEST_ENTRIES, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_ENTRIES, QUERY_BUDGET_EXCEEDED_REASONS, ERROR_TABLE, SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode, type ErrorResponse, type RulesFailure, type SourceUnavailableReason } from '@neburyx/contracts';
+import { ACCESS_DENIED_ENTRIES, ACCESS_DENIED_REASONS, AUDIT_EXPORT_TOO_LARGE_MESSAGE, ASK_UNSUPPORTED_ENTRIES, ASK_UNSUPPORTED_REASONS, allowedDetails, EVIDENCE_UNAVAILABLE_ENTRIES, EVIDENCE_UNAVAILABLE_REASONS, CONFLICT_ENTRIES, CONFLICT_REASONS, INVALID_REQUEST_ENTRIES, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_ENTRIES, QUERY_BUDGET_EXCEEDED_REASONS, ERROR_TABLE, SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode, type ErrorResponse, type RulesFailure, type SourceUnavailableReason } from '@neburyx/contracts';
 
 /** Why a read could not reach a source, as the adapter tells it; a fixed tag, sent in a response only as the public reason it maps to (`unavailableReasonOf`). */
 const UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'credentials', 'database', 'refused', 'pool-full', 'closed'] as const;
@@ -120,7 +120,9 @@ export function errorResponse(code: ErrorCode, traceId: string, details?: unknow
   }
   const invalidReason = INVALID_REQUEST_REASONS.find((candidate) => candidate === allowed?.reason);
   if (code === 'INVALID_REQUEST' && invalidReason !== undefined) {
-    return { error: { code, ...INVALID_REQUEST_ENTRIES[invalidReason], traceId, details: allowed } };
+    // the audit log's export shares the reason of a view's, whose advice it cannot take
+    const worded = allowed?.maxEvents === undefined ? {} : { message: AUDIT_EXPORT_TOO_LARGE_MESSAGE };
+    return { error: { code, ...INVALID_REQUEST_ENTRIES[invalidReason], ...worded, traceId, details: allowed } };
   }
   const { message, retryable } = ERROR_TABLE[code];
   if (code === 'AUDIT_UNAVAILABLE' && allowed?.sent !== undefined) return { error: { code, message, retryable: false, traceId, details: allowed } };

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, EVIDENCE_UNAVAILABLE_REASONS, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_REASONS, RATE_LIMITED_REASONS, errorDetailsSchema, partialDetailsSchema, READ_ONLY_STATUSES, SOURCE_CHANGED_STATES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode } from './error-codes.js';
 import { ERROR_DETAIL_KEYS } from './error-details.js';
-import { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, EVIDENCE_UNAVAILABLE_ENTRIES, INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
+import { AUDIT_EXPORT_TOO_LARGE_MESSAGE, ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, EVIDENCE_UNAVAILABLE_ENTRIES, INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
 
 function variantFor(code: ErrorCode): z.ZodObject {
   const { message, retryable } = ERROR_TABLE[code];
@@ -117,6 +117,15 @@ const invalidRequestVariants = INVALID_REQUEST_REASONS.map((reason) =>
   }),
 );
 
+/** An export of the audit log refused for its size names the one limit it has. */
+const auditTooLargeVariant = z.strictObject({
+  code: z.literal('INVALID_REQUEST'),
+  message: z.literal(AUDIT_EXPORT_TOO_LARGE_MESSAGE),
+  retryable: z.literal(INVALID_REQUEST_ENTRIES['export-too-large'].retryable),
+  traceId: z.string().min(1),
+  details: z.strictObject({ reason: z.literal('export-too-large'), maxEvents: errorDetailsSchema.shape.maxEvents.unwrap() }),
+});
+
 export const errorResponseSchema = z.object({
-  error: z.union([...ERROR_CODES.filter((code) => code !== 'SOURCE_UNAVAILABLE').map(variantFor), ...unavailableVariants, ...budgetVariants, ...conflictVariants, ...accessDeniedVariants, ...invalidRequestVariants, ...askUnsupportedVariants, ...evidenceUnavailableVariants, lookupAuditVariant]),
+  error: z.union([...ERROR_CODES.filter((code) => code !== 'SOURCE_UNAVAILABLE').map(variantFor), ...unavailableVariants, ...budgetVariants, ...conflictVariants, ...accessDeniedVariants, ...invalidRequestVariants, ...askUnsupportedVariants, ...evidenceUnavailableVariants, lookupAuditVariant, auditTooLargeVariant]),
 });

@@ -68,6 +68,8 @@ describe('the export contract', () => {
     expect(body('INVALID_REQUEST', { reason: 'export-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: 'entities' })).toBe(true);
     expect(body('INVALID_REQUEST', { maxEntities: 300 })).toBe(false);
     expect(body('INVALID_REQUEST', { reason: 'export-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: 'bytes' })).toBe(false);
+    // an export of the audit log has one limit, which its refusal names
+    expect(body('INVALID_REQUEST', { reason: 'export-too-large', maxEvents: 10_000 })).toBe(true);
     expect(body('NOT_FOUND', { reason: 'export-too-large' })).toBe(false);
   });
 });

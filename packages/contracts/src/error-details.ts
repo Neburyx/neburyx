@@ -20,7 +20,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   ASK_UNSUPPORTED: ['reason'],
   ASK_INTENT_INVALID: [],
   EVIDENCE_UNAVAILABLE: ['reason'],
-  INVALID_REQUEST: ['reason', 'property', 'maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded'],
+  INVALID_REQUEST: ['reason', 'property', 'maxEntities', 'maxRelationships', 'maxAggregates', 'maxEvents', 'exceeded'],
   UNSUPPORTED_MEDIA_TYPE: [],
   NOT_FOUND: [],
   INTERNAL_ERROR: [],
@@ -64,7 +64,7 @@ export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails 
   if (code === 'CONFLICT' && allowed['reason'] !== 'lookup-approval-expired') delete allowed['approvalMinutes'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'run-in-progress') delete allowed['runId'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'already-saved') for (const key of ['savedListId', 'savedAt']) delete allowed[key];
-  if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large' && allowed['reason'] !== 'pack-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded']) delete allowed[key];
+  if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large' && allowed['reason'] !== 'pack-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'maxEvents', 'exceeded']) delete allowed[key];
   // the refusal of a masked condition always names its property: without one it is a plain refusal, which a client can read
   if (code === 'INVALID_REQUEST' && allowed['reason'] === 'pattern-masked-condition' && allowed['property'] === undefined) delete allowed['reason'];
   if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'pattern-masked-condition' && allowed['reason'] !== 'pattern-personal-condition') delete allowed['property'];
