@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, type AuditTransaction, type SettingChange, type SettingKey } from '@neburyx/contracts';
+import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, dayRetentionValueSchema, type AuditTransaction, type DayRetentionKey, type SettingChange, type SettingKey } from '@neburyx/contracts';
 
 interface SavedSetting {
   readonly version: number;
@@ -13,6 +13,8 @@ export interface SettingsStore {
   readSettings(): Promise<SavedSettings>;
   /** The newest saved audit retention, `undefined` when none was saved. It reads that key alone, and rejects on a value that is not allowed. */
   readSavedRetention(): Promise<{ readonly version: number; readonly days: number } | undefined>;
+  /** The newest saved days of an export or deletion retention, `undefined` when none was saved. It rejects on a value that is not allowed. */
+  readSavedDays(key: DayRetentionKey): Promise<{ readonly version: number; readonly days: number } | undefined>;
   /** The newest changes of all keys, newest first. */
   readSettingChanges(): Promise<readonly SettingChange[]>;
   /** Adds the next version of a key, when `expectedVersion` is its version now and the value differs. One transaction holds the row and what `beforeCommit` writes: if that rejects, no row is kept. */
@@ -103,6 +105,11 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
       const result = await pool.query<{ version: number; value: unknown }>('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [AUDIT_RETENTION_KEY]);
       const [newest] = result.rows;
       return newest === undefined ? undefined : { version: newest.version, days: auditRetentionValueSchema.parse(newest.value) };
+    },
+    async readSavedDays(key) {
+      const result = await pool.query<{ version: number; value: unknown }>('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [key]);
+      const [newest] = result.rows;
+      return newest === undefined ? undefined : { version: newest.version, days: dayRetentionValueSchema.parse(newest.value) };
     },
     async readSettingChanges() {
       const result = await pool.query<ChangeRow>(

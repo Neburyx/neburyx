@@ -39,6 +39,8 @@ export function exportFailureOf(failure: ApiFailure, sent: SentTable, source: st
       const cause = details?.reason === 'export-too-large' && details.exceeded !== undefined && details.maxEntities !== undefined && details.maxRelationships !== undefined && details.maxAggregates !== undefined ? tooLarge(sent, details.exceeded, { entities: details.maxEntities, relationships: details.maxRelationships, aggregates: details.maxAggregates }) : undefined;
       return cause === undefined ? failed(CSV_WORDS.failed, traceId, NOW) : { kind: 'refused', sentence: tooLargeText(cause) };
     }
+    case 'RETENTION_UNAVAILABLE':
+      return failed(failure.message, traceId, NOW);
     case 'AUDIT_UNAVAILABLE':
       return failed(CSV_WORDS.auditFailed, traceId, NOW);
     case 'SOURCE_BUSY':

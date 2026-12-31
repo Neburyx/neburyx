@@ -234,6 +234,8 @@ export interface SourceModel {
 export interface RetentionModel {
   readonly deletedInvestigationsDays: number;
   readonly exportsDays: number;
+  /** The settings the file sets itself, which the console cannot change; absent when it sets neither. */
+  readonly pinned?: readonly ('retention.exports_days' | 'retention.deleted_investigations_days')[];
   /** Absent when the operator did not set it: evidence packs are then kept for ever. */
   readonly evidencePacksDays?: number;
 }

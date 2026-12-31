@@ -174,6 +174,9 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     async readSavedRetention() {
       return undefined;
     },
+    async readSavedDays() {
+      return undefined;
+    },
     async readSettingChanges() {
       return [];
     },

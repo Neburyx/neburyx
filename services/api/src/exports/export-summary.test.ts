@@ -260,6 +260,7 @@ describe('the summary of an export is never less masked than the file', () => {
     const rig = await startExportRig();
     const opened = await rig.open();
     const service = createExportService({
+    retentionDays: () => Promise.resolve(7),
       store: rig.store,
       files: rig.files,
       references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id, rawValue: () => undefined },

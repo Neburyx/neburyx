@@ -13,7 +13,6 @@ import { checkLimitPassed, createReferenceCheck, namesNothing } from '../investi
 import { sourceChangedRefusal } from '../investigations/read-only.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
-import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { buildSourceProfile } from '../registry/profile.js';
 import { isRevealPermitted } from '../masking/reveal-permit.js';
@@ -40,6 +39,8 @@ const RELATIONSHIPS_FILE = 'relationships.csv';
 const SUMMARY_FILE = 'summary.csv';
 
 interface Deps {
+  /** The days a file made now is kept; rejects when the saved setting cannot be read. */
+  readonly retentionDays: () => Promise<number>;
   readonly store: ExportStore & Pick<InvestigationStore, 'readInvestigation'> & Pick<AppStore, 'listSources'>;
   readonly files: ExportFileStore;
   readonly reader: ShownReader;
@@ -199,6 +200,7 @@ function edgeRefsByKind(request: TableExportRequest): Pick<Parameters<ShownReade
 type AuditedExport = { readonly format: 'json' | 'csv'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } };
 
 interface KeptSource {
+  readonly retentionDays: number;
   readonly sourceId: string;
   readonly sourceIdentityHash: string;
   /** The decision the file was read under, asked before the read. */
@@ -437,7 +439,7 @@ export function createExportService(deps: Deps): ExportService {
     const exceeded = file.restricted ? checkLimitPassed(file.named) : undefined;
     if (exceeded !== undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-too-large', maxEntities: MAX_EXPORT_ENTITIES, maxRelationships: MAX_EXPORT_RELATIONSHIPS, maxAggregates: MAX_EXPORT_AGGREGATES, exceeded });
     const id = randomUUID();
-    const row = await deps.store.insertExport({ id, investigationId: call.investigationId, requestedBy: call.principal.id, policyVersion: source.policyVersion, sourceIdentityHash: source.sourceIdentityHash, kind: file.kind, format: file.format, retentionDays: retentionOf(deps.mapping).exportsDays });
+    const row = await deps.store.insertExport({ id, investigationId: call.investigationId, requestedBy: call.principal.id, policyVersion: source.policyVersion, sourceIdentityHash: source.sourceIdentityHash, kind: file.kind, format: file.format, retentionDays: source.retentionDays });
     let storageKey: string | null = null;
     let committing = false;
     try {
@@ -475,7 +477,7 @@ export function createExportService(deps: Deps): ExportService {
 
 
   /** A table export: the request is checked before anything is read, every row and every reference it needs is read through the gate in one call, and the file is written from that read alone in the request's order. */
-  async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: Omit<KeptSource, 'policyVersion'>): Promise<ExportRecord> {
+  async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: Omit<KeptSource, 'policyVersion' | 'retentionDays'>): Promise<ExportRecord> {
     const { request } = call;
     const { policyVersion, view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, investigationId: call.investigationId });
     // the columns are planned from this decision, so the file is read under it and kept under its version
@@ -487,6 +489,8 @@ export function createExportService(deps: Deps): ExportService {
     if (ends === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
     await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, investigationId: call.investigationId, rate: 'count' });
     const references = request.tab === 'relationships' ? { entities: ends, ...edgeRefsByKind(request) } : { entities: entityRefsOf(request), edges: request.supporting?.edges ?? [], aggregates: request.supporting?.aggregates ?? [], derived: [] };
+    // before the source is read: a file is not built when the days it would be kept cannot be told
+    const retentionDays = await deps.retentionDays();
     const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, ...references, ...(call.signal === undefined ? {} : { signal: call.signal }) });
     // the file is exactly the listed table, so a row or a reference the read did not give back refuses it whole rather than leaving something out
     if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
@@ -498,7 +502,7 @@ export function createExportService(deps: Deps): ExportService {
     const built = request.tab === 'entities' ? entitiesFile(request, read, facts, columns, profile, sourceName, exportedAt) : relationshipsFile(request, read, facts, columns, profile, sourceName, exportedAt);
     // the ends the browser named only batch the read or pick out the loaded ones: the relationships as read decide them, and any difference stops the request before anything is written
     if (built === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
-    return keep(call, { ...source, policyVersion }, {
+    return keep(call, { ...source, policyVersion, retentionDays }, {
       kind: 'table-csv',
       format: 'csv',
       bytes: built.bytes,
@@ -525,6 +529,8 @@ export function createExportService(deps: Deps): ExportService {
       const plannedFrom = { restriction: view.restriction, mask: masksValues(request.mask === true), policyVersion };
 
       const { format } = request;
+      // before the source is read, as for a table; a picture is drawn by the browser and keeps no file
+      const retentionDays = format === 'png' ? 0 : await deps.retentionDays();
       const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, entities: request.entities, edges: request.edges, aggregates: request.aggregates, derived: request.derived, ...(call.signal === undefined ? {} : { signal: call.signal }) });
 
       const exportedAt = now();
@@ -560,7 +566,7 @@ export function createExportService(deps: Deps): ExportService {
         await call.beforeWrite?.();
         await lookAtSwitch();
       } };
-      const kept = keep(held, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash, policyVersion }, {
+      const kept = keep(held, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash, policyVersion, retentionDays }, {
         kind: 'view',
         format,
         bytes: exportBytesOf(format, sourceId, exportedAt, facts, read, included?.section),

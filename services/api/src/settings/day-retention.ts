@@ -1,0 +1,28 @@
+import { EXPORT_RETENTION_KEY, type DayRetentionKey } from '@neburyx/contracts';
+import type { FastifyBaseLogger } from 'fastify';
+import type { SettingsStore } from '../db/settings-repository.js';
+import { AppError } from '../errors.js';
+import type { MappingModel } from '../mapping/model.js';
+import { retentionOf } from '../mapping/retention.js';
+
+/** The code the log line carries when a saved value cannot be read: the driver's own text is never logged. */
+const FAILURE_CODE = 'RETENTION_SETTING_UNREADABLE';
+
+export interface DayRetentionDeps {
+  readonly mapping: MappingModel;
+  readonly store: Pick<SettingsStore, 'readSavedDays'>;
+  readonly logger: Pick<FastifyBaseLogger, 'error'>;
+}
+
+/** The days in force for what is made or deleted now. A saved value that cannot be read is never replaced by another: nothing is made or deleted on a number nobody chose. */
+export async function dayRetentionOf({ mapping, store, logger }: DayRetentionDeps, key: DayRetentionKey): Promise<number> {
+  const retention = retentionOf(mapping);
+  const held = key === EXPORT_RETENTION_KEY ? retention.exportsDays : retention.deletedInvestigationsDays;
+  if (retention.pinned?.includes(key) === true) return held;
+  try {
+    return (await store.readSavedDays(key))?.days ?? held;
+  } catch {
+    logger.error({ event: 'settings.retention_unreadable', code: FAILURE_CODE, setting: key }, 'the saved retention could not be read, so the request is refused');
+    throw new AppError('RETENTION_UNAVAILABLE');
+  }
+}

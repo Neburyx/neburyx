@@ -46,7 +46,7 @@ const store = () => ({
 const common = () => ({ store: store(), mapping, declaredTypesOf, policy: createRolePolicy(), logger: { warn: () => undefined }, clock: Date.now });
 
 function exportOf(sink: AuditStore['sink'] = audit.sink) {
-  const create = createAuditExport({ ...common(), files: createExportFileStore(directory), audit: sink, delivery: sink, refusals: sink, retentionDays: 7 });
+  const create = createAuditExport({ ...common(), files: createExportFileStore(directory), audit: sink, delivery: sink, refusals: sink, retentionDays: () => Promise.resolve(7) });
   return (key: string = uuidv7()) => create({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), key, fingerprint: 'same', request: { from: TODAY, to: TODAY } });
 }
 
@@ -163,7 +163,7 @@ describe('an export of the audit log against Postgres', () => {
     const { record } = await exportOf()();
     const files = createExportFileStore(directory);
     // the download of an audit export uses the store, the files, the two sinks and the check of the file, and nothing that reads a source
-    const service = createExportService({ store: createExportStore(pool), files, mapping, audit: audit.sink, refusalAudit: audit.sink, auditFiles: createAuditFileCheck({ ...common(), store: store() }), logger: { warn: () => undefined } } as unknown as Parameters<typeof createExportService>[0]);
+    const service = createExportService({ retentionDays: () => Promise.resolve(7), store: createExportStore(pool), files, mapping, audit: audit.sink, refusalAudit: audit.sink, auditFiles: createAuditFileCheck({ ...common(), store: store() }), logger: { warn: () => undefined } } as unknown as Parameters<typeof createExportService>[0]);
     const download = () => service.download({ traceId: 'trace', principal: PERSON, id: record.id });
     await rows(database.ownerUrl, `ALTER TABLE audit_events ADD CONSTRAINT refuse_download CHECK (action <> 'audit.export.download') NOT VALID`);
     try {

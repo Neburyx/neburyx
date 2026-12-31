@@ -271,12 +271,12 @@ What a person sees meanwhile, and what the command checks, is in [source-rebind.
 How long deleted investigations stay restorable and how long export files are kept are set by an optional `retention` block in the mapping file:
 
 ```yaml
-retention:
-  deleted_investigations_days: 30
-  exports_days: 7
+# retention:
+#   deleted_investigations_days: 30
+#   exports_days: 7
 ```
 
-The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of range or of the wrong type stops the API at start and names the key. A change applies to what is deleted after the API restarts. Evidence packs are kept for ever unless you set `evidence_packs_days` (1 to 36500) in the same block. See [configuration.md](configuration.md#retention).
+The defaults are 30 and 7 days, and each takes 1 to 365. A key the file sets decides its value, which the console then cannot change; leave it out to let an Administrator set it on the page **AI and privacy**, where it applies to what is made or deleted from then on. A value in the file that is out of range or of the wrong type stops the API at start and names the key, and a change to the file applies after the API restarts. Evidence packs are kept for ever unless you set `evidence_packs_days` (1 to 36500) in the same block. See [configuration.md](configuration.md#retention).
 
 The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are also removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default ([retention](audit-storage.md#retention)). In this install, set it in `.env`, not in `source.env`. Left unset, an Administrator can change it on the page **AI and privacy**.
 
@@ -331,6 +331,8 @@ To run the published image from a clone instead, skip the build and add `NEBURYX
 ## Upgrade
 
 **Run in:** the Compose folder, except where a block says otherwise.
+
+A mapping file that sets a key of the `retention` block keeps deciding it. Before going back to an earlier version, which does not read the values saved in the console, set those you rely on in the mapping file.
 
 *Path A (published image).* Each release has its own tag. To upgrade to a newer one, download `compose.yaml` of that release again (the same address as in step 1 with the new tag in place of `v0.2.2`; the other files of the folder stay as they are, and the database keeps its data: what is in `initdb` runs only when the database is first made, so an install that has `initdb/10-roles.sh` from an earlier release needs no change there), set `NEBURYX_TAG` in `.env` to the new tag without the `v`, and run:
 

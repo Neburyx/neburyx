@@ -37224,6 +37224,34 @@
                 "properties": {
                   "code": {
                     "type": "string",
+                    "const": "RETENTION_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The retention setting could not be read, so nothing was made or deleted. You can try again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
                     "const": "CONTINUATION_UNAVAILABLE"
                   },
                   "message": {

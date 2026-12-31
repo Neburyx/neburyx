@@ -26,6 +26,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   INTERNAL_ERROR: [],
   SOURCE_MISMATCH: [],
   AUDIT_UNAVAILABLE: ['sent', 'dispatched'],
+  RETENTION_UNAVAILABLE: [],
   CONTINUATION_UNAVAILABLE: [],
   EVIDENCE_PACK_DAMAGED: [],
 };

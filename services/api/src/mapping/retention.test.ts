@@ -31,11 +31,11 @@ describe('the retention block of the mapping file', () => {
 
   it('has no period for evidence packs when the block or the key is left out, and keeps the other two as set', () => {
     expect(parseMapping(fileOf(baseSource()), 'neburyx.yaml').retention).not.toHaveProperty('evidencePacksDays');
-    expect(parseMapping(withRetention({ exports_days: 3 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 30, exportsDays: 3 });
+    expect(parseMapping(withRetention({ exports_days: 3 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 30, exportsDays: 3, pinned: ['retention.exports_days'] });
   });
 
   it.each([1, 90, 36500])('holds %s days for evidence packs and the other two as set', (value) => {
-    expect(parseMapping(withRetention({ evidence_packs_days: value, exports_days: 3 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 30, exportsDays: 3, evidencePacksDays: value });
+    expect(parseMapping(withRetention({ evidence_packs_days: value, exports_days: 3 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 30, exportsDays: 3, evidencePacksDays: value, pinned: ['retention.exports_days'] });
   });
 
   it('refuses a key it does not know and a block that is not a map', () => {
@@ -48,11 +48,16 @@ describe('the retention block of the mapping file', () => {
   });
 
   it('keeps one key and defaults the other', () => {
-    expect(parseMapping(withRetention({ deleted_investigations_days: 14 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 14, exportsDays: 7 });
+    expect(parseMapping(withRetention({ deleted_investigations_days: 14 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 14, exportsDays: 7, pinned: ['retention.deleted_investigations_days'] });
   });
 
   it('holds both keys when both are set, at the bounds', () => {
-    expect(parseMapping(withRetention({ deleted_investigations_days: 1, exports_days: 365 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 1, exportsDays: 365 });
+    expect(parseMapping(withRetention({ deleted_investigations_days: 1, exports_days: 365 }), 'neburyx.yaml').retention).toEqual({ deletedInvestigationsDays: 1, exportsDays: 365, pinned: ['retention.exports_days', 'retention.deleted_investigations_days'] });
+  });
+
+  it('keeps that a key is set at its default value, which the console then cannot change', () => {
+    expect(parseMapping(withRetention({ exports_days: 7 }), 'neburyx.yaml').retention?.pinned).toEqual(['retention.exports_days']);
+    expect(parseMapping(fileOf(baseSource()), 'neburyx.yaml').retention).not.toHaveProperty('pinned');
   });
 
   it('does not change the hash of any source', () => {

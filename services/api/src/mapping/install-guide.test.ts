@@ -45,9 +45,10 @@ describe('the install guide', () => {
   });
 
   it('shows a retention block that loads, with the defaults and range of the schema', () => {
-    const block = blocks('yaml').find((text) => text.startsWith('retention:')) ?? '';
-    const loaded = parseMapping(`sources: []\n${block}`, 'install.md');
-    expect(loaded.retention).toEqual(RETENTION_DEFAULTS);
+    // shown commented out, so that copying the example pins nothing
+    const block = blocks('yaml').find((text) => text.startsWith('# retention:')) ?? '';
+    const loaded = parseMapping(`sources: []\n${block.replace(/^# /gm, '')}`, 'install.md');
+    expect(loaded.retention).toMatchObject(RETENTION_DEFAULTS);
     const text = section('Retention');
     expect(text).toContain(`${RETENTION_DEFAULTS.deletedInvestigationsDays} and ${RETENTION_DEFAULTS.exportsDays} days`);
     expect(text).toContain('1 to 365');

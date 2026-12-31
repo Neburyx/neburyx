@@ -69,10 +69,11 @@ import { createSourceLinkService } from './source-links/source-link-service.js';
 import { createSearchService } from './search/search-service.js';
 import { createInvestigationService } from './investigations/investigation-service.js';
 import { adminAuditExportRequestSchema, adminAuditQuerySchema, adminAuditResponseSchema, adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
+import { EXPORT_RETENTION_KEY } from '@neburyx/contracts';
 import { adminRow } from './registry/admin-projection.js';
 import { createAuditExport, createAuditFileCheck } from './audit/admin-export.js';
 import { createAuditView } from './audit/admin-view.js';
-import { retentionOf } from './mapping/retention.js';
+import { dayRetentionOf } from './settings/day-retention.js';
 import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
@@ -800,7 +801,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const auditFiles = options.exportFiles;
   if (auditFiles !== undefined) {
     const seams = options.seams ?? communitySeams();
-    const exportAudit = createAuditExport({ store: options.store, files: auditFiles, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: privilegedAuditOf(seams), delivery: readAuditOf(seams), refusals: seams.audit, logger: options.logger, clock: Date.now, retentionDays: retentionOf(mapping).exportsDays });
+    const exportAudit = createAuditExport({ store: options.store, files: auditFiles, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: privilegedAuditOf(seams), delivery: readAuditOf(seams), refusals: seams.audit, logger: options.logger, clock: Date.now, retentionDays: () => dayRetentionOf({ mapping, store: options.store, logger: options.logger }, EXPORT_RETENTION_KEY) });
     app.post('/v1/admin/audit/exports', { config: { permission: 'principal' } }, async (request, reply) => {
       const principal = principalOf(request);
       const action = 'access.denied';
@@ -1235,6 +1236,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (exportFiles !== undefined) {
       const seams = options.seams ?? communitySeams();
       const exportService = createExportService({
+        retentionDays: () => dayRetentionOf({ mapping, store: options.store, logger: options.logger }, EXPORT_RETENTION_KEY),
         store: options.store,
         files: exportFiles,
         reader: exportShownReader,

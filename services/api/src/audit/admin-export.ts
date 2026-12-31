@@ -23,7 +23,7 @@ export interface AuditExportDeps extends Pick<AuditViewDeps, 'mapping' | 'policy
   readonly delivery: AuditSink;
   /** The writer of a refused repeat. */
   readonly refusals: AuditSink;
-  readonly retentionDays: number;
+  readonly retentionDays: () => Promise<number>;
 }
 
 export interface AuditExportCall {
@@ -135,12 +135,13 @@ export function createAuditExport(deps: AuditExportDeps): (call: AuditExportCall
 
   async function make(call: AuditExportCall): Promise<ExportRecord> {
     const { principal, traceId, request } = call;
+    const retentionDays = await deps.retentionDays();
     const { range, mark, investigations, events } = await read(call);
     const exportedAt = new Date(deps.clock());
     const actor = request.actorId === undefined ? undefined : (events.find((event) => event.actor.id === request.actorId)?.actor.name ?? request.actorId);
     const bytes = auditCsvOf({ exportedBy: principal.displayName, exportedAt, from: range.from, to: range.to, actor, filters: request }, events);
     const id = randomUUID();
-    await deps.store.insertExport({ id, investigationId: null, requestedBy: principal.id, policyVersion: policyVersionOf(principal), sourceIdentityHash: null, kind: 'audit-csv', format: 'csv', retentionDays: deps.retentionDays });
+    await deps.store.insertExport({ id, investigationId: null, requestedBy: principal.id, policyVersion: policyVersionOf(principal), sourceIdentityHash: null, kind: 'audit-csv', format: 'csv', retentionDays });
     let storageKey: string | null = null;
     let committing = false;
     try {

@@ -85,7 +85,7 @@ function rig(options: Options = {}) {
     } },
     logger: { warn: () => undefined },
     clock: () => Date.parse(`${TODAY}T10:00:00Z`),
-    retentionDays: 7,
+    retentionDays: () => Promise.resolve(7),
   });
   let keys = 0;
   const call = (key: string, request: object = {}, confirm: () => Promise<void> = () => Promise.resolve(), principal: Principal = ADMIN) => create({ principal, traceId: 'trace', confirm, key, fingerprint: JSON.stringify(request), request: { from: TODAY, to: TODAY, ...request } });
@@ -307,6 +307,7 @@ describe('the download of an audit export while something changes', () => {
     await made.run();
     const roles = createRolePolicy();
     const service = createExportService({
+    retentionDays: () => Promise.resolve(7),
       store: made.exports, files: createExportFileStore(made.directory), mapping,
       audit: { record: () => { during.event?.(made); return Promise.resolve(); } },
       refusalAudit: { record: () => Promise.resolve() },

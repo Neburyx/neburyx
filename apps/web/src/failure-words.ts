@@ -107,6 +107,7 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   NOT_FOUND: said('This was not found. It may have been removed.', 'close'),
   INTERNAL_ERROR: said('Something went wrong on the server. Try again; if it keeps happening, tell an administrator.', 'try-again'),
   SOURCE_MISMATCH: said('The answer belongs to another source, so it was not used.', 'close'),
+  RETENTION_UNAVAILABLE: said('The retention setting could not be read, so nothing was made or deleted. You can try again.', 'try-again'),
   AUDIT_UNAVAILABLE: said('The record of this could not be kept, so nothing was done. Try again later.', 'try-again'),
   CONTINUATION_UNAVAILABLE: said(CONTINUATION_UNAVAILABLE_SENTENCE, 'close'),
   EVIDENCE_UNAVAILABLE: said('Evidence packs are not available here.', 'close'),

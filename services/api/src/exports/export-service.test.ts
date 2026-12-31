@@ -30,6 +30,7 @@ async function service(read: ShownReader['read'], audit: { record(event: { actio
   const rig = await startExportRig();
   const opened = await rig.open();
   const exports = createExportService({
+    retentionDays: () => Promise.resolve(7),
     store: rig.store,
     files: rig.files,
     reader: { read },
@@ -51,6 +52,7 @@ describe('an export whose policy version cannot be resolved', () => {
     const opened = await rig.open();
     const reads: unknown[] = [];
     const exports = createExportService({
+    retentionDays: () => Promise.resolve(7),
       store: rig.store,
       files: rig.files,
       reader: { read: (call) => (reads.push(call), Promise.resolve(EMPTY)) },
@@ -197,6 +199,34 @@ describe('a file made from a read in which a policy masks a property', () => {
     expect(text).toContain('masking: 1 critical fields masked');
     expect(text).toContain('J••• L•••');
     if (format === 'json') expect(JSON.parse(text).entities[0].properties[0]).toMatchObject({ value: 'J••• L•••', masked: true, maskedBy: 'policy' });
+    await rig.stop();
+  });
+});
+
+describe('an export while the saved retention cannot be read', () => {
+  it('is refused before the source is read, with no row, file or event', async () => {
+    const rig = await startExportRig();
+    const opened = await rig.open();
+    const reads: unknown[] = [];
+    const events: unknown[] = [];
+    const exports = createExportService({
+      retentionDays: () => Promise.reject(new AppError('RETENTION_UNAVAILABLE')),
+      store: rig.store,
+      files: rig.files,
+      reader: { read: (call) => (reads.push(call), Promise.resolve(EMPTY)) },
+      mapping: rig.mapping,
+      references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id, rawValue: () => undefined },
+      readRefs: { read: () => Promise.reject(new Error('nothing is downloaded here')) },
+    access: { require: () => Promise.resolve('none'), requireView: maskingViewsOf(rig.mapping, false), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => undefined, requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, restrictionOn: () => undefined, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+      policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
+      audit: { record: (event) => (events.push(event), Promise.resolve()) },
+      refusalAudit: { record: (event) => (events.push(event), Promise.resolve()) },
+      logger: { warn: () => undefined },
+    });
+    await expect(exports.create({ traceId: 't', principal: principalFixture, investigationId: opened.id, request })).rejects.toMatchObject({ code: 'RETENTION_UNAVAILABLE' });
+    expect(reads).toEqual([]);
+    expect(events).toEqual([]);
+    expect(rig.store.exports.rows).toEqual([]);
     await rig.stop();
   });
 });
