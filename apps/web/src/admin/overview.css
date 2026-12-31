@@ -16,8 +16,9 @@
   flex-direction: column;
   align-items: flex-start;
   overflow-wrap: anywhere;
-  gap: var(--space-6);
-  padding: var(--space-16) var(--space-20);
+  gap: var(--space-4);
+  /* a little less on the right, so that the line under Access denied keeps to one */
+  padding: var(--space-16) var(--space-16) var(--space-16) var(--space-20);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-flyout);
   background: var(--color-surface);
