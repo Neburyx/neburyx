@@ -177,3 +177,13 @@ describe('a change on the AI and privacy page', () => {
     expect(screen.getByRole('alert')).toBeTruthy();
   });
 });
+
+it('reads the status of the AI features again after a save, so this window follows without a reload', async () => {
+  let statusReads = 0;
+  const { client } = writing([only(on(1))], [{ ok: true, value: on(2, false) }]);
+  renderApp('/admin/ai-privacy', { ...client, getAiStatus: (signal) => (statusReads++, client.getAiStatus(signal)) });
+  const ask = await toggle('Ask');
+  const before = statusReads;
+  await userEvent.click(ask);
+  await waitFor(() => expect(statusReads).toBe(before + 1));
+});

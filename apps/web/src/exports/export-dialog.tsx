@@ -35,6 +35,7 @@ import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
 import { pictureForPack } from './pack-picture.js';
 import { UiIcon } from '../shell/ui-icon.js';
 import { Coverable } from '../access/cover.js';
+import { useRereadAiWhenProvided } from '../shell/shell-data.js';
 
 function base64Of(bytes: Uint8Array): string {
   let text = '';
@@ -86,6 +87,7 @@ export interface ExportDialogProps {
 
 /** "Export current view": the format, the lines every export starts with, and the file. */
 export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged, onDone, now = () => new Date() }: ExportDialogProps) {
+  const rereadAi = useRereadAiWhenProvided();
   const state = useClientState();
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
   const notRetrieved = useNotRetrieved();
@@ -480,7 +482,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       key.current = keyAfter(created.failure, key.current);
       // a token that is refused is refused as one answer: the dialog says the summary could not be included and the next try goes without it
       const refusedSummary = created.failure.code === 'ACCESS_DENIED' && 'details' in created.failure && created.failure.details?.reason === 'summary-refused';
-      if (refusedSummary) setInclude(false);
+      if (refusedSummary) {
+        setInclude(false);
+        rereadAi();
+      }
       stopSending(refusedSummary ? { kind: 'summary-refused' } : { kind: 'failed', failure: created.failure });
       return;
     }

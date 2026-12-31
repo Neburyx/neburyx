@@ -13,9 +13,11 @@ import { reasonOf as invalidReasonOf } from '../failure-words.js';
 import { citationEntries, editedOf, pressOf, storableCountOf, summaryRequestOf, type CitationEntry, type DraftResponse } from './summary-model.js';
 import { loadedLine } from '../workspace/scope-text.js';
 import { SUMMARY_COPY } from './copy.js';
+import { useRereadAiWhenProvided, useWhenAiTurnsOff } from '../shell/shell-data.js';
 import { useStillShown } from '../access/use-still-shown.js';
 import { assistantSessionOf } from '../assistant/assistant-session.js';
 import { EMPTY_SUMMARY_SESSION, summarySessionAfterMaskChange, useSummarySession, type DrawnDraft, type SummarySessionState } from './summary-session.js';
+import { isAiOff } from '../api/ai-off.js';
 
 type FocusTarget = 'title' | 'start' | 'draft' | 'cancel';
 
@@ -90,6 +92,16 @@ export function useSummary(onClose: () => void): SummaryModel {
     if (hadSomething) setFocus('title');
   }, [investigationId, mask, session, setFocus]);
 
+  const rereadAi = useRereadAiWhenProvided();
+  // a draft being made when the summary is switched off is given up; what was drafted before stays
+  useWhenAiTurnsOff('summary', () => {
+    if (session.getState().attempt.kind !== 'generating') return;
+    controller.current?.abort();
+    controller.current = undefined;
+    patch({ attempt: { kind: 'outcome', outcome: { kind: 'unavailable' } } });
+    setFocus('title');
+  });
+
   const generate = useCallback((): void => {
     const held = session.getState();
     if (held.attempt.kind === 'generating' || investigationId === null || sourceId === null) return;
@@ -133,6 +145,7 @@ export function useSummary(onClose: () => void): SummaryModel {
       }
       // an outcome beside a draft made under other access is not stored beside it: the draft stays, and nothing of the outcome
       const { outcome } = reply;
+      if (outcome.kind === 'unavailable') rereadAi('summary');
       if ((outcome.kind === 'unsupported' || outcome.kind === 'too-large') && before !== undefined && tagsKeyOf(madeOf(before.held).under) !== tagsKeyOf(madeOf(outcome.held).under)) {
         patch({ attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } });
         setFocus('title');
@@ -183,6 +196,7 @@ export function useSummary(onClose: () => void): SummaryModel {
     if (!result.ok) {
       if (result.failure.code === 'CONFLICTED_VIEW_VERSION') outcome.hold.conflict();
       else outcome.hold.release();
+      if (isAiOff(result.failure)) rereadAi('summary');
       if (!current()) return;
       const reason = invalidReasonOf(result.failure);
       patch({ copy: result.failure.code === 'CONFLICTED_VIEW_VERSION' ? { kind: 'conflict' } : result.failure.code === 'ACCESS_DENIED' ? { kind: 'refused' } : reason === 'ai-notes-full' || reason === 'ai-notes-entry-too-large' ? { kind: 'full' } : { kind: 'failed', failure: result.failure } });
@@ -193,7 +207,7 @@ export function useSummary(onClose: () => void): SummaryModel {
     const record = state.investigation.getState().record;
     if (record !== null) state.describeInvestigation({ ...record, save: result.value.save.state === 'saved' ? { kind: 'saved', at: result.value.save.savedAt } : { kind: 'unsaved' } });
     patch({ copies: session.getState().copies + 1, copy: { kind: 'copied', copied: result.value.copied, notCopied: result.value.notCopied, alreadyCopied: result.value.alreadyCopied } });
-  }, [client, investigationId, patch, session, state]);
+  }, [client, investigationId, patch, rereadAi, session, state]);
 
   const cancel = useCallback((): void => {
     const open = controller.current;

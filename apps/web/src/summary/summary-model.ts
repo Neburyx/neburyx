@@ -6,6 +6,7 @@ import { viewRefsOf } from '../exports/export-attempt.js';
 import { reasonOf } from '../failure-words.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { LoadedGraph } from '../state/loaded-graph.js';
+import { isAiOff } from '../api/ai-off.js';
 
 export type DraftResponse = Extract<SummaryResponse, { status: 'ok' | 'partial' }>;
 type UnsupportedResponse = Extract<SummaryResponse, { status: 'unsupported' }>;
@@ -136,7 +137,7 @@ export function settledOf(result: ApiResult<SummaryResponse>): { readonly draft:
 
 function outcomeOfFailure(failure: ApiFailure): SummaryOutcome {
   const reason = reasonOf(failure);
-  if (failure.code === 'ASK_UNSUPPORTED' || (failure.code === 'ACCESS_DENIED' && reason === 'ai-off')) return { kind: 'unavailable' };
+  if (failure.code === 'ASK_UNSUPPORTED' || isAiOff(failure)) return { kind: 'unavailable' };
   if ((failure.code === 'CONFLICT' && reason === 'source-changed') || failure.code === 'ABORTED') return { kind: 'source-changed' };
   return { kind: 'request-failed', failure };
 }

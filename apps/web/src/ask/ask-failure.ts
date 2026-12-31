@@ -1,6 +1,7 @@
 import { ASK_REFUSAL_SENTENCES } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import { failureWords, type FailureWords } from '../failure-words.js';
+import { isAiOff } from '../api/ai-off.js';
 import { ASK_COPY, limitHopsText, limitPathsText, READ_STOPPED_SENTENCE } from './copy.js';
 
 const UNAVAILABLE = 'Ask is not available right now.';
@@ -21,6 +22,9 @@ const FILE_QUERY_WORDS: Readonly<Record<string, string>> = {
   'file-query-restricted': 'This query cannot run with your access to this source.',
 };
 
+/** The server refused the feature as switched off. */
+export { isAiOff };
+
 /** A failure that is the answer to a build without Ask: it is drawn as the card of the cause `unavailable`, with the server's fixed sentence. */
 export const isNotInThisEdition = (failure: ApiFailure): boolean => failure.code === 'ASK_UNSUPPORTED' && reasonOf(failure) === 'not-in-this-edition';
 
@@ -33,7 +37,7 @@ export const isStoppedReadFailure = (failure: ApiFailure): boolean => failure.co
 
 /** A failure of an Ask call in words: the product's own failure words, with the ones about Ask not being there put as one sentence that offers no retry, and the failures only Ask has in its own words. */
 export function askFailureWords(failure: ApiFailure, source: string): FailureWords {
-  if (failure.code === 'ASK_UNSUPPORTED' || (failure.code === 'ACCESS_DENIED' && reasonOf(failure) === 'ai-off')) return { text: UNAVAILABLE };
+  if (failure.code === 'ASK_UNSUPPORTED' || isAiOff(failure)) return { text: UNAVAILABLE };
   if (isContinueInvalid(failure)) return { text: ASK_COPY.continueInvalid };
   if (isStoppedReadFailure(failure)) return { text: READ_STOPPED_SENTENCE, action: 'try-again' };
   if (failure.code === 'INVALID_REQUEST') {

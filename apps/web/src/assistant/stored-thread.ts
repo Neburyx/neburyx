@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
-import { usePrincipalIdWhenProvided } from '../shell/shell-data.js';
+import { useAiStatusAnswerWhenProvided, usePrincipalIdWhenProvided, useRereadAiWhenProvided } from '../shell/shell-data.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -24,6 +24,17 @@ export function useStoredThread(available: boolean): StoredThreadState {
   const session = useAssistantSession();
   const { store, stored, open } = session;
   const principalId = usePrincipalIdWhenProvided();
+  const rereadAi = useRereadAiWhenProvided();
+  // a thread refused as switched off is read again once the status says the assistant is back; while the panel stays open only a status that has said off counts, so a route that keeps refusing is not asked in a loop. A panel opened on such a thread counts as told
+  const answered = useAiStatusAnswerWhenProvided('assistant');
+  const answeredOff = useRef(stored.getState().kind === 'off');
+  useEffect(() => {
+    if (answered === false) answeredOff.current = true;
+    if (answered === true && answeredOff.current) {
+      answeredOff.current = false;
+      if (stored.getState().kind === 'off') stored.setState({ kind: 'idle' });
+    }
+  }, [answered, stored]);
   const held = useStoreSelector(stored, (value) => value);
   const inflight = useRef<AbortController | undefined>(undefined);
   const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
@@ -49,7 +60,10 @@ export function useStoredThread(available: boolean): StoredThreadState {
         return;
       }
       if (!result.ok) {
-        if (isAssistantOff(result.failure)) stored.setState({ kind: 'off' });
+        if (isAssistantOff(result.failure)) {
+          stored.setState({ kind: 'off' });
+          rereadAi('assistant');
+        }
         else if (isAccessLost(result.failure)) loseAccess(session);
         else stored.setState({ kind: 'failed' });
         return;
@@ -63,7 +77,7 @@ export function useStoredThread(available: boolean): StoredThreadState {
       const earlier = withoutLiveTurns(taken.thread.turns, new Set(store.getState().turns.flatMap((turn) => turn.turnIds ?? [])));
       stored.setState({ kind: 'ready', thread: { ...taken.thread, turns: earlier } });
     });
-  }, [available, client, investigationId, open, principalId, session, sourceChanged, store, stored, held.kind]);
+  }, [available, client, investigationId, open, principalId, rereadAi, session, sourceChanged, store, stored, held.kind]);
   // closing the panel ends the read it started and no other request of the session
   useEffect(
     () => () => {

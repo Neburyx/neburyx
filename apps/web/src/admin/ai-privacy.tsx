@@ -114,7 +114,7 @@ const without = (choices: Choices, key: SettingKey): Choices => Object.fromEntri
 
 function Features({ settings, reload }: { readonly settings: AdminSettingsResponse; readonly reload: () => void }) {
   const client = useApiClient();
-  const { refuseAdminRead } = useShellData();
+  const { refuseAdminRead, rereadAi } = useShellData();
   const [saved, setSaved] = useState<Partial<Record<SettingKey, AdminSetting>>>({});
   const [saving, setSaving] = useState<SettingKey>();
   const [choices, setChoices] = useState<Choices>({});
@@ -144,6 +144,7 @@ function Features({ settings, reload }: { readonly settings: AdminSettingsRespon
       setSaved((held) => ({ ...held, [item.key]: result.value }));
       setChoices((held) => without(held, item.key));
       reload();
+      rereadAi();
       return true;
     }
     const { failure } = result;

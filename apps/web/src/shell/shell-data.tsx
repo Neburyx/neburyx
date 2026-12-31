@@ -1,4 +1,4 @@
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo } from 'react';
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import type { AiStatusResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { peopleSignIn } from '../session/identity-mode.js';
@@ -12,6 +12,10 @@ import { useOversightShown } from '../workspace/oversight-lock.js';
 export interface ShellData {
   readonly me: RequestState<MeResponse>;
   readonly aiStatus: RequestState<AiStatusResponse>;
+  /** Features the server has refused as off since the status was last read. */
+  readonly refusedAi: readonly AiFeature[];
+  /** Reads the status again, after a change of it or a refusal of the feature. */
+  readonly rereadAi: (refused?: AiFeature) => void;
   readonly sources: RequestState<SourcesResponse>;
   readonly reload: () => void;
   readonly reloadSources: () => void;
@@ -43,6 +47,12 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
   const me = createRequestStore(once((signal) => client.getMe(signal)));
   const aiStatus = createRequestStore(once((signal) => client.getAiStatus(signal)));
   const sources = createRequestStore(once((own) => boundedRead((signal) => client.getSources(signal), own)));
+  // a feature the server refused is not offered on the strength of an older answer, until the status is read again
+  let refusedAi: readonly AiFeature[] = [];
+  const rereadAi = (refused?: AiFeature): void => {
+    if (refused !== undefined && !refusedAi.includes(refused)) refusedAi = [...refusedAi, refused];
+    aiStatus.reload();
+  };
   const reload = (): void => {
     me.reload();
     aiStatus.reload();
@@ -86,7 +96,7 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
       sources.setState({ ...answer, data: { ...answer.data, items } });
     }
   };
-  const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe, adminRefusal, refuseAdminRead, reconcileAdminPage });
+  const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), refusedAi, rereadAi, sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe, adminRefusal, refuseAdminRead, reconcileAdminPage });
   const store = createStore(combine());
   let unidentified = false;
   let owner: string | undefined;
@@ -118,7 +128,11 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
       store.setState(combine());
     });
   });
-  aiStatus.subscribe(() => store.setState(combine()));
+  aiStatus.subscribe(() => {
+    const answer = aiStatus.getState();
+    if (answer.phase === 'ready' && answer.failure === undefined) refusedAi = [];
+    store.setState(combine());
+  });
   sources.subscribe(() => {
     const answer = sources.getState();
     const visible = pendingVisibility;
@@ -144,6 +158,15 @@ const ShellDataContext = createContext<ReadableStore<ShellData> | undefined>(und
 
 export function ShellDataProvider({ store, children }: { readonly store: ReadableStore<ShellData> & Partial<Pick<ShellDataStore, 'start'>>; readonly children: ReactNode }) {
   useEffect(() => store.start?.(), [store]);
+  // where people sign in, an administrator can switch a feature while the page is away
+  useEffect(() => {
+    const back = (): void => {
+      const data = store.getState();
+      if (peopleSignIn(answeredData(data.me)?.identityMode)) data.rereadAi();
+    };
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  }, [store]);
   return <ShellDataContext.Provider value={store}>{children}</ShellDataContext.Provider>;
 }
 
@@ -251,9 +274,16 @@ function aiAvailabilityOf(data: ShellData | undefined, feature: AiFeature): AiAv
   if (data === undefined) return 'unavailable';
   const gate = personGateOf(data);
   if (gate !== undefined) return gate;
+  if (data.refusedAi.includes(feature)) return 'unavailable';
   const status = answeredData(data.aiStatus);
   if (status === undefined) return retainedFailure(data.aiStatus) === undefined ? 'pending' : 'unavailable';
   return status[feature].available ? 'available' : 'unavailable';
+}
+
+/** What the last answered status says of a feature, whatever a refusal has said since; nothing before an answer and on a page without shell data. */
+export function useAiStatusAnswerWhenProvided(feature: AiFeature): boolean | undefined {
+  const store = useContext(ShellDataContext);
+  return useStoreSelector<ShellData | undefined, boolean | undefined>(store ?? NO_ONE, (data) => (data === undefined ? undefined : answeredData(data.aiStatus)?.[feature].available));
 }
 
 /** What the person's capabilities say on their own; nothing when they may use AI features, and on a page without shell data. */
@@ -265,6 +295,22 @@ export function usePersonAiGateWhenProvided(): PersonAiGate | undefined {
 export function useAiAvailabilityWhenProvided(feature: AiFeature): AiAvailability {
   const store = useContext(ShellDataContext);
   return useStoreSelector<ShellData | undefined, AiAvailability>(store ?? NO_ONE, (data) => aiAvailabilityOf(data, feature));
+}
+
+/** Asks for the status of the AI features again; on a page without shell data, nothing. */
+export function useRereadAiWhenProvided(): (refused?: AiFeature) => void {
+  const store = useContext(ShellDataContext);
+  return useCallback((refused?: AiFeature) => store?.getState().rereadAi(refused), [store]);
+}
+
+/** Calls `stop` when a feature that was on offer stops being so while the caller is drawn, so that what is out is given up. */
+export function useWhenAiTurnsOff(feature: AiFeature, stop: () => void): void {
+  const availability = useAiAvailabilityWhenProvided(feature);
+  const was = useRef(availability);
+  useEffect(() => {
+    if (was.current === 'available' && availability === 'unavailable') stop();
+    was.current = availability;
+  });
 }
 
 /** What the agent is to this person: as for a feature, and `unavailable` when the status says nothing of the agent (an older server). A person whose role may not use it is `locked` only where the deployment has the agent. */

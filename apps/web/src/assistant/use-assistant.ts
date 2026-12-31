@@ -8,7 +8,7 @@ import type { ApiFailure, ApiResult } from '../api/client.js';
 import { addResultToGraph } from '../patterns/add-to-graph.js';
 import { addableOf } from '../ask/result-model.js';
 import { askFailureWords } from '../ask/ask-failure.js';
-import { useAssistantWordLimitWhenProvided, usePrincipalIdWhenProvided } from '../shell/shell-data.js';
+import { useAssistantWordLimitWhenProvided, usePrincipalIdWhenProvided, useRereadAiWhenProvided, useWhenAiTurnsOff } from '../shell/shell-data.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState, useSessionMask, useVisibleGraph } from '../state/context.js';
 import { drawnKeys } from '../state/loaded-graph.js';
@@ -177,6 +177,8 @@ export function useAssistant(): AssistantModel {
     [store],
   );
 
+  const rereadAi = useRereadAiWhenProvided();
+
   /** Sends a request for a turn that is already in the thread as pending, and settles the turn with its answer; an answer of an earlier epoch is dropped. */
   const settle = useCallback(
     (turnId: number, request: AssistantTurnRequest, retry: Retry, before: readonly Turn[]): void => {
@@ -222,6 +224,7 @@ export function useAssistant(): AssistantModel {
             if (retry.kind === 'message') restoreInput(retry.text);
             return;
           }
+          if (isAssistantOff(result.failure)) rereadAi('assistant');
           if (isAccessLost(result.failure)) {
             clear({ notice: { kind: 'access-lost' } });
             return;
@@ -281,7 +284,7 @@ export function useAssistant(): AssistantModel {
           setFocus('input');
         });
     },
-    [clear, client, known, open, patch, profile, requests, restoreInput, session, setFocus, setOutcome, setScreenings, sourceId, state, store],
+    [rereadAi, clear, client, known, open, patch, profile, requests, restoreInput, session, setFocus, setOutcome, setScreenings, sourceId, state, store],
   );
 
   const base = useCallback((): Pick<AssistantTurnRequest, 'sourceId' | 'investigationId' | 'viewElementKeys' | 'mask'> | undefined => {
@@ -389,6 +392,36 @@ export function useAssistant(): AssistantModel {
     [base, setOutcome, settle, sourceChanged, store],
   );
 
+  const cancel = (): void => {
+    const turn = store.getState().turns.find((held) => held.outcome.kind === 'pending');
+    const controller = turn === undefined ? undefined : requests.get(turn.id);
+    if (turn === undefined || controller === undefined) return;
+    controller.abort();
+    open.delete(controller);
+    requests.delete(turn.id);
+    if (turn.outcome.kind === 'pending' && turn.outcome.call === 'continue') {
+      setOutcome(turn.id, { kind: 'heavy', answer: turn.outcome.heavy, token: turn.outcome.token });
+      setFocus(turn.id);
+      return;
+    }
+    if (turn.outcome.kind === 'pending' && turn.outcome.call === 'decide') {
+      // the request was given up: the confirmation was claimed, so nothing more runs, and the turn is cancelled
+      setOutcome(turn.id, { kind: 'cancelled' });
+      setFocus('input');
+      return;
+    }
+    if (turn.outcome.kind === 'pending' && turn.outcome.call === 'choice') {
+      setOutcome(turn.id, { kind: 'clarification', question: turn.outcome.question, candidates: turn.outcome.candidates });
+      setFocus(turn.id);
+      return;
+    }
+    setOutcome(turn.id, { kind: 'cancelled' });
+    if (turn.chip !== true) restoreInput(turn.message);
+    setFocus('input');
+  };
+  // a turn that is out when the assistant is switched off is given up, so no answer of it is shown
+  useWhenAiTurnsOff('assistant', cancel);
+
   const words = countWords(view.input);
   const tooLong = limit !== undefined && words > limit;
   return {
@@ -413,33 +446,7 @@ export function useAssistant(): AssistantModel {
       submit(text, undefined);
       restoreInput(typed);
     },
-    cancel: () => {
-      const turn = store.getState().turns.find((held) => held.outcome.kind === 'pending');
-      const controller = turn === undefined ? undefined : requests.get(turn.id);
-      if (turn === undefined || controller === undefined) return;
-      controller.abort();
-      open.delete(controller);
-      requests.delete(turn.id);
-      if (turn.outcome.kind === 'pending' && turn.outcome.call === 'continue') {
-        setOutcome(turn.id, { kind: 'heavy', answer: turn.outcome.heavy, token: turn.outcome.token });
-        setFocus(turn.id);
-        return;
-      }
-      if (turn.outcome.kind === 'pending' && turn.outcome.call === 'decide') {
-        // the request was given up: the confirmation was claimed, so nothing more runs, and the turn is cancelled
-        setOutcome(turn.id, { kind: 'cancelled' });
-        setFocus('input');
-        return;
-      }
-      if (turn.outcome.kind === 'pending' && turn.outcome.call === 'choice') {
-        setOutcome(turn.id, { kind: 'clarification', question: turn.outcome.question, candidates: turn.outcome.candidates });
-        setFocus(turn.id);
-        return;
-      }
-      setOutcome(turn.id, { kind: 'cancelled' });
-      if (turn.chip !== true) restoreInput(turn.message);
-      setFocus('input');
-    },
+    cancel,
     retry: (turnId) => {
       const turn = turnOf(turnId);
       if (turn?.outcome.kind === 'clarification' && turn.outcome.failed !== undefined) {

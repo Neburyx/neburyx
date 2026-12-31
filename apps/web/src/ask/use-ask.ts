@@ -3,12 +3,12 @@ import { ASK_QUESTION_MAX_CODE_POINTS, ASK_REFUSAL_SENTENCES } from '@neburyx/co
 import { useApiClient } from '../api/client-context.js';
 import type { ApiResult } from '../api/client.js';
 import { addResultToGraph } from '../patterns/add-to-graph.js';
-import { usePrincipalIdWhenProvided } from '../shell/shell-data.js';
+import { usePrincipalIdWhenProvided, useRereadAiWhenProvided, useWhenAiTurnsOff } from '../shell/shell-data.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
-import { isNotInThisEdition } from './ask-failure.js';
+import { isAiOff, isNotInThisEdition } from './ask-failure.js';
 import { askHeld, continueHeld, failureOf, type AskReply, type ContinueAsk } from '../access/ask-held.js';
 import { droppedOf, type Held } from '../access/gate.js';
 import { EMPTY_SESSION, askSessionAfterMaskChange, useAskSession, type Answered, type AskCall, type AskSessionState, type AskStage } from './ask-session.js';
@@ -102,6 +102,16 @@ export function useAsk(onClose: () => void): AskModel {
     if (next.stage.kind === 'masking-cleared' && held.stage.kind !== 'masking-cleared') setFocus('note');
   }, [investigationId, mask, session, setFocus]);
 
+  const rereadAi = useRereadAiWhenProvided();
+  // a question that is out when Ask is switched off is given up: no answer of it is shown, and the typed words stay
+  useWhenAiTurnsOff('ask', () => {
+    if (session.getState().stage.kind !== 'asking') return;
+    controller.current?.abort();
+    controller.current = undefined;
+    setStage({ kind: 'refused', refused: { cause: 'unavailable', sentence: ASK_REFUSAL_SENTENCES.unavailable } });
+    setFocus('title');
+  });
+
   const settle = useCallback(
     async (call: AskCall, signal: AbortSignal, pending: Promise<ApiResult<AskReply>>, goingOn: GoingOn | undefined): Promise<void> => {
       const began = performance.now();
@@ -141,6 +151,7 @@ export function useAsk(onClose: () => void): AskModel {
         setStage({ kind: 'idle' });
         return;
       }
+      if (isAiOff(result.failure)) rereadAi('ask');
       if (call === 'ask' && isNotInThisEdition(result.failure)) {
         setStage({ kind: 'refused', refused: { cause: 'unavailable', sentence: ASK_REFUSAL_SENTENCES.unavailable } });
         setFocus('title');
@@ -149,7 +160,7 @@ export function useAsk(onClose: () => void): AskModel {
       setStage({ kind: 'failed', call, failure: result.failure, next: goingOn?.next, held: goingOn === undefined ? undefined : failureOf(goingOn.from, result.failure) });
       setFocus('failure');
     },
-    [setFocus, setStage],
+    [rereadAi, setFocus, setStage],
   );
 
   const sendText = useCallback(

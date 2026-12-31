@@ -8,6 +8,8 @@ import { useStoreSelector } from '../../state/store.js';
 import { boundedRead } from '../../api/read-wait.js';
 import { SETTLE_RETRY_MS } from '../settle-retry.js';
 import { useQuiet } from '../../waiting.js';
+import { isAiOff } from '../../api/ai-off.js';
+import { useRereadAiWhenProvided } from '../../shell/shell-data.js';
 
 export type ChatRow = AssistantThreadListResponse['items'][number];
 
@@ -35,6 +37,7 @@ const START: ChatListState = { rows: [], nextCursor: null, first: 'loading', fir
  */
 export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly hidden: boolean; /** Set where rows are left out and nothing more is read by itself: their sources, and what asks again. */ readonly held: { readonly sources: readonly { readonly sourceId: string; readonly name: string }[]; readonly again: () => void } | undefined; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void; /** Whether the list read holds a row of the investigation, drawn or left out. */ readonly listed: (investigationId: string) => boolean } {
   const client = useApiClient();
+  const rereadAi = useRereadAiWhenProvided();
   const access = heldAccessOf(useClientState());
   const personRecord = useStoreSelector(access.record, (value) => value);
   const record = personRecord.me;
@@ -97,6 +100,7 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
       const wait = waiting.current;
       if (!result.ok) wantMore.current = false;
       if (wait !== undefined && !result.ok) waiting.current = undefined;
+      if (!result.ok && isAiOff(result.failure)) rereadAi('assistant');
       if (wait !== undefined && result.ok) {
         const row = result.value.items.find((item) => item.investigationId === wait.investigationId);
         if (query !== undefined || (row !== undefined && row.turns > wait.turns) || wait.attempt >= SETTLE_RETRY_MS.length) waiting.current = undefined;
@@ -113,7 +117,7 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
       controller.abort();
       window.clearTimeout(retry.current);
     };
-  }, [client, query, trigger, reloads, accessKey]);
+  }, [client, query, trigger, reloads, accessKey, rereadAi]);
 
   const reload = useCallback(() => setReloads((count) => count + 1), []);
 
@@ -152,10 +156,11 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
         setState((now) => ({ ...now, more: 'idle', moreFailure: undefined }));
         setReloads((count) => count + 1);
       } else {
+        if (isAiOff(result.failure)) rereadAi('assistant');
         setState((now) => ({ ...now, more: 'failed', moreFailure: result.failure }));
       }
     });
-  }, [client, query]);
+  }, [client, query, rereadAi]);
 
   const loadMore = useCallback(() => fetchMore(false), [fetchMore]);
 

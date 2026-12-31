@@ -35,6 +35,8 @@ export interface HarnessOptions {
   readonly notice?: ClearNotice;
   /** The count the server tells with each answer (the header), when the response begins; none by default. */
   readonly turnEpoch?: number;
+  /** Whether the status read says the assistant is off by now. */
+  readonly switchedOff?: () => boolean;
 }
 
 export function harness(turn: TurnCall, limit: number | null = 1000, thread: ThreadCall = EMPTY_THREAD, summary = false, refs: ReadRefsCall = NO_REFS, clear: ClearCall = CLEARED, options: HarnessOptions = {}) {
@@ -69,7 +71,7 @@ export function harness(turn: TurnCall, limit: number | null = 1000, thread: Thr
     },
   });
   const status = aiStatus({ summary, ...(limit === null ? {} : { assistant: limit }) });
-  const shell = createShellData(fakeClient({ getAiStatus: async () => ({ ok: true, value: status }), getMe: async () => ({ ok: true, value: me({}) }), getSources: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) }));
+  const shell = createShellData(fakeClient({ getAiStatus: async () => ({ ok: true, value: options.switchedOff?.() === true ? aiStatus({}) : status }), getMe: async () => ({ ok: true, value: me({}) }), getSources: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) }));
   const tree = (open = true) => (
     <ApiClientProvider client={client}>
       <ClientStateProvider state={state}>

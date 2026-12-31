@@ -6,10 +6,11 @@ import { readKeptNotes } from '../access/kept-reads.js';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiFailure } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
-import { usePrincipalIdWhenProvided } from '../shell/shell-data.js';
+import { usePrincipalIdWhenProvided, useRereadAiWhenProvided } from '../shell/shell-data.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { boundedRead } from '../api/read-wait.js';
+import { isAiOff } from '../api/ai-off.js';
 
 type Stage<E> =
   | { readonly kind: 'closed' }
@@ -60,6 +61,7 @@ export function useNotes(copies: number, request: number): NotesModel {
   const [open, setOpen] = useState(request > 0);
   const [held, setHeld] = useState<{ readonly stage: Stage<Held<AiNotesResponse>>; readonly context: string }>({ stage: { kind: 'closed' }, context });
   const controller = useRef<AbortController | undefined>(undefined);
+  const rereadAi = useRereadAiWhenProvided();
   const kept = useRef<{ readonly entries: Held<AiNotesResponse>; readonly context: string } | undefined>(undefined);
 
   const read = useCallback(
@@ -77,6 +79,7 @@ export function useNotes(copies: number, request: number): NotesModel {
           kept.current = { entries: result.value, context };
           setHeld({ stage: { kind: 'ready', entries: result.value }, context });
         } else if (REFUSED_CODES.has(result.failure.code)) {
+          if (isAiOff(result.failure)) rereadAi('summary');
           kept.current = undefined;
           setHeld({ stage: { kind: 'refused' }, context });
         } else {
@@ -85,7 +88,7 @@ export function useNotes(copies: number, request: number): NotesModel {
         }
       });
     },
-    [client, context, investigationId, mask],
+    [client, context, investigationId, mask, rereadAi],
   );
 
   const known = useRef(context);

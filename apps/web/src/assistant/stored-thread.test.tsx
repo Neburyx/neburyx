@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_REFUSAL_SENTENCES, type AssistantThreadResponse, type AssistantTurnAnswer } from '@neburyx/contracts';
@@ -346,6 +346,34 @@ describe('the stored thread in the panel', () => {
     await userEvent.type(field, 'hello{Enter}');
     expect(h.sent).toEqual([]);
     expect(h.reads).toEqual(['inv-1']);
+  });
+
+  it('asks for the status again when the read is refused as off, and reads the thread once more when the status says the assistant is back', async () => {
+    let calls = 0;
+    let off = false;
+    const h = harness(async () => ok(REFUSE), 1000, async () => (calls++ === 0 ? ((off = true), { ok: false, failure: { code: 'ACCESS_DENIED', message: 'off', retryable: false, traceId: 'tr-1', details: { reason: 'ai-off' } } }) : ok(STORED)), false, undefined, undefined, { switchedOff: () => off });
+    render(h.tree());
+    expect(await screen.findByText(ASSISTANT_COPY.unavailableTitle)).toBeTruthy();
+    await waitFor(() => expect(h.shell.getState().aiStatus).toMatchObject({ phase: 'ready', data: { assistant: { available: false } } }));
+    expect(h.reads).toEqual(['inv-1']);
+    off = false;
+    await act(async () => h.shell.getState().rereadAi());
+    expect(await screen.findByRole('heading', { name: ASSISTANT_COPY.storedHeading })).toBeTruthy();
+    expect(h.reads).toEqual(['inv-1', 'inv-1']);
+  });
+
+  it('reads the thread again when the panel is opened after the assistant is back, although it closed while the thread was refused as off', async () => {
+    let calls = 0;
+    let off = false;
+    const h = harness(async () => ok(REFUSE), 1000, async () => (calls++ === 0 ? ((off = true), { ok: false, failure: { code: 'ACCESS_DENIED', message: 'off', retryable: false, traceId: 'tr-1', details: { reason: 'ai-off' } } }) : ok(STORED)), false, undefined, undefined, { switchedOff: () => off });
+    const first = render(h.tree());
+    expect(await screen.findByText(ASSISTANT_COPY.unavailableTitle)).toBeTruthy();
+    first.unmount();
+    off = false;
+    await act(async () => h.shell.getState().rereadAi());
+    render(h.tree());
+    expect(await screen.findByRole('heading', { name: ASSISTANT_COPY.storedHeading })).toBeTruthy();
+    expect(h.reads).toEqual(['inv-1', 'inv-1']);
   });
 
   it('drops stored rows and a read in flight when the source changes with no live turn, and reads nothing while the source stays changed', async () => {
