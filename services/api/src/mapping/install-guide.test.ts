@@ -99,8 +99,8 @@ describe('the install guide', () => {
     const folder = mkdtempSync(join(tmpdir(), 'source-env-open-'));
     try {
       writeFileSync(join(folder, 'source.env'), 'KEPT=value\n');
-      writeFileSync(join(folder, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-      expect(spawnSync('bash', ['-c', command], { cwd: folder, env: { ...process.env, PATH: `${folder}:${process.env['PATH'] ?? ''}` } }).status).not.toBe(0);
+      // a shell function and not a script on the PATH: macOS takes seconds to run an executable written just before
+      expect(spawnSync('bash', ['-c', `chmod() { return 1; }\n${command}`], { cwd: folder }).status).not.toBe(0);
       expect(readFileSync(join(folder, 'source.env'), 'utf8')).toBe('KEPT=value\n');
     } finally {
       rmSync(folder, { recursive: true, force: true });
