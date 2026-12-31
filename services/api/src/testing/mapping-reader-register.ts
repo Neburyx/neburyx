@@ -55,7 +55,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/app.ts': view(31, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST, ADMIN_TABLE),
   'services/api/src/audit/admin-view.ts': view(1, api('audit/admin-view.integration.test.ts', 'are released whole for a source read whole, and without names and counts where types are hidden')),
   'services/api/src/app-store.ts': operator(2, 'hands the stored check reports to the store, whose rows are judged where they are listed'),
-  'services/api/src/ask/ask-runner.ts': view(7, api('ask/ask-runner.hidden-types.test.ts', 'answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not'), api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),
+  'services/api/src/ask/ask-runner.ts': view(9, api('ask/ask-runner.hidden-types.test.ts', 'answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not'), api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),
   'services/api/src/ask/patterns-lister.ts': view(1, api('ask/patterns-lister.test.ts', 'holds none that names a type the person may not see, in the list and by id')),
   'services/api/src/db/source-checks-repository.ts': operator(15, 'stores and reads whole check reports; the source list cuts what it shows'),
   'services/api/src/db/source-rebind-repository.ts': operator(1, 'asks whether a stored check saw a server, for the rebind command'),

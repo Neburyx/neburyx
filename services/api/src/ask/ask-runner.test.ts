@@ -35,7 +35,7 @@ function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' |
     views: wholeViewsOf(mapping),
   } as unknown as AskRunnerServices;
   const runnerFor = (scope = { sourceId: SOURCE, mask: true }) => createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', signal, ...(confirmPerson === undefined ? {} : { confirmPerson }) })(scope);
-  return { calls, runnerFor };
+  return { calls, runnerFor, services };
 }
 
 const refusedWith = async (run: Promise<AskRun>) => {
@@ -314,5 +314,37 @@ describe('the look at the person before a run reads', () => {
     const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', confirmPerson: changed })({ sourceId: SOURCE, mask: true });
     await runner.run({ templateId: SAVED_PATTERN_TEMPLATE_ID, params: { patternId: '0192f000-0000-7000-8000-000000000001', patternVersion: 1, ref: REF } });
     await expect(handed(run.mock.calls[0]?.[0])).rejects.toMatchObject(refusal);
+  });
+});
+
+describe('a run under a page that was saved after the start', () => {
+  const file = mapping.sources[0]?.budgets;
+  if (file === undefined) throw new Error('the mapping has no source');
+  const saved = { ...file, maxPage: 7, pathResultsCap: 4, defaultPage: 7 };
+  const lowered = () => {
+    const built = rig();
+    const views = wholeViewsOf(mapping);
+    const services = { ...built.services, views: { requireView: async (asked: Parameters<typeof views.requireView>[0]) => ((held) => ({ ...held, view: { ...held.view, source: { ...held.view.source, budgets: saved } } }))(await views.requireView(asked)) } } as AskRunnerServices;
+    return { calls: built.calls, runner: createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', signal })({ sourceId: SOURCE, mask: false }) };
+  };
+  const expand = (limit: number) => ({ templateId: 'expand' as const, params: { ref: REF, neighborTypes: ['node_b'], limit } });
+  const paths = (limit: number) => ({ templateId: 'shortest-paths' as const, params: { ends: [REF, { ...REF, stableId: 'a-2' }], relTypes: ['LINKS'], maxHops: 2, limit } });
+
+  it.each([
+    ['an expansion that asks for more', expand(20), 7],
+    ['an expansion that asks for less', expand(3), 3],
+    ['a shared attribute run', { templateId: 'shared-attribute' as const, params: { ref: REF, limit: 20 } }, 7],
+    ['paths, which the path cap bounds too', paths(10), 4],
+  ])('asks for no more rows than it holds: %s', async (_name, asked, rows) => {
+    const { calls, runner } = lowered();
+    expect((await runner.run(asked)).status).toBe('ok');
+    const [call] = calls;
+    expect(call?.request['limit'] ?? (call?.request['params'] as { limit?: number } | undefined)?.limit).toBe(rows);
+  });
+
+  it('leaves a number that the file does not allow as it was asked, so the service refuses it as before', async () => {
+    const { calls, runner } = lowered();
+    await runner.run(expand(file.maxPage + 1));
+    expect(calls[0]?.request['limit']).toBe(file.maxPage + 1);
   });
 });

@@ -1,4 +1,5 @@
 import type { AskRunner, AskRunScope, RequestGate } from '@neburyx/contracts';
+import { keepingNewLimits } from '../mapping/limits-in-force.js';
 import type { Principal } from '../seams/seams.js';
 import { asWorkFor, type PersonNow } from '../seams/work-person.js';
 
@@ -14,22 +15,23 @@ interface CurrentPerson {
 
 /**
  * The gate of work that outlives its request: every call, and every gate read a call starts, is made for the person as they are then, so a role or a grant changed since the request reaches the next read, and a person who can no
- * longer be read makes none. `built` is the gate of the person who made the request, and says only which members there are.
+ * longer be read makes none. Each call is held to the saved limits as they are then too. `built` is the gate of the person who made the request, and says only which members there are.
  */
 export function currentGate(built: RequestGate, { person, gateOf }: CurrentPerson): RequestGate {
   const { askRunner, readElements, readSourceElements, askSourceReadable, investigationReadable, investigationIdentity, investigationAnchor, askPatterns, askPatternFind, policyVersion, sourceReadable, mayReveal, sourceGranted, checkStored, policyMasks, hiddenTypesNow } = built;
   /** Calls one member of the gate of the person as they are now, with the reads it starts made for the person as they are at each. */
-  const now = <Answer>(call: (gate: RequestGate) => Promise<Answer>): Promise<Answer> => asWorkFor(person, async () => call(gateOf(await person())));
+  const now = <Answer>(call: (gate: RequestGate) => Promise<Answer>): Promise<Answer> => keepingNewLimits(() => asWorkFor(person, async () => call(gateOf(await person()))));
   const runnerNow = <Answer>(scope: AskRunScope, call: (runner: AskRunner) => Promise<Answer>): Promise<Answer> => now((gate) => call(required(gate.askRunner)(scope)));
   const runnerOf =
     askRunner === undefined
       ? undefined
       : (scope: AskRunScope): AskRunner => {
-          const { resume, searchNarrowed, searchableProperties } = askRunner(scope);
+          const { resume, searchNarrowed, searchableProperties, pageInForce } = askRunner(scope);
           return {
             run: (asked, options) => runnerNow(scope, (runner) => runner.run(asked, options)),
             ...(resume === undefined ? {} : { resume: (asked, options) => runnerNow(scope, (runner) => required(runner.resume)(asked, options)) }),
             ...(searchableProperties === undefined ? {} : { searchableProperties: () => runnerNow(scope, (runner) => required(runner.searchableProperties)()) }),
+            ...(pageInForce === undefined ? {} : { pageInForce: () => runnerNow(scope, (runner) => required(runner.pageInForce)()) }),
             ...(searchNarrowed === undefined ? {} : { searchNarrowed: (asked, options) => runnerNow(scope, (runner) => required(runner.searchNarrowed)(asked, options)) }),
           };
         };

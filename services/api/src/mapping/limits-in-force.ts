@@ -10,6 +10,11 @@ export function keepingLimits<T>(work: () => T): T {
   return kept.getStore() === undefined ? kept.run(new Map(), work) : work();
 }
 
+/** Runs work that reads the saved limits for itself, whatever the work around it was told: a step of work that outlives the request which started it. */
+export function keepingNewLimits<T>(work: () => T): T {
+  return kept.run(new Map(), work);
+}
+
 export interface SavedLimitsReader {
   /** The saved limits of a source: the answer the work already has, or else a read of them, which the work then keeps. */
   of(sourceId: string, traceId: string): Promise<SavedRead>;

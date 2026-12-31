@@ -257,6 +257,8 @@ export interface RigOptions {
   /** The deepagents turn runs on this chat model; every call it makes writes its audit event to the rig's sink. */
   readonly agent?: { readonly model: AgentChatModel; /** Called with the run of each agent turn after it ended. */ readonly onRun?: (run: AgentRun) => void; readonly maxCalls?: number; /** Only a test of the audit sets this, to an id an audit event cannot hold. */ readonly promptId?: string; /** The input limit of the agent alone, so that a test can pass the router and stop the agent. */ readonly maxInputTokens?: number; readonly removalFeedback?: NonNullable<Parameters<typeof createAgentTurn>[0]['removalFeedback']>; /** The turn has no durable writer, so it records no step events and offers no starter tool. */ readonly noLedger?: boolean; /** The starter tools of the host dispatch the agent turn offers. */ readonly starter?: NonNullable<Parameters<typeof createAgentTurn>[0]['starter']> };
   readonly loopRows?: number;
+  /** The page the application says the source holds now; the rig's turn then takes it as its row ceiling. */
+  readonly pageInForce?: number;
   /** The elements the source holds, as `type/id`, for the read of a source's elements that checks a written value; absent, every reference asked for is found. */
   readonly source?: readonly string[];
   /** The read of a source's elements leaves something out. */
@@ -353,7 +355,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           model: (context, trace) => Promise.resolve(agentOptions === undefined ? undefined : auditChatModel(agentOptions.model, libraryHookOf({ audit: adapter, now: () => new Date(NOW).toISOString(), newEventId: () => crypto.randomUUID(), hook: { context, promptId: agentOptions.promptId ?? AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: 'configured-model', ...(trace === undefined ? {} : { trace }) } }))),
           modelRef: () => 'configured-model',
           instructions: (_sourceId, hiddenNames) => (options.instructionsAsked?.(hiddenNames), buildSummaryInstructions('You answer from what was read. SENTINEL-AGENT-PROMPT', '')),
-          settings: () => ({ maxCalls: agentOptions?.maxCalls ?? options.maxCalls ?? 8, maxSteps: options.loopSteps ?? 4, maxInputTokens: agentOptions?.maxInputTokens ?? options.maxInputTokens ?? 25_000, ...(options.loopRows === undefined ? {} : { rowsAllowed: options.loopRows }), timeoutMs: 10_000 }),
+          settings: (_sourceId, page) => ({ ...(page === undefined ? {} : { rowsAllowed: page }), maxCalls: agentOptions?.maxCalls ?? options.maxCalls ?? 8, maxSteps: options.loopSteps ?? 4, maxInputTokens: agentOptions?.maxInputTokens ?? options.maxInputTokens ?? 25_000, ...(options.loopRows === undefined ? {} : { rowsAllowed: options.loopRows }), timeoutMs: 10_000 }),
           checks: options.checks ?? inlineChecks(),
           ...(agentOptions.noLedger === true ? {} : { durable: () => sink }),
           ...(options.screening === undefined ? {} : { screening: options.screening }),
@@ -406,6 +408,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     },
     ...(options.types === undefined ? {} : { typeDescriptions: () => ({ entityTypes: (options.types ?? []).map((type) => ({ type, label: type, displayName: options.displayNames?.[type] ?? type, ...(options.keyed?.includes(type) === true ? { keyed: true } : {}), ...(options.propertyDisplay === undefined ? {} : { propertyDisplay: options.propertyDisplay }) })), relationshipTypes: [] }) }),
     askRunner: (scope) => ({
+      ...(options.pageInForce === undefined ? {} : { pageInForce: () => Promise.resolve(options.pageInForce) }),
       run: async (asked, runOptions) => {
         runs.push({ asked, options: runOptions, mask: scope.mask });
         if (options.runThrows !== undefined) throw options.runThrows;

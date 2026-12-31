@@ -119,7 +119,7 @@ function rig(pack: Pack = packA): Rig {
   const expansions = createExpandService({ gate: parts.gate, access, entities: entitiesReader, rankedReads: { check: () => Promise.resolve() }, now: () => new Date(clock.now) });
   const searching = createSearchService({ gate: parts.gate, access, indexes: parts.indexes, references: TEST_REFERENCE_KEYS, clock: () => clock.now });
   const unused = { run: () => Promise.reject(new Error('not used by a resume')) } as never;
-  const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, views: unused });
+  const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping, views: access });
   return {
     executor,
     hold,

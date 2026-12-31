@@ -103,7 +103,7 @@ describe.each(EXPAND_PACKS)('expand at the source on the %s', (_label, names) =>
     const entities = createEntityReader({ gate: parts.gate, mapping, access });
     const expansions = createExpandService({ gate: parts.gate, access, entities, rankedReads: { check: () => Promise.resolve() }, now: () => new Date(1_000_000) });
     const unused = { run: () => Promise.reject(new Error('not used')) } as never;
-    const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions, derivedNeighbors: unused, edges: unused, searching: { search: () => Promise.reject(new Error('not used')), more: () => Promise.reject(new Error('not used')) } as never, paths: unused, savedRuns: unused, fileQueries: unused, mapping, views: unused });
+    const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions, derivedNeighbors: unused, edges: unused, searching: { search: () => Promise.reject(new Error('not used')), more: () => Promise.reject(new Error('not used')) } as never, paths: unused, savedRuns: unused, fileQueries: unused, mapping, views: access });
     const charges: { units: number; statementsBefore: number }[] = [];
     const reader = createGateReader({
       gate: { runner: (scope) => factory({ principal: LOCAL_PRINCIPAL, traceId: 'trace-1' })(scope), sourceReadable: () => Promise.resolve() },

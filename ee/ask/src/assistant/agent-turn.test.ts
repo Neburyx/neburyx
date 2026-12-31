@@ -1051,6 +1051,13 @@ describe('the limits of the agent turn', () => {
     expect(await turn).toMatchObject({ status: 'limit', limit: 'time' });
   });
 
+  it('takes its row ceiling from the page the application says is in force now', async () => {
+    const r = await rig({ reply: VIEW, agent: { model: answerOnce() }, pageInForce: 1 });
+    const answer = await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(answer).toMatchObject({ status: 'answered', stoppedAt: 'rows' });
+    expect(r.elementReads).toHaveLength(1);
+  });
+
   const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
 
   it('passes on a failure of the type rules met by the look the time limit makes, and does not answer it as the limit', async () => {

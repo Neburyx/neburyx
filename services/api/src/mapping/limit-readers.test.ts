@@ -28,6 +28,7 @@ const READERS: Readonly<Record<string, readonly [reads: number, source: string]>
   'patterns/validate.ts': [2, 'view, or file validation'],
   'patterns/run-service.ts': [3, 'view'],
   'investigations/source-access.ts': [1, 'view'],
+  'ask/ask-runner.ts': [3, 'view, and the file’s page, above which a number asked for is refused as before'],
   'edges/edge-reader.ts': [2, 'view'],
   'search/search-service.ts': [6, 'view'],
   'registry/summary.ts': [2, 'view'],

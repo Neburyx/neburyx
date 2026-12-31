@@ -1,6 +1,7 @@
 import { communityDecision, type AskRunner, type RequestGate } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../errors.js';
+import { createSavedLimitsReader, keepingLimits } from '../mapping/limits-in-force.js';
 import type { AuditEvent, PolicyProvider, Principal } from '../seams/seams.js';
 import { asWorkFor, personOfRead, unchangedPerson } from '../seams/work-person.js';
 import { gateRequest, harness, LOCAL_PRINCIPAL } from '../testing/gate.js';
@@ -124,7 +125,7 @@ describe('the gate of work that outlives its request', () => {
       await told(member);
       return undefined as never;
     };
-    const runner: AskRunner = { run: answering('run'), resume: answering('resume'), searchableProperties: answering('searchableProperties'), searchNarrowed: answering('searchNarrowed') };
+    const runner: AskRunner = { run: answering('run'), resume: answering('resume'), searchableProperties: answering('searchableProperties'), searchNarrowed: answering('searchNarrowed'), pageInForce: answering('pageInForce') };
     return {
       askRunner: () => runner,
       readElements: answering('readElements'),
@@ -151,6 +152,7 @@ describe('the gate of work that outlives its request', () => {
       runner?.resume?.(scope),
       runner?.searchableProperties?.(),
       runner?.searchNarrowed?.(scope),
+      runner?.pageInForce?.(),
       gate.readElements?.(scope, scope),
       gate.checkStored?.(scope, []),
       gate.readSourceElements?.(scope, scope),
@@ -178,7 +180,7 @@ describe('the gate of work that outlives its request', () => {
     await everyMember(gate);
 
     expect(Object.keys(gate).sort()).toEqual(Object.keys(built).sort());
-    expect(calls).toHaveLength(18);
+    expect(calls).toHaveLength(19);
     expect(calls.filter((call) => !call.endsWith(' administrator administrator'))).toEqual([]);
   });
 
@@ -188,8 +190,29 @@ describe('the gate of work that outlives its request', () => {
 
     const answers = await everyMember(gate);
 
-    expect(answers.map((answer) => answer.status)).toEqual(new Array(18).fill('rejected'));
+    expect(answers.map((answer) => answer.status)).toEqual(new Array(19).fill('rejected'));
     expect(calls).toEqual([]);
+  });
+
+  it('holds each call to the saved limits as they are then, not as they were when the request that started the work asked', async () => {
+    let saved = 20;
+    const reader = createSavedLimitsReader(
+      () => ({ current: () => Promise.resolve(new Map([['s', { version: 1, values: { maxPage: saved } as never }]])), versions: () => Promise.resolve([]), save: () => Promise.resolve({ outcome: 'stale' }) }),
+      () => undefined,
+    );
+    const pageNow = async (): Promise<number | undefined> => {
+      const read = await reader.of('s', 't');
+      return read === 'unavailable' ? undefined : read.get('s')?.values.maxPage;
+    };
+    const built: RequestGate = { askRunner: () => ({ run: () => Promise.reject(new Error('not used')), pageInForce: pageNow as () => Promise<number> }) };
+
+    await keepingLimits(async () => {
+      expect(await pageNow()).toBe(20);
+      const gate = currentGate(built, { person: () => Promise.resolve(starter), gateOf: () => built });
+      saved = 5;
+      expect(await gate.askRunner?.({ sourceId: 's', mask: false }).pageInForce?.()).toBe(5);
+      expect(await pageNow()).toBe(20);
+    });
   });
 
   it('has no member the request had none of', () => {

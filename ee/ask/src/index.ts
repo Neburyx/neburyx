@@ -193,6 +193,11 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let assistantSettings: AssistantSettings | undefined;
   let agentRunSettings: RunSettings | undefined;
   let sourceBudgets: ConfigureContext['budgets'];
+  /** The page that bounds a turn's rows: the one in force now, for a source whose page the extension was told of at start. */
+  const pageOf = (sourceId: string, inForce: number | undefined): number | undefined => {
+    const configured = sourceBudgets?.[sourceId]?.maxPage;
+    return configured === undefined ? undefined : (inForce ?? configured);
+  };
   let assistantInstructions: ((hiddenNames?: readonly string[]) => AssistantInstructions) | undefined;
   let viewInstructions: ((sourceId: string, hiddenNames?: readonly string[]) => ViewInstructions) | undefined;
   let overviewInstructions: ((hiddenNames?: readonly string[]) => OverviewInstructions) | undefined;
@@ -263,15 +268,15 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       model: (context, trace) => createAuditedChatModel({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }), audit: adapter, hook: { context, promptId: AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: own.model, ...(trace === undefined ? {} : { trace }) } }),
       modelRef: () => own.model,
       instructions: (sourceId, hiddenNames) => viewInstructions?.(sourceId, hiddenNames),
-      settings: (sourceId) => {
-        const maxPage = sourceBudgets?.[sourceId]?.maxPage;
+      settings: (sourceId, page) => {
+        const maxPage = pageOf(sourceId, page);
         const rows = maxPage === undefined ? settings.maxRows : rowsAllowed(settings, maxPage);
         return { maxCalls: settings.maxCalls, maxSteps: settings.maxSteps, maxInputTokens: settings.maxInputTokens, timeoutMs: settings.timeoutMs, ...(rows === undefined ? {} : { rowsAllowed: rows }) };
       },
       screening: {
         store: () => screenings,
-        settings: (sourceId) => {
-          const maxPage = sourceBudgets?.[sourceId]?.maxPage;
+        settings: (sourceId, page) => {
+          const maxPage = pageOf(sourceId, page);
           const rows = maxPage === undefined ? settings.maxRows : rowsAllowed(settings, maxPage);
           return { ceilings: ceilingsOf(settings, rows), comparisons: settings.screeningComparisons, matchCap: settings.screeningMatches };
         },

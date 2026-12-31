@@ -90,7 +90,8 @@ export interface AgentTurnOptions {
   readonly model: (context: () => AuditedCallContext, trace: ChatCallHook['trace']) => Promise<AgentChatModel | undefined>;
   readonly modelRef: () => string | undefined;
   readonly instructions: (sourceId: string, hiddenNames?: readonly string[]) => ViewInstructions | undefined;
-  readonly settings: (sourceId: string) => AgentTurnSettings | undefined;
+  /** `page` is the source's page as it is now, where the application says it. */
+  readonly settings: (sourceId: string, page?: number) => AgentTurnSettings | undefined;
   readonly checks: CheckRunner;
   /** The durable writer the step events are stored on; a caller that gives none records no step events. The application always gives it. */
   readonly durable?: () => AuditSink | undefined;
@@ -150,7 +151,9 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const { scope } = input;
     const instructions = options.instructions(scope.sourceId, scope.request.hiddenTypes?.(scope.sourceId)?.names);
     const modelRef = options.modelRef();
-    const settings = options.settings(scope.sourceId);
+    // the page as it is now, a saved limit included: what bounds the rows of the turn
+    const page = await scope.request.askRunner?.({ sourceId: scope.sourceId, mask: scope.mask }).pageInForce?.();
+    const settings = options.settings(scope.sourceId, page);
     if (instructions === undefined || modelRef === undefined || settings === undefined) return undefined;
     let runId: string | undefined;
     const trace: ChatCallHook['trace'] = (call) => {
@@ -326,7 +329,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const judgedView = (): typeof view => viewShown;
     const judgedReads = (): readonly ReadDone[] => readsShown;
     const keysShown = (): AssembledText['keys'] => assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.keys;
-    const offered = screeningOfferOf({ options: options.screening, policyVersion: options.screening === undefined ? undefined : await sourceVersionNow(scope.request, scope.sourceId), scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => stepsUsed(), maxSteps: settings.maxSteps, tokens: () => shownTokens });
+    const offered = screeningOfferOf({ options: options.screening, page, policyVersion: options.screening === undefined ? undefined : await sourceVersionNow(scope.request, scope.sourceId), scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => stepsUsed(), maxSteps: settings.maxSteps, tokens: () => shownTokens });
     track.ids = () => [...(input.resume?.screenings ?? []), ...(offered?.releasedIds() ?? [])];
     const tools: AgentTool[] = readable.map((tool) => ({
       name: tool.name,

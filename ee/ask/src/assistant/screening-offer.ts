@@ -10,7 +10,7 @@ import type { StepScope } from './tool-step.js';
 export interface ScreeningTurnOptions {
   readonly store: () => ScreeningStore;
   /** The host's per-turn ceilings and the bounds of one screening for a source, from the assistant's settings; undefined when screening is not configured for it. */
-  readonly settings: (sourceId: string) => { readonly ceilings: HostCeilings; readonly comparisons: number; readonly matchCap: number } | undefined;
+  readonly settings: (sourceId: string, page?: number) => { readonly ceilings: HostCeilings; readonly comparisons: number; readonly matchCap: number } | undefined;
 }
 
 export interface ScreeningOffer {
@@ -32,6 +32,8 @@ export interface ScreeningOfferInput {
   readonly ledger: ReturnType<typeof createStepLedger> | undefined;
   /** The policy version of the person's decision on the source, kept with a finished screening. */
   readonly policyVersion?: string | undefined;
+  /** The source's page as it is now, which bounds the rows a screening may take. */
+  readonly page?: number | undefined;
   readonly durable: (() => AuditSink | undefined) | undefined;
   /** The turn's own cancel and time. */
   readonly signal: AbortSignal;
@@ -56,7 +58,7 @@ export function screeningOfferOf(input: ScreeningOfferInput): ScreeningOffer | u
   const watchlists = request.watchlists;
   const roles = request.screeningRoles?.(scope.sourceId);
   if (watchlists === undefined || roles === undefined || roles.size === 0 || watchlists.lists().length === 0) return undefined;
-  const configured = options.settings(scope.sourceId);
+  const configured = options.settings(scope.sourceId, input.page);
   if (configured === undefined) return undefined;
   const store = options.store();
   const binding = { userId: request.principalId, investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, ...(input.policyVersion === undefined ? {} : { policyVersion: input.policyVersion }) };

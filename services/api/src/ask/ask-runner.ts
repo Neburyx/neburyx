@@ -1,4 +1,9 @@
+import { expandNeighborsTemplate } from '../gate/templates/expand-neighbors.js';
+import { linkedEntitiesTemplate } from '../gate/templates/linked-entities.js';
 import { searchExactTemplate } from '../gate/templates/search-exact.js';
+import { sharedAttributeTemplate } from '../gate/templates/shared-attribute.js';
+import { shortestPathsTemplate } from '../gate/templates/shortest-paths.js';
+import { keepingLimits } from '../mapping/limits-in-force.js';
 import { derivedRuleRunTemplate } from '../gate/templates/derived-rule-run.js';
 import { patternTemplate } from '../gate/templates/pattern.js';
 import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, ExtensionRefusal, FILE_QUERY_RESULT_ID, PACK_PATTERN_TEMPLATE_ID, packPatternParamsSchema, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
@@ -38,7 +43,7 @@ export interface AskRunnerServices {
   readonly fileQueries: { run(request: FileQueryRequest): Promise<FileQueryResult> };
   readonly mapping: MappingModel;
   /** The access check of the caller for a source: a runner built without it offers no list of the searchable properties. */
-  readonly access?: Pick<SourceAccess, 'requireView'>;
+  readonly access?: Pick<SourceAccess, 'requireView' | 'pageInForce'>;
   /** The source as the caller sees it, for a run that names a rule or a pattern of the mapping before it reaches a service. */
   readonly views: Pick<SourceAccess, 'requireView'>;
 }
@@ -148,13 +153,14 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
   const more = services.searching?.more;
   const { access } = services;
   return (context) => (scope) => ({
+    ...(access?.pageInForce === undefined ? {} : { pageInForce: () => access.pageInForce?.(scope.sourceId, context.traceId) ?? Promise.resolve(undefined) }),
     async run(asked, options?: AskRunOptions): Promise<AskRun> {
       const confirmPerson = lookOf(context);
       const call = callOf(context, options, ['continue']);
       if (call === undefined) return { status: 'refused', refusal: invalidRun };
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(call.signal === undefined ? {} : { signal: call.signal }) };
       try {
-        const result = await runOf(services, base, asked, options?.continue === true, confirmPerson);
+        const result = await keepingLimits(() => runOf(services, base, asked, options?.continue === true, confirmPerson));
         return settled<AskRun>(call, result === undefined ? { status: 'refused', refusal: invalidRun } : { status: 'ok', result });
       } catch (error) {
         const refusal = refusalOfError(error);
@@ -233,13 +239,27 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
   });
 }
 
+/**
+ * The rows to ask for when the person, an intent or a plan asked for `asked`: the source's page as a save has lowered it, where `asked` fitted the page of the file. A number the file itself does not allow stays as asked,
+ * so it is refused as it was before any save.
+ */
+async function fitted(services: AskRunnerServices, base: Base, auditAction: string, asked: number | undefined, boundOf: (budgets: SourceModel['budgets']) => number = (budgets) => budgets.maxPage): Promise<number | undefined> {
+  if (asked === undefined) return undefined;
+  const configured = services.mapping.sources.find((source) => source.id === base.sourceId);
+  if (configured === undefined) return asked;
+  const { view } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction });
+  const bound = boundOf(view.source.budgets);
+  return asked > bound && asked <= boundOf(configured.budgets) ? bound : asked;
+}
+
 /** The next page of one read: the service of the manual route is asked for it with the cursor the core issued, which the gate verifies against the caller, the source, the mask, the operation and the parameters before anything is read. */
 async function resumeOf(services: AskRunnerServices, more: NonNullable<AskRunnerServices['searching']['more']>, base: Base, asked: AskResumeInput): Promise<AskResumeResult> {
   if (asked.templateId === 'expand') {
     const { ref, relTypes, neighborTypes, direction, window, limit } = asked.params;
     const [neighborType] = neighborTypes;
     if (neighborType === undefined) throw new AppError('INVALID_REQUEST');
-    const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), cursors: { [neighborType]: asked.resume.cursor } });
+    const rows = await fitted(services, base, expandNeighborsTemplate.auditAction, limit);
+    const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(rows === undefined ? {} : { limit: rows }), cursors: { [neighborType]: asked.resume.cursor } });
     return { templateId: 'expand', result };
   }
   const { narrow } = asked;
@@ -279,7 +299,8 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
     case 'linked-entities': {
       const parsed = ASK_TEMPLATE_PARAMS[asked.templateId].safeParse(asked.params);
       if (!parsed.success) return undefined;
-      const result = await services.templateRuns.run({ ...base, ...planned, id: asked.templateId, params: parsed.data, continue: continuing });
+      const rows = await fitted(services, base, asked.templateId === 'shared-attribute' ? sharedAttributeTemplate.auditAction : linkedEntitiesTemplate.auditAction, parsed.data.limit);
+      const result = await services.templateRuns.run({ ...base, ...planned, id: asked.templateId, params: { ...parsed.data, ...(rows === undefined ? {} : { limit: rows }) }, continue: continuing });
       return { templateId: asked.templateId, result };
     }
     case SAVED_PATTERN_TEMPLATE_ID: {
@@ -309,12 +330,13 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       if (pattern === undefined) throw new AppError('NOT_FOUND');
       if (pattern.anchorType !== ref.entityType) throw new AppError('INVALID_REQUEST');
       const signal = base.signal === undefined ? {} : { signal: base.signal };
+      const rows = await fitted(services, base, patternTemplate.auditAction, limit);
       if (pattern.form.kind === 'preset') {
-        const result = await services.templateRuns.run({ ...base, ...planned, id: pattern.id, params: { ref, ...(limit === undefined ? {} : { limit }) }, continue: continuing, plannedFrom });
+        const result = await services.templateRuns.run({ ...base, ...planned, id: pattern.id, params: { ref, ...(rows === undefined ? {} : { limit: rows }) }, continue: continuing, plannedFrom });
         return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
       }
       if (services.patternRuns === undefined) throw new AppError('NOT_FOUND');
-      const result = await services.patternRuns.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, mask: base.mask, definition: pattern.form.definition, anchor: ref, limit, continue: continuing, plannedFrom, ...planned, ...signal });
+      const result = await services.patternRuns.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, mask: base.mask, definition: pattern.form.definition, anchor: ref, limit: rows, continue: continuing, plannedFrom, ...planned, ...signal });
       return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
     }
     case 'entity': {
@@ -333,8 +355,9 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const parsed = ASK_TEMPLATE_PARAMS.expand.safeParse(asked.params);
       if (!parsed.success) return undefined;
       const { ref, relTypes, neighborTypes, direction, window, limit } = parsed.data;
+      const rows = await fitted(services, base, expandNeighborsTemplate.auditAction, limit);
       await look();
-      const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }) });
+      const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(rows === undefined ? {} : { limit: rows }) });
       return { templateId: 'expand', result };
     }
     case 'derived-rule-run': {
@@ -371,8 +394,9 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const parsed = ASK_TEMPLATE_PARAMS['shortest-paths'].safeParse(asked.params);
       if (!parsed.success) return undefined;
       const { ends: [from, to], relTypes, maxHops, limit, direction } = parsed.data;
+      const paths = await fitted(services, base, shortestPathsTemplate.auditAction, limit, (budgets) => Math.min(budgets.maxPage, budgets.pathResultsCap));
       await look();
-      return { templateId: 'shortest-paths', result: await services.paths.find({ ...base, from, to, relTypes, maxHops, limit, ...(direction === undefined ? {} : { direction }), continue: continuing }) };
+      return { templateId: 'shortest-paths', result: await services.paths.find({ ...base, from, to, relTypes, maxHops, limit: paths ?? limit, ...(direction === undefined ? {} : { direction }), continue: continuing }) };
     }
     default: {
       const unreachable: never = asked.templateId;

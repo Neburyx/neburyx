@@ -507,6 +507,8 @@ export interface AskRunOptions extends AskCallOptions {
 }
 
 export interface AskRunner {
+  /** The most rows a page of this source holds now, a saved limit included: what an extension sizes a turn by, so that nothing keeps the page it was configured with. Absent where the application does not say. */
+  readonly pageInForce?: () => Promise<number | undefined>;
   /** Runs a template with the parameters of the input, or a file query of the Ask folder with its values, as the service of the manual route would; `continue` is set only by a verified token and lets a heavy run read its bounded page. */
   run(asked: AskRunInput, options?: AskRunOptions): Promise<AskRun>;
   /**
