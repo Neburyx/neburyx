@@ -16,6 +16,7 @@ import { runTypeRulesCommand } from '../type-rules/command.js';
 
 const MIGRATION = fileURLToPath(new URL('../../migrations/0050-recorded-type-rules.sql', import.meta.url));
 const BEFORE = '0049';
+const ADDED = '0050';
 const RULE = { viewer: { entities: ['member'], relationships: ['OWNS'] } };
 
 let postgres: TestPostgres;
@@ -64,7 +65,7 @@ describe('the migration of the recorded rules', () => {
     await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, synthetic, config_hash, identity_hash, state) VALUES ('demo', 'demo', 'neo4j', 'neo4j://graph.example.test', 'neo4j', '{}'::jsonb, true, 'c', 'i', 'unknown')`);
     const before = { tables: await tables(database), columns: await columns(database), sources: await rows(database.ownerUrl, 'SELECT * FROM sources') };
 
-    expect((await migratePlain(database)).code).toBe(0);
+    expect((await migratePlain(database, foldersUpTo(ADDED))).code).toBe(0);
 
     expect((await tables(database)).filter((table) => !before.tables.includes(table))).toEqual(['recorded_type_rules']);
     expect(await columns(database)).toEqual(before.columns);
