@@ -137,9 +137,9 @@ describe('the Data sent to the model card', () => {
     show(ok(all));
     const region = await sent();
     for (const feature of ['Ask', 'AI case summary', 'Investigation assistant']) expect((within(region).getByLabelText(`Details of ${feature}`).closest('details') as HTMLDetailsElement).open).toBe(false);
-    expect(within(region).getByText('Calls are kept in the application database for 30 days.')).toBeTruthy();
-    expect(within(region).getByText('Calls are kept in the application database for 14 days. Each thread keeps its questions and answers until it is cleared.')).toBeTruthy();
-    expect(within(region).getAllByText(/see Details\.$/u)).toHaveLength(3);
+    expect(within(region).getByText('The text sent and the replies, with any case data in them, are kept in the application database for 30 days.')).toBeTruthy();
+    expect(within(region).getByText('The text sent and the replies, with any case data in them, are kept in the application database for 14 days. Summaries it drafts are kept as case summary calls for 30 days. Each thread keeps its questions and answers until it is cleared or the investigation is closed, archived or deleted.')).toBeTruthy();
+    expect(within(region).getAllByText(/see Details\.$/iu)).toHaveLength(3);
   });
 
   it('leaves out a feature that is not set up', async () => {

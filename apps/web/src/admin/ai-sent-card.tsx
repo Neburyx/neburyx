@@ -3,13 +3,12 @@ import { SETTING_NAMES } from './setting-names.js';
 
 const EVERY_FEATURE = [
   'Sensitive property values are sent masked, which can leave part of a value, unless the person is shown them in clear.',
-  'An identifier the mapping marks as personal is sent as a token in place of the ID.',
+  'An identifier the mapping marks as personal is sent as a token in place of the ID; the same value in a title or property follows the masking rule.',
   'Text a person types is sent as typed.',
 ];
 
 const MASKING = [
   'A mask can leave part of a value: the first letter of each word of a name, the first letter of an email address, or the country code and last two digits of a phone number. Otherwise a masked value shows as six bullets.',
-  'The same value as a personal identifier, in a title or property, follows the masking rule.',
 ];
 
 const NEXT_CALL = 'A reply that cannot be used can lead to another call with the same content and a fixed note.';
@@ -57,21 +56,26 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
       'For the routing call, an answer from the view, an overview and a drafted summary, a reply that cannot be used can lead to another call with the same content and a fixed note.',
       'Each further tool step sends the conversation so far again, with the model’s own replies and what the reads returned; some of it may be left out to keep within the input limit. An answer that is not accepted also gets back what was removed from it and why.',
     ],
-    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} the days NEBURYX_ASSISTANT_RUN_RETENTION_DAYS sets. Each person’s thread also keeps their questions and the answers until it is cleared, by them or when the investigation is closed, archived or deleted. Clearing it themselves also blanks the content sent and the replies of its calls; their instructions stay until that retention time.`,
+    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} the days NEBURYX_ASSISTANT_RUN_RETENTION_DAYS sets. Each person’s thread also keeps their questions and the answers until it is cleared, by them or when the investigation is closed, archived or deleted. Clearing it themselves also blanks the content sent and the replies of its calls; their instructions stay until that retention time. A summary the assistant drafted is not blanked and stays for the days NEBURYX_SUMMARY_RUN_RETENTION_DAYS sets.`,
   },
 };
 
 /** The one sentence shown of each feature; the full list is under its Details. */
 const BRIEF: Readonly<Record<AiDataFeature['feature'], string>> = {
-  ask: 'The question as typed and the names and structure of the person’s saved patterns, nothing read from the graph, and more: see Details.',
-  summary: 'The types, titles, IDs and properties of the elements in view, and more: see Details.',
-  assistant: 'The message, the elements in view and what its reads return, and more: see Details.',
+  ask: 'The question as typed, the operator’s classification instructions, and the names and structure of the person’s saved patterns. Nothing read from the graph. See Details.',
+  summary: 'The types, titles, IDs and properties of the elements in view and their relationships, and more: see Details.',
+  assistant: 'The message, the elements in view, a record of earlier turns, and what its reads return, including titles and properties, and more: see Details.',
 };
 
-function keptPhrase(feature: AiDataFeature['feature'], days: number | null): string | undefined {
+const lasting = (days: number | null): string => (days === null ? '' : ` for ${String(days)} ${days === 1 ? 'day' : 'days'}`);
+
+/** A summary the assistant drafts is recorded as a case summary call, under the summary's days. */
+function keptPhrase(feature: AiDataFeature['feature'], kept: NonNullable<AdminAiDataResponse['policy']>['keptDays'], drafts: boolean): string | undefined {
   if (feature === 'ask') return undefined;
-  const calls = days === null ? 'Calls are kept in the application database.' : `Calls are kept in the application database for ${String(days)} ${days === 1 ? 'day' : 'days'}.`;
-  return feature === 'assistant' ? `${calls} Each thread keeps its questions and answers until it is cleared.` : calls;
+  const calls = `The text sent and the replies, with any case data in them, are kept in the application database${lasting(kept[feature])}.`;
+  if (feature === 'summary') return calls;
+  const drafted = drafts ? ` Summaries it drafts are kept as case summary calls${lasting(kept.summary)}.` : '';
+  return `${calls}${drafted} Each thread keeps its questions and answers until it is cleared or the investigation is closed, archived or deleted.`;
 }
 
 export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<AdminAiDataResponse['policy']>; readonly turnedOff: ReadonlySet<AiDataFeature['feature']> }) {
@@ -98,7 +102,7 @@ export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<A
           </details>
           {features.map(({ feature }) => {
             const name = SETTING_NAMES[`features.${feature}`];
-            const kept = keptPhrase(feature, feature === 'ask' ? null : policy.keptDays[feature]);
+            const kept = keptPhrase(feature, policy.keptDays, drafts);
             return (
               <section key={feature} className="ai-privacy-row" aria-labelledby={`ai-sent-${feature}`}>
                 <h3 id={`ai-sent-${feature}`}>{name}</h3>
