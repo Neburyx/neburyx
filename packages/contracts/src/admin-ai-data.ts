@@ -65,3 +65,15 @@ export interface AiDataFacts {
   /** One made-up request per feature whose settings were read. */
   readonly examples: readonly AiDataExample[];
 }
+
+/** How the test of one model ended. */
+export const AI_CONNECTION_OUTCOMES = ['ok', 'failed'] as const;
+export type AiConnectionOutcome = (typeof AI_CONNECTION_OUTCOMES)[number];
+
+export const adminAiConnectionTestResponseSchema = z.strictObject({
+  /** When the answers were in; null where nothing was called. */
+  testedAt: z.iso.datetime().nullable(),
+  /** One for each distinct configured model, with the features that use it. */
+  outcomes: z.array(z.strictObject({ model: z.string().min(1).max(300), features: z.array(aiDataFeatureSchema.shape.feature).min(1), outcome: z.enum(AI_CONNECTION_OUTCOMES) })).max(3),
+});
+export type AdminAiConnectionTestResponse = z.infer<typeof adminAiConnectionTestResponseSchema>;

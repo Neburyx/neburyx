@@ -101,6 +101,7 @@ export const RELEASING_NOTHING: Readonly<Record<string, string>> = {
   'PUT /v1/me/preferences': 'writes the person’s own settings',
   'GET /v1/admin/policies/limits': 'the limits configured and saved for a source and who saved them, read from the mapping file and the application’s own database',
   'GET /v1/admin/ai-data': 'the model and destinations of the AI features, read from the deployment’s settings',
+  'POST /v1/admin/ai-data/connection-test': 'calls the configured models with a fixed text, read from the deployment’s settings',
   'GET /v1/admin/settings': 'the console’s switches and their latest changes, read from the deployment’s settings and the application’s own database',
   'PUT /v1/admin/settings/:key': 'writes one switch of the console and answers it',
   'PUT /v1/admin/policies/limits': 'saves the limits of one source to the application’s own database and answers the version alone; nothing of the source is read',

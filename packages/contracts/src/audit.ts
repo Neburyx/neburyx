@@ -10,6 +10,7 @@ import { EXPORT_REQUEST_FORMATS } from './exports.js';
 import { LOOKUP_DISPATCH_STATES, LOOKUP_OUTCOMES, LOOKUP_UNAVAILABLE_CODES } from './lookup-destinations.js';
 import { roleSchema } from './me.js';
 import { TABLE_TABS, type TableTab } from './table-csv.js';
+import { AI_CONNECTION_OUTCOMES } from './admin-ai-data.js';
 
 /** The id the system principal and the system actor of an event are stored under. */
 export const SYSTEM_ACTOR_ID = '00000000-0000-4000-8000-000000000000';
@@ -436,6 +437,9 @@ const settingChangeAuditDetailSchema = z.strictObject({ key: z.enum(SETTING_KEYS
 /** A saved change of a source's query limits: the version it made, and each limit the person changed, before and after. */
 const limitsChangeAuditDetailSchema = z.strictObject({ version: wholeCount, changes: z.array(adminLimitChangeSchema).max(adminLimitKeys.length) });
 
+/** What the test of a configured model left: the model as configured and, once it was called, how that ended and what it cost; never a word of the reply. */
+const connectionTestAuditDetailSchema = z.strictObject({ modelRef: label, outcome: z.enum(AI_CONNECTION_OUTCOMES).optional(), durationMs: wholeCount.optional(), tokensIn: tokensSchema.optional(), tokensOut: tokensSchema.optional() });
+
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts, codes and names from the mapping only. */
 export const auditDetailSchema = z.union([
   z.strictObject({ rebind: rebindAuditDetailSchema }),
@@ -489,6 +493,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ savedList: savedListAuditDetailSchema }),
   z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), cut: valuesCutSchema.optional() }), reason: z.enum(['cancelled', 'timeout', 'policy-unavailable', 'file-query-masked', 'file-query-restricted']).optional() }),
   z.strictObject({ cut: valuesCutSchema }),
+  z.strictObject({ connectionTest: connectionTestAuditDetailSchema }),
   // the one raw address the audit log holds, on the sign-ins of the break-glass account
   z.strictObject({ clientAddress: z.union([z.ipv4(), z.ipv6()]) }),
 ]);
@@ -567,6 +572,8 @@ export type AuditDetail =
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly evidencePackAccess: EvidencePackAccessAuditDetail; readonly evidencePack?: never; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A read of the gate that returned values cut or left out at the bound: how many, and the limit; counts only. */
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly step?: never; readonly cut: ValuesCut; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** What the test of a configured model left: the model, the outcome, the duration and the token counts. */
+  | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly connectionTest: z.infer<typeof connectionTestAuditDetailSchema>; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
 
 export function parseAuditDetail(value: unknown): AuditDetail {
   return auditDetailSchema.parse(value);

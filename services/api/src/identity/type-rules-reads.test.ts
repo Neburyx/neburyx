@@ -418,6 +418,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'PUT /v1/admin/users/:id/grants': 'changes grants and answers a version: holds no type name',
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
   'GET /v1/admin/ai-data': 'the model and destinations of the AI features: hold no type name',
+  'POST /v1/admin/ai-data/connection-test': 'how the configured models answered: holds no type name',
   'GET /v1/admin/settings': 'the feature switches of the console: hold no type name',
   'GET /v1/admin/policies/limits': 'the limits of a source, their versions and the names of the accounts that saved them: hold no type name',
   'PUT /v1/admin/policies/limits': 'the version of a source’s limits after a save: holds no type name',

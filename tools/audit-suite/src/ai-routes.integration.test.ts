@@ -419,6 +419,7 @@ const FIRST_READ = [durable('source.schema_indexes'), ...READ_AGAIN];
 
 const SWITCH_URL = '/v1/admin/settings/features.ask';
 const SWITCH_OFF = { value: false, expectedVersion: 1 };
+const CONNECTION_TEST_URL = '/v1/admin/ai-data/connection-test';
 
 const changingASwitch =
   (administrator: boolean): Arrange =>
@@ -435,6 +436,13 @@ const savingALimit =
   async ({ app, session }) => {
     if (administrator) await app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [session.userId]);
     return () => app.call(session, { method: 'PUT', url: LIMITS_URL, payload: FEWER_HOPS });
+  };
+
+const testingTheModels =
+  (administrator: boolean): Arrange =>
+  async ({ app, session }) => {
+    if (administrator) await app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [session.userId]);
+    return () => (stub.script('OK', 'OK'), app.call(session, { method: 'POST', url: CONNECTION_TEST_URL }));
   };
 
 const CALLS: Calls = {
@@ -649,6 +657,11 @@ const CALLS: Calls = {
       unsigned('POST', notesUrl(NO_ID), { summaryToken: 'not-a-token', version: 1 }),
       off('summary off', async (world) => copyOf(await openInvestigation(world), 'not-a-token')),
     ],
+  },
+  'POST /v1/admin/ai-data/connection-test': {
+    // the classification model of Ask, and the one the summary and the assistant share
+    success: [signed('by an Administrator', 200, [durable('ai.connection.test_attempted'), durable('ai.connection.test_attempted'), durable('ai.connection.test'), durable('ai.connection.test')], testingTheModels(true))],
+    refusal: [unsigned('POST', CONNECTION_TEST_URL), signed('without the Administrator role', 403, [DENIED], testingTheModels(false))],
   },
   'PUT /v1/admin/settings/:key': {
     success: [signed('by an Administrator', 200, [privileged('admin.settings.update')], changingASwitch(true))],

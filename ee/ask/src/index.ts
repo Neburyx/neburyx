@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type AiTracing, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type StoreContext, type ExtensionLogger, type ExtensionRoute, type MountedStores, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
+import { type AiFeature, SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type AiTracing, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type StoreContext, type ExtensionLogger, type ExtensionRoute, type MountedStores, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import { ANTHROPIC_BASE_URL, createAuditedModelCall, createProductAuditAdapter, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, tracingEndpointHost, type AiFeatureSwitches, type AuditedModelCall, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
@@ -38,6 +38,7 @@ import { createSummaryRoute } from './case-summary/summary-route.js';
 import { loadSummaryInstructions } from './case-summary/load-instructions.js';
 import type { SummaryInstructions } from './case-summary/instructions.js';
 import { readSummarySettings, summaryAvailability, type SummaryAvailability, type SummarySettings } from './case-summary/settings.js';
+import { connectionProbes } from './connection-test.js';
 import { loadAskFolder } from './folder/load.js';
 import type { AssistantInstructions } from './assistant/instructions.js';
 import { loadAssistantInstructions } from './assistant/load-instructions.js';
@@ -453,6 +454,15 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       },
       examples: [...(configuration === undefined ? [] : [askExample()]), ...(provider === undefined || summaryShown === undefined ? [] : [summaryExample(summaryShown)]), ...(provider === undefined || assistantSettings === undefined || assistantShown === undefined ? [] : [...assistantExamples({ ...assistantShown, multiRead: assistantSettings.maxSteps >= 2 }), ...toolStepExamples(assistantShown)])],
     }),
+    aiConnectionProbes: (asked) => {
+      const own: Record<AiFeature, ProviderConfiguration | undefined> = {
+        ask: configuration,
+        summary: provider === undefined || summarySettings === undefined ? undefined : summaryProviderConfiguration(provider, summarySettings),
+        assistant: provider === undefined || assistantSettings === undefined ? undefined : assistantProviderConfiguration(provider, assistantSettings),
+      };
+      const configurations = asked.flatMap((feature) => (own[feature] === undefined ? [] : [[feature, own[feature]] as const]));
+      return connectionProbes({ configurations, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }), onFailure: reportFailure });
+    },
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },
       summary: { available: features.summary && caseSummarizer()?.availability().available === true },

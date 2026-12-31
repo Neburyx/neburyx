@@ -205,6 +205,14 @@ const CASES: Readonly<Record<keyof typeof ROUTE_CASES | (typeof MODEL_CALL_READS
     },
   },
 
+  'POST /v1/admin/ai-data/connection-test': {
+    steps: async (world) => {
+      await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+      const send = () => (stub.script('OK', 'OK'), world.app.call(world.session, { method: 'POST', url: '/v1/admin/ai-data/connection-test' }));
+      return [{ events: ['ai.connection.test_attempted'], send, done: (answer) => expect(answer.json()).toMatchObject({ testedAt: expect.any(String) }), changes: false }];
+    },
+  },
+
   'PUT /v1/admin/policies/limits': {
     steps: async (world) => {
       await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);

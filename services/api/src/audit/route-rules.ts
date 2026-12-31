@@ -52,6 +52,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/admin/audit': { releases: 'application', events: durable('audit.list'), note: 'for every page, before release' },
   'POST /v1/admin/audit/exports': { releases: 'application', events: privileged('audit.export.create'), note: 'the event is inserted with the completion of the export; no source is read' },
   'GET /v1/admin/ai-data': { releases: 'application', none: 'what the deployment configures for the AI features: no source is read' },
+  'POST /v1/admin/ai-data/connection-test': { releases: 'application', events: durable('ai.connection.test_attempted', 'ai.connection.test'), note: 'one of each for each model called, the first stored before anything is sent; where no model is configured none is written; no source is read' },
   'GET /v1/admin/settings': { releases: 'application', none: 'the console’s own settings and who changed them: no source is read' },
   'PUT /v1/admin/settings/:key': { releases: 'application', events: privileged('admin.settings.update'), note: 'the event is written in the change’s own transaction: no source is read' },
   'GET /v1/admin/sources': { releases: 'source', events: durable('source.list'), note: 'for every non-empty page, before release' },

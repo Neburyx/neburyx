@@ -10,6 +10,8 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'admin.limits.read': 'Viewed query limits',
   'admin.limits.update': 'Changed query limits',
   'admin.settings.update': 'Changed a console setting',
+  'ai.connection.test': 'Recorded model connection result',
+  'ai.connection.test_attempted': 'Started model connection test',
   'agent.run.answer-not-kept': 'Agent run answer not stored',
   'agent.run.cancel': 'Tried to cancel agent run',
   'agent.run.closed': 'Ended agent run',

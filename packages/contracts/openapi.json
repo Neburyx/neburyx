@@ -4754,6 +4754,85 @@
         }
       }
     },
+    "/v1/admin/ai-data/connection-test": {
+      "post": {
+        "operationId": "testAdminAiConnection",
+        "summary": "Test whether the configured models answer, for a signed-in Administrator",
+        "description": "Calls each distinct model of the configured AI features once with a short fixed text, with no retry, and says how each call ended. Nothing of the reply is kept or answered. The attempt is stored in the audit log before anything is sent, and the result before the answer. The provider may charge for the calls. No source is read. Takes no query parameters and no body.",
+        "responses": {
+          "200": {
+            "description": "One outcome for each model called; none where no AI feature is configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAiConnectionTestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+          },
+          "409": {
+            "description": "The person or their access changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AUDIT_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/settings": {
       "get": {
         "operationId": "getAdminSettings",
@@ -55834,6 +55913,7 @@
                           "settingBefore",
                           "settingAfter",
                           "settingVersion",
+                          "durationMs",
                           "limitsVersion",
                           "maxPage",
                           "maxHops",
@@ -56655,6 +56735,67 @@
         },
         "required": [
           "policy"
+        ],
+        "additionalProperties": false
+      },
+      "AdminAiConnectionTestResponse": {
+        "type": "object",
+        "properties": {
+          "testedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcomes": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "features": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "ask",
+                      "summary",
+                      "assistant"
+                    ]
+                  }
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "model",
+                "features",
+                "outcome"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "testedAt",
+          "outcomes"
         ],
         "additionalProperties": false
       },

@@ -2,7 +2,7 @@ import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
 import type { AdminLimitKey } from './admin-limits.js';
 import type { AuditTransaction } from './audit.js';
-import type { AiDataFacts } from './admin-ai-data.js';
+import type { AiConnectionOutcome, AiDataFacts } from './admin-ai-data.js';
 import type { AiFeature } from './admin-settings.js';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
@@ -876,6 +876,21 @@ export interface SourceLimitsStore {
   readonly save: (write: SourceLimitsSave) => Promise<SourceLimitsSaved>;
 }
 
+/** What the test of one model came to. The reply itself never leaves the extension. */
+export interface AiConnectionReply {
+  readonly outcome: AiConnectionOutcome;
+  readonly tokensIn: number | 'unknown';
+  readonly tokensOut: number | 'unknown';
+}
+
+/** One configured model, and the single short call that says whether it answers. */
+export interface AiConnectionProbe {
+  /** The model as the deployment names it. */
+  readonly modelRef: string;
+  readonly features: readonly AiFeature[];
+  readonly send: (signal: AbortSignal) => Promise<AiConnectionReply>;
+}
+
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
@@ -924,6 +939,8 @@ export interface ProfileExtension {
   readonly openStores?: (context: StoreContext) => MountedStores;
   /** What the running AI features are configured to use; the answer to an Administrator is built from it. */
   readonly aiDataFacts?: () => AiDataFacts;
+  /** One probe for each distinct model the named features use. */
+  readonly aiConnectionProbes?: (features: readonly AiFeature[]) => readonly AiConnectionProbe[];
   /** Which AI features can be used now, as `GET /v1/ai/status` says; absent, none can. */
   readonly aiAvailability?: () => AiStatusResponse;
   /**

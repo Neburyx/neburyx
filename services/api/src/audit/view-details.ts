@@ -155,6 +155,11 @@ function partsOf(detail: AuditDetail): Parts {
   if ('lookup' in detail && detail.lookup !== undefined) return lookupParts(detail.lookup);
   if ('sensitiveAccess' in detail && detail.sensitiveAccess !== undefined) return { mapping: [['fields', detail.sensitiveAccess.fields]] };
   if ('target' in detail && detail.target !== undefined) return { open: [['target', detail.target]], mapping: [['type', detail.type]] };
+  if ('connectionTest' in detail && detail.connectionTest !== undefined) {
+    const { modelRef, outcome, durationMs, tokensIn, tokensOut } = detail.connectionTest;
+    // the deployment's own model: nothing of a source
+    return { open: [['model', modelRef], ['outcome', outcome], ['durationMs', durationMs], ['tokensIn', tokensIn], ['tokensOut', tokensOut]] };
+  }
   if ('setting' in detail && detail.setting !== undefined) {
     const { from, to, version } = detail.setting;
     // the resource names the setting

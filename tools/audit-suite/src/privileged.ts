@@ -19,6 +19,7 @@ const DURABLE_CHANGES: Readonly<Record<string, readonly string[]>> = {
   'POST /v1/agent/investigations/:id/runs/:runId/continuation': ['agent.run.decision'],
   'POST /v1/investigations/:id/draft/ai-notes': ['ai.case-summary.copy_attempted'],
   'POST /v1/assistant/turns': ['assistant.turn.closed'],
+  'POST /v1/admin/ai-data/connection-test': ['ai.connection.test_attempted'],
   'test-source': ['source.capabilities'],
   'test-source --write-probe': ['source.write_probe'],
 };
@@ -55,6 +56,7 @@ export const ROUTE_CASES = {
   'GET /v1/auth/oidc/callback': ['auth.signin'],
   'DELETE /v1/investigations/:id': ['investigation.delete'],
   'PUT /v1/admin/settings/:key': ['admin.settings.update'],
+  'POST /v1/admin/ai-data/connection-test': ['ai.connection.test_attempted'],
   'PUT /v1/admin/policies/limits': ['admin.limits.update'],
   'PUT /v1/investigations/:id': ['graph.read_refs'],
   'PUT /v1/investigations/:id/draft': ['graph.read_refs'],

@@ -43,6 +43,7 @@ const SHAPES: readonly [string, unknown, readonly string[], readonly string[]][]
   ['membershipChange', { membershipChange: { added: 1, removed: 0 } }, ['added=1', 'removed=0'], ['added=1', 'removed=0']],
   ['link', { link: { outcome: 'accepted' } }, ['outcome=accepted'], ['outcome=accepted']],
   ['threadClear', { threadClear: { cleared: false } }, ['cleared=false'], ['cleared=false']],
+  ['connectionTest', { connectionTest: { modelRef: 'model-1', outcome: 'ok', durationMs: 12, tokensIn: 3, tokensOut: 'unknown' } }, ['model=model-1', 'outcome=ok', 'durationMs=12', 'tokensIn=3', 'tokensOut=unknown'], ['model=model-1', 'outcome=ok', 'durationMs=12', 'tokensIn=3', 'tokensOut=unknown']],
   ['reason', { reason: 'cancelled' }, ['reason=cancelled'], ['reason=cancelled']],
 ];
 
