@@ -11,6 +11,7 @@ import { queuedRunStore } from './questions/queued-run-store.js';
 import type { RunStore } from './questions/run-store.js';
 import { assistantExamples, type AssistantShown } from './data-examples/assistant.js';
 import { askExample, summaryExample } from './data-examples/examples.js';
+import { toolStepExamples } from './data-examples/tool-steps.js';
 import { queuedSummaryRunStore } from './case-summary/queued-run-store.js';
 import { createPgSummaryRunStore, type SummaryRunStore } from './case-summary/run-store.js';
 import { queuedAssistantRunStore } from './assistant/queued-run-store.js';
@@ -446,7 +447,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       },
       ...(features.assistant ? { tracing } : {}),
       ...(provider === undefined || assistantSettings === undefined ? {} : { assistantContext: { text: assistantSettings.contextText, turns: assistantSettings.contextTurns } }),
-      examples: [...(configuration === undefined ? [] : [askExample()]), ...(provider === undefined || summaryShown === undefined ? [] : [summaryExample(summaryShown)]), ...(provider === undefined || assistantSettings === undefined || assistantShown === undefined ? [] : assistantExamples({ ...assistantShown, multiRead: assistantSettings.maxSteps >= 2 }))],
+      examples: [...(configuration === undefined ? [] : [askExample()]), ...(provider === undefined || summaryShown === undefined ? [] : [summaryExample(summaryShown)]), ...(provider === undefined || assistantSettings === undefined || assistantShown === undefined ? [] : [...assistantExamples({ ...assistantShown, multiRead: assistantSettings.maxSteps >= 2 }), ...toolStepExamples(assistantShown)])],
     }),
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },

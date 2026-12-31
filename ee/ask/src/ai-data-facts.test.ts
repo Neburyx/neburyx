@@ -2,6 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resetTracingGuardForTest } from '@neburyx/ee-ai-runtime';
+import type { TypeDescriptions } from '@neburyx/contracts';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createEnterpriseExtension } from './index.js';
 import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
@@ -31,9 +32,9 @@ const BASE = {
   NEBURYX_ASSISTANT_MODEL: 'model-of-assistant',
 };
 
-async function factsOf(env: Readonly<Record<string, string>>, features?: { readonly ask: boolean; readonly summary: boolean; readonly assistant: boolean }) {
+async function factsOf(env: Readonly<Record<string, string>>, features?: { readonly ask: boolean; readonly summary: boolean; readonly assistant: boolean }, typeDescriptions?: Readonly<Record<string, TypeDescriptions>>) {
   const extension = createEnterpriseExtension();
-  const outcome = await extension.configure?.({ preview: true }, env, { sourceIds: ['demo'], ...(features === undefined ? {} : { features }) });
+  const outcome = await extension.configure?.({ preview: true }, env, { sourceIds: ['demo'], ...(features === undefined ? {} : { features }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }) });
   if ('NEBURYX_ASK_API_KEY_FILE' in env) expect(outcome).toMatchObject({ ok: true });
   return extension.aiDataFacts?.();
 }
@@ -45,20 +46,20 @@ describe('what the extension says of the data of the AI features', () => {
       models: { ask: 'model-of-ask', summary: 'model-of-summary', assistant: 'model-of-assistant' },
       tracing: { state: 'off' },
       assistantContext: { text: true, turns: 3 },
-      examples: ['ask', 'summary', 'assistant', 'assistant', 'assistant'].map((feature) => expect.objectContaining({ feature })),
+      examples: ['ask', 'summary', 'assistant', 'assistant', 'assistant', 'assistant', 'assistant'].map((feature) => expect.objectContaining({ feature })),
     });
   });
 
-  it('puts no text of an operator’s file, key, path or folder name in an example', async () => {
+  it('puts no text of an operator’s file, key, path, folder, intent or mapping type name in an example', async () => {
     const marked = makeAskFolder(['demo']);
     writeFileSync(join(marked, 'demo', 'classification.md'), 'MARK-CLASSIFICATION');
     writeFileSync(join(marked, 'demo', 'typologies.md'), '- MARK-FOLDER-TYPOLOGY');
     const prompt = join(keys, 'MARK-PROMPT-PATH');
     writeFileSync(prompt, 'MARK-PROMPT');
     const files = ['NEBURYX_SUMMARY_PROMPT_FILE', 'NEBURYX_ASSISTANT_PROMPT_FILE', 'NEBURYX_ASSISTANT_VIEW_PROMPT_FILE', 'NEBURYX_ASSISTANT_OVERVIEW_PROMPT_FILE'];
-    const examples = JSON.stringify((await factsOf({ ...BASE, NEBURYX_ASK_MAPPING_FOLDER: marked, ...Object.fromEntries(files.map((name) => [name, prompt])) }))?.examples);
-    expect(examples).not.toMatch(/MARK-|model-of|demo/u);
-    for (const placeholder of ['[your classification instructions]', '[your case summary prompt]', '[your router prompt]', '[your view answer prompt]', '[your overview prompt]', '[your typology]']) expect(examples).toContain(placeholder);
+    const examples = JSON.stringify((await factsOf({ ...BASE, NEBURYX_ASK_MAPPING_FOLDER: marked, ...Object.fromEntries(files.map((name) => [name, prompt])) }, undefined, { demo: { entityTypes: [{ type: 'MARK-TYPE', label: 'MARK-LABEL', displayName: 'MARK-DISPLAY', description: 'MARK-MEANING' }], relationshipTypes: [] } }))?.examples);
+    expect(examples).not.toMatch(/MARK-|model-of|demo|byId/u);
+    for (const placeholder of ['[your classification instructions]', '[your case summary prompt]', '[your router prompt]', '[your view answer prompt]', '[your overview prompt]', '[your typology]', '[your description of this type]']) expect(examples).toContain(placeholder);
   });
 
   it('gives no model for a feature the deployment turns off, and no tracing state while that is the assistant', async () => {

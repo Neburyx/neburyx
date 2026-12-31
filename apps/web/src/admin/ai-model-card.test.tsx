@@ -156,7 +156,7 @@ describe('the Example requests card', () => {
   it('says the data is made up and opens an example from the keyboard', async () => {
     show(ok(policy({ examples })));
     const region = (await screen.findByRole('heading', { name: 'Example requests' })).closest('section') as HTMLElement;
-    expect(within(region).getByText('Made-up data, put together the way a real request is. Where a real request holds text from a file of yours, the example shows its name in square brackets.')).toBeTruthy();
+    expect(within(region).getByText('Made-up data, put together the way a real request is. Where a real request holds text from a file of yours, the example shows its name in square brackets. Which reads a tool step offers depends on the deployment, the source and the person, so the example of tool steps shows a sample.')).toBeTruthy();
     const disclosure = within(region).getByText('Ask: a question').closest('details') as HTMLDetailsElement;
     expect(disclosure.open).toBe(false);
     await userEvent.click(within(region).getByText('Ask: a question'));
