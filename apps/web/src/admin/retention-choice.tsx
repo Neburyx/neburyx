@@ -99,7 +99,7 @@ export function UnsavedRetention({ what, was, refused, blocked, list, save, disc
   return (
     <>
       {refused ? <p role="status" className="ai-privacy-reason">Not saved: someone else changed the {what}.</p> : null}
-      <p className="ai-privacy-reason">Your unsaved value · was {was}</p>
+      <p className="ai-privacy-reason ai-privacy-unsaved">Your unsaved value · was {was}</p>
       <div className="ai-privacy-actions">
         <button type="button" className="primary" aria-disabled={blocked} onClick={() => (blocked ? undefined : (focusList(), save()))}>
           Save changes

@@ -208,6 +208,7 @@
   font-size: var(--font-size-small);
 }
 
+.ai-privacy-reason.ai-privacy-unsaved,
 .ai-privacy-features .ai-privacy-unsaved {
   color: var(--color-accent);
 }
