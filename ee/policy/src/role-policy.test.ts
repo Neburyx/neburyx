@@ -245,6 +245,18 @@ describe('the permissions table of the Users page', () => {
     }
   });
 
+  it('says for each role what this policy grants on a source the person holds', async () => {
+    for (const { capability, ...cells } of ROLE_PERMISSIONS) {
+      for (const [role, cell] of Object.entries(cells) as [Role, RoleCell][]) {
+        const held = async (viewSensitive: boolean): Promise<boolean> => {
+          const decision = await createRolePolicy().decideSource?.({ principal: person(role, [{ sourceId: 'one', viewSensitive }]), sourceId: 'one' });
+          return decision?.allowed === true && decision.capabilities.includes(capability);
+        };
+        expect({ capability, role, without: await held(false), with: await held(true) }).toEqual({ capability, role, without: cell === 'yes', with: cell !== 'no' });
+      }
+    }
+  });
+
   it('leaves out only the AI capability', () => {
     expect([...ROLE_PERMISSIONS.map((row) => row.capability), 'ai'].sort()).toEqual([...CAPABILITIES].sort());
   });

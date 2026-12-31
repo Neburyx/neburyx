@@ -84,7 +84,10 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
     focused.current = true;
     controls.current?.querySelector<HTMLElement>('tbody button, nav button')?.focus();
   }, [paged, answer]);
-  const close = useCallback(() => setViewed(undefined), []);
+  const close = () => {
+    setViewed(undefined);
+    opener.current?.focus();
+  };
   if (failure?.code === 'CURSOR_INVALIDATED') {
     return (
       <>
@@ -122,7 +125,7 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
           type="button"
           className="secondary"
           onClick={() => {
-            close();
+            setViewed(undefined);
             reload();
           }}
         >
@@ -176,7 +179,7 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
         </nav>
       )}
       <RolePermissions />
-      {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} returnTo={opener} onClose={close} />}
+      {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} />}
     </div>
   );
 }

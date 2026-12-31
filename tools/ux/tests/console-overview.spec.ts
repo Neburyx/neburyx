@@ -181,10 +181,16 @@ test('reaches the users by keyboard, views one person’s access and changes pag
   const view = table.getByRole('button', { name: /View access of Maximiliana/ });
   await view.focus();
   await page.keyboard.press('Enter');
-  const drawer = page.getByRole('dialog', { name: 'View access' });
-  await expect(drawer.getByRole('button', { name: 'Close' })).toBeFocused();
+  const drawer = page.getByRole('complementary', { name: 'View access' });
+  await expect(drawer.getByRole('heading', { name: 'View access' })).toBeFocused();
+  await expectInsideViewport(page, { drawer, title });
+  // beside the page, not over it: the list ends where the panel begins, and only the list's own box scrolls sideways
+  const panel = await drawer.boundingBox();
+  const list = await page.locator('.admin-user-list').boundingBox();
+  expect((list?.x ?? Infinity) + (list?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.keyboard.press('Tab');
   await expectFocusVisible(page);
-  await expectInsideViewport(page, { drawer });
   await page.keyboard.press('Escape');
   await expect(view).toBeFocused();
   await page.getByRole('button', { name: 'Next', exact: true }).click();

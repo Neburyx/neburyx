@@ -1,0 +1,26 @@
+.side-panel {
+  position: fixed;
+  z-index: 4;
+  inset-block: 0;
+  right: 0;
+  box-sizing: border-box;
+  width: var(--audit-panel-width);
+  max-width: 100%;
+  padding: var(--space-24);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  border-left: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.side-panel header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.side-panel h2 {
+  margin: 0;
+  font-size: var(--font-size-drawer-title);
+}

@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { AdminAuditDetail, AdminAuditEvent } from '@neburyx/contracts';
-import { UiIcon } from '../shell/ui-icon.js';
 import { actionName, detailName, detailValue, roleName, utcClock, utcDay } from './audit-labels.js';
+import { SidePanel } from './side-panel.js';
 
 export function ResultPill({ result }: { readonly result: AdminAuditEvent['result'] }) {
   return <span className={`pill audit-result audit-result-${result}`}>{result}</span>;
@@ -59,22 +59,8 @@ function detailFacts(details: readonly AdminAuditDetail[]) {
 
 /** Everything one row holds, beside the table. */
 export function AuditEventPanel({ event, onClose }: { readonly event: AdminAuditEvent; readonly onClose: () => void }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const headingId = useId();
-  useEffect(() => heading.current?.focus(), [event.id]);
-  const onKeyDown = (key: KeyboardEvent) => {
-    if (key.key !== 'Escape') return;
-    key.preventDefault();
-    onClose();
-  };
   return (
-    <aside className="audit-panel" aria-labelledby={headingId} onKeyDown={onKeyDown}>
-      <header>
-        <h2 id={headingId} ref={heading} tabIndex={-1}>{actionName(event.action)}</h2>
-        <button type="button" className="sheet-close" aria-label="Close event" onClick={onClose}>
-          <UiIcon name="close" />
-        </button>
-      </header>
+    <SidePanel title={actionName(event.action)} closeLabel="Close event" focusKey={event.id} className="audit-panel" onClose={onClose}>
       <p><ResultPill result={event.result} /></p>
       <p><time dateTime={event.at}>{utcDay(event.at)}, {utcClock(event.at)} UTC</time></p>
       <dl>
@@ -89,6 +75,6 @@ export function AuditEventPanel({ event, onClose }: { readonly event: AdminAudit
       </dl>
       {event.detailsUnavailable ? <p>Details unavailable</p> : null}
       <p className="audit-panel-note">No prompt, query text or summary text is stored.</p>
-    </aside>
+    </SidePanel>
   );
 }

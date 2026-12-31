@@ -150,50 +150,28 @@
   color: var(--color-text-muted);
 }
 
-.access-drawer-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  justify-content: flex-end;
-  background: var(--color-scrim);
+/* the panel stands beside the page, not over it */
+.admin-users:has(.access-panel) > * {
+  padding-inline-end: var(--audit-panel-width);
 }
 
-.access-drawer {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: min(var(--access-drawer-width), 100%);
-  height: 100%;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-dialog);
-  color: var(--color-text-strong);
-  overflow-wrap: anywhere;
+/* beside the panel the table has less room: it scrolls in its own box before a word or a heading breaks */
+.admin-users:has(.access-panel) .admin-user-list :is(th, td) {
+  padding-inline: var(--space-8);
+  overflow-wrap: break-word;
 }
 
-.access-drawer header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-16);
-  padding: var(--space-24) var(--space-24) var(--space-16);
-}
-
-.access-drawer h2 {
-  margin: 0;
-  font-size: var(--font-size-heading-2);
-}
-
-.access-drawer h3 {
-  margin: var(--space-20) 0 var(--space-12);
-  font-size: var(--font-size-body);
+.admin-users:has(.access-panel) .admin-user-list thead th {
+  white-space: nowrap;
 }
 
 .access-drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 var(--space-24) var(--space-24);
+  margin-top: var(--space-20);
+}
+
+.access-panel h3 {
+  margin: var(--space-20) 0 var(--space-12);
+  font-size: var(--font-size-body);
 }
 
 .access-drawer-body p,
@@ -232,7 +210,7 @@
   background: var(--color-surface-muted);
 }
 
-.access-drawer ul {
+.access-panel ul {
   display: grid;
   gap: var(--space-12);
   margin: 0;

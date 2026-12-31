@@ -76,7 +76,7 @@ describe('the Users and access page', () => {
     open(me({ identityMode: 'sso' }), sso(user('1')));
     expect(await screen.findByText('Roles and source grants. Identity and roles come from SSO.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'View access of Person 1' }));
-    expect(screen.getByRole('dialog').textContent).toContain('Identity and role from SSO · read-only');
+    expect(screen.getByRole('complementary', { name: 'View access' }).textContent).toContain('Identity and role from SSO · read-only');
   });
 
   it.each([
@@ -88,28 +88,30 @@ describe('the Users and access page', () => {
   ] as const)('shows whether a %s is shown sensitive properties when the grant says %s', async (role, granted, line) => {
     open(admin, reply(user('1', { role, sources: [{ sourceId: 'a', name: 'fincrime', viewSensitive: granted }] })));
     await userEvent.click(await screen.findByRole('button', { name: 'View access of Person 1' }));
-    const drawer = screen.getByRole('dialog', { name: 'View access' });
+    const drawer = screen.getByRole('complementary', { name: 'View access' });
     expect(drawer.textContent).toContain(`View sensitive properties: ${line}`);
     expect(within(drawer).queryByRole('checkbox')).toBeNull();
     expect(within(drawer).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Close']);
   });
 
-  it('holds focus in the drawer and returns it to the button on Escape or Close', async () => {
+  it('puts the panel beside the page, focuses its heading and returns to the button on Escape or Close', async () => {
     const keys = userEvent.setup();
     open(admin);
     const view = await screen.findByRole('button', { name: 'View access of Person 1' });
     view.focus();
     await keys.keyboard('{Enter}');
-    const close = screen.getByRole('button', { name: 'Close' });
-    expect(document.activeElement).toBe(close);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'View access' }));
     await keys.tab();
-    expect(document.activeElement).toBe(close);
-    await keys.keyboard('{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+    // the table stays readable and usable beside it
+    expect(screen.getByRole('table', { name: 'Users' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+    await keys.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'View access' })).toBeNull();
     expect(document.activeElement).toBe(view);
     await keys.keyboard('{Enter}');
     await keys.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'View access' })).toBeNull();
     expect(document.activeElement).toBe(view);
   });
 
@@ -215,7 +217,7 @@ describe('the Users and access page', () => {
     openScripted(page([user('1')], null, 1), later().read);
     await userEvent.click(await screen.findByRole('button', { name: 'View access of Person 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh users' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'View access' })).toBeNull();
   });
 
   it.each([
@@ -227,9 +229,9 @@ describe('the Users and access page', () => {
     openScripted(page([held], null, 1), next.read);
     await userEvent.click(await screen.findByRole('button', { name: 'Refresh users' }));
     await userEvent.click(screen.getByRole('button', { name: 'View access of Person 1' }));
-    expect(screen.getByRole('dialog').textContent).toContain('fincrime');
+    expect(screen.getByRole('complementary', { name: 'View access' }).textContent).toContain('fincrime');
     next.answer(refusal);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'View access' })).toBeNull());
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText(/Users ·/)).toBeNull();
     expect(document.body.textContent).not.toMatch(/Person 1|fincrime/);
