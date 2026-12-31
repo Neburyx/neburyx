@@ -64,7 +64,9 @@
 }
 
 .ai-privacy .ai-privacy-retention-conflict {
+  gap: var(--space-16);
   margin-bottom: var(--space-12);
+  padding: var(--space-12) var(--space-20);
 }
 
 .ai-privacy-card {
@@ -85,6 +87,14 @@
 
 .ai-privacy section[aria-labelledby='ai-features-title'] h2 {
   margin-bottom: var(--space-8);
+}
+
+.ai-privacy section[aria-labelledby='ai-retention-title'] h2 {
+  margin-bottom: 0;
+}
+
+.ai-privacy h2 + .ai-privacy-retention {
+  margin-top: 0;
 }
 
 .ai-privacy h3,
@@ -117,6 +127,7 @@
 .ai-privacy-reason,
 .ai-privacy-card > p {
   color: var(--color-text-muted);
+  font-family: var(--font-family);
   font-size: var(--font-size-small);
 }
 
