@@ -1,4 +1,4 @@
-import { ERROR_TABLE, type AdminAiDataResponse, AdminAuditEvent, type AdminAuditResponse, type AdminSettingsResponse, type SourceSummary } from '@neburyx/contracts';
+import { ERROR_TABLE, type AdminAiDataResponse, type AdminAuditEvent, type AdminAuditResponse, type AdminSettingsResponse, type SourceSummary } from '@neburyx/contracts';
 import type { BrowserContext } from '@playwright/test';
 import { withAccess } from './access.ts';
 

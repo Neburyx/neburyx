@@ -869,6 +869,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     beforeWriteOf,
     enablement: options.aiEnablement ?? { providerConfigured: options.extension !== undefined && options.agentOnly !== true, ask: true, summary: true, assistant: true },
     configured: configuredAi,
+    aiData: options.extension?.aiDataFacts,
   });
 
   /** The signed-in Administrator of a console request; anyone else is refused and recorded. */
@@ -905,7 +906,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // a change of the caller's own grants has moved their access: the answer names no source, and leaves only if they are still an Administrator
     if (request.params.id.toLowerCase() === principal.id.toLowerCase()) await release.of(request).releaseOwnChange();
     return saved;
-    aiData: options.extension?.aiDataFacts,
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();
