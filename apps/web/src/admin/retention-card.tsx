@@ -132,6 +132,7 @@ export function RetentionCard({ retention: read, reload }: Props) {
           </div>
           {unsaved === undefined ? null : (
             <>
+              {unsaved.refused === true && !stale ? <p role="status" className="ai-privacy-reason">Not saved: someone else changed the audit retention.</p> : null}
               <p className="ai-privacy-reason">Your unsaved value · was {daysOf(days)}</p>
               <div className="ai-privacy-actions">
                 <button type="button" className="primary" aria-disabled={stale || saving} onClick={() => (stale || saving ? undefined : (focusList(), send(unsaved.value)))}>

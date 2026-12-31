@@ -283,9 +283,13 @@ describe('the retention card', () => {
     const { sent } = changing([at(365, 2), at(1825, 3)], [{ ok: false, failure: { code: 'CONFLICT', message: 'Changed.', retryable: false, traceId: 'synthetic' } }]);
     await choose('90');
     await saveChoice();
+    // a switch that fails to save reads the settings again, behind the open dialog
     await userEvent.click(screen.getByRole('switch', { name: 'Ask', hidden: true }));
+    await waitFor(() => expect([...(document.getElementById('ai-retention-days') as HTMLSelectElement).options].some((option) => option.value === '90')).toBe(true));
+    await screen.findByText(/was 1825 days/);
     await shorten();
     await waitFor(() => expect(sent).toContainEqual({ value: 90, expectedVersion: 2 }));
+    expect(await screen.findByText('Not saved: someone else changed the audit retention.')).toBeTruthy();
   });
 
   it('keeps a refused choice, and asks before Save changes sends it when it is shorter than the value read by then', async () => {
