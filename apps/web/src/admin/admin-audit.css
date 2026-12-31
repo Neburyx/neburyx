@@ -78,6 +78,10 @@
   background: var(--color-surface);
 }
 
+.audit-range form button {
+  justify-content: center;
+}
+
 .audit-range form p {
   margin: 0;
   color: var(--color-danger);

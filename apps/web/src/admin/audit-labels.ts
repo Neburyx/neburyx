@@ -51,7 +51,7 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'auth.break_glass.alert': 'Raised emergency sign-in alert',
   'auth.break_glass.signin': 'Signed in with emergency account',
   'auth.lockout': 'Locked account',
-  'auth.signin': 'Signed in',
+  'auth.signin': 'Sign-in',
   'auth.signout': 'Signed out',
   'checked-list.read': 'Read checked list',
   'checked-list.save': 'Saved checked list',

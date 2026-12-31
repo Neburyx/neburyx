@@ -60,7 +60,7 @@ describe('the Audit log page', () => {
   it('shows an Administrator with no grant the events that have no source', async () => {
     show(() => ok(answer({ items: [event({ action: 'auth.signin', source: null, caseRef: null, resource: null, role: null })] })), me({ identityMode: 'user_based', sources: [] }));
     const [, row] = within(await table()).getAllByRole('row');
-    expect(row?.textContent).toContain('Signed in');
+    expect(row?.textContent).toContain('Sign-in');
     expect(screen.getByRole('link', { name: 'Audit log' })).toBeTruthy();
   });
 
