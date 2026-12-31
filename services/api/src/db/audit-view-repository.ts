@@ -51,6 +51,8 @@ export interface StoredAuditView {
   readonly sourceId: string | null;
   readonly resourceType: string | null;
   readonly resourceRef: string | null;
+  /** The name of the account the resource is, where the resource is a user with one. */
+  readonly resourceName: string | null;
   /** The case reference of the event's investigation, only while it is live on the event's source. */
   readonly caseRef: string | null;
   /** The event's detail as stored: what of it is released is decided by the reader of this row. */
@@ -92,6 +94,7 @@ const VISIBLE = `
 const SEEN = `
   FROM audit_events e
   LEFT JOIN users u ON u.id = e.actor_id
+  LEFT JOIN users t ON e.resource_type = 'user' AND t.id::text = e.resource_ref
   LEFT JOIN investigations i ON i.id = e.investigation_id
   LEFT JOIN investigations r ON e.resource_type = 'investigation' AND r.id::text = e.resource_ref
   WHERE e.at >= $1::timestamptz AND e.at < $2::timestamptz AND ${VISIBLE}`;
@@ -100,7 +103,7 @@ const ACTORS = `SELECT DISTINCT e.actor_id, u.display_name ${SEEN} ORDER BY u.di
 const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $9`;
 
 const READ = `
-  SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.detail, e.result, e.source_id, e.resource_type, e.resource_ref,
+  SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.detail, e.result, e.source_id, e.resource_type, e.resource_ref, t.display_name AS resource_name,
     CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
     COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live
   ${SEEN}
@@ -123,6 +126,7 @@ interface Row {
   readonly source_id: string | null;
   readonly resource_type: string | null;
   readonly resource_ref: string | null;
+  readonly resource_name: string | null;
   readonly case_ref: string | null;
   readonly resource_is_live: boolean;
 }
@@ -148,6 +152,7 @@ export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Pro
     sourceId: row.source_id,
     resourceType: row.resource_type,
     resourceRef: row.resource_ref,
+    resourceName: row.resource_name,
     caseRef: row.case_ref,
     detail: row.detail,
     resourceIsLive: row.resource_is_live,

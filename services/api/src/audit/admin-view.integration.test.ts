@@ -182,7 +182,7 @@ describe('which events an Administrator sees', () => {
     const told = [['user', uid(2)], ['investigation', LIVE], ['ask-intent', 'who-owns'], ['entity', 'person:synthetic'], ['made-up', 'x'], ['/v1/search/entities', 'x']] as const;
     for (const [index, [resourceType, resourceRef]] of told.entries()) await seed({ resourceType, resourceRef, at: `${TODAY}T00:00:0${9 - index}Z` });
     expect((await viewOf()()).items.map((item) => item.resource)).toEqual([
-      { type: 'user', ref: uid(2) },
+      { type: 'user', ref: uid(2), name: 'Sam Synthetic' },
       { type: 'investigation', ref: LIVE },
       { type: 'ask-intent', ref: 'who-owns' },
       { type: 'entity', ref: null },
@@ -192,6 +192,16 @@ describe('which events an Administrator sees', () => {
     const restricted = await viewOf({ restricted: ['demo'] })();
     expect(restricted.items[2]?.resource).toEqual({ type: 'ask-intent', ref: null });
     expect(JSON.stringify(restricted)).not.toContain('who-owns');
+  });
+
+  it('tells a user account by its name, and one with no account as such', async () => {
+    await clear();
+    await seed({ action: 'user.role.changed', source: null, resourceType: 'user', resourceRef: OTHER, at: `${TODAY}T00:00:02Z` });
+    await seed({ action: 'user.disable', source: null, resourceType: 'user', resourceRef: uid(999), at: `${TODAY}T00:00:01Z` });
+    expect((await viewOf()()).items.map((item) => item.resource)).toEqual([
+      { type: 'user', ref: OTHER, name: 'Sam Synthetic' },
+      { type: 'user', ref: uid(999), name: 'Unknown account' },
+    ]);
   });
 
   it('shows no refused or denied event of a source with types hidden from the person, so a hidden type and an undeclared one look alike', async () => {

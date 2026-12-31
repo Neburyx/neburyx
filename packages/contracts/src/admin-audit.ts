@@ -46,7 +46,8 @@ export const adminAuditEventSchema = z.strictObject({
   result: z.enum(AUDIT_RESULTS),
   caseRef: z.string().nullable(),
   source: z.strictObject({ id: z.string(), name: z.string() }).nullable(),
-  resource: z.strictObject({ type: z.string(), ref: z.string().nullable() }).nullable(),
+  /** `name` is set where the resource is a user account: the name it is told by, as for the actor. */
+  resource: z.strictObject({ type: z.string(), ref: z.string().nullable(), name: z.string().optional() }).nullable(),
   details: z.array(detailSchema),
   /** Set where something is stored for the event that could not be read; nothing of it is released. */
   detailsUnavailable: z.boolean(),

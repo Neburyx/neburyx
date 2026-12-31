@@ -103,6 +103,11 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
     };
   }
 
+  function resourceOf(row: StoredAuditView, restricted: boolean): AdminAuditEvent['resource'] {
+    const resource = resourceShown({ type: row.resourceType, ref: row.resourceRef, live: row.resourceIsLive, restricted });
+    return resource?.type === 'user' && resource.ref !== null ? { ...resource, name: actorName(resource.ref, row.resourceName) } : resource;
+  }
+
   function eventOf(row: StoredAuditView, scope: Scope): AdminAuditEvent {
     const source = deps.mapping.sources.find((candidate) => candidate.id === row.sourceId);
     const restricted = source === undefined || scope.restricted.has(source.id);
@@ -116,7 +121,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
       result: row.result,
       caseRef: row.caseRef,
       source: source === undefined ? null : { id: source.id, name: source.id },
-      resource: resourceShown({ type: row.resourceType, ref: row.resourceRef, live: row.resourceIsLive, restricted }),
+      resource: resourceOf(row, restricted),
       ...releasedDetails(row.action, row.detail, restricted),
     };
   }

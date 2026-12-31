@@ -25,10 +25,12 @@ const RESOURCE_NAMES: Readonly<Record<string, string>> = {
   view: 'Saved view',
 };
 
-export function resourceName(resource: AdminAuditEvent['resource']): string {
+/** A user account is told by its name; an invite's long id is shown in the panel only. */
+export function resourceName(resource: AdminAuditEvent['resource'], place: 'table' | 'panel' = 'table'): string {
   if (resource === null) return '–';
+  if (resource.name !== undefined) return resource.name;
   const name = Object.hasOwn(RESOURCE_NAMES, resource.type) ? RESOURCE_NAMES[resource.type] ?? resource.type : resource.type;
-  return resource.ref === null ? name : `${name} ${resource.ref}`;
+  return resource.ref === null || (resource.type === 'user_invite' && place === 'table') ? name : `${name} ${resource.ref}`;
 }
 
 function Fact({ label, value, code = false }: { readonly label: string; readonly value: ReactNode; readonly code?: boolean }) {
@@ -81,7 +83,7 @@ export function AuditEventPanel({ event, onClose }: { readonly event: AdminAudit
         <Fact label="Action code" value={event.action} />
         <Fact label="Investigation" value={event.caseRef ?? '–'} code />
         <Fact label="Source" value={event.source === null ? '–' : `${event.source.name} · read-only`} />
-        <Fact label="Resource" value={resourceName(event.resource)} />
+        <Fact label="Resource" value={resourceName(event.resource, 'panel')} />
         {detailFacts(event.details)}
         <Fact label="Status" value={<ResultPill result={event.result} />} />
       </dl>

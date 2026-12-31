@@ -9,7 +9,7 @@ import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { AuditEventPanel, ResultPill, resourceName } from './audit-event.js';
-import { actionName, actionNote, rangeName, rangeRefusal, utcClock, utcDay } from './audit-labels.js';
+import { actionChoiceName, actionName, actionNote, rangeName, rangeRefusal, utcClock, utcDay } from './audit-labels.js';
 import './admin-audit.css';
 
 type Choices = AdminAuditResponse['choices'];
@@ -87,7 +87,7 @@ function Filters({ narrowing, narrow, choices, shown }: FilterProps) {
   return (
     <div className="audit-filters">
       <Choice label="User" all="All users" unlisted="Chosen user" value={narrowing.actorId} options={choices?.actors.items.map(({ id, name }) => [id, name] as const) ?? []} onChange={(actorId) => set({ actorId })} />
-      <Choice label="Action" all="All actions" value={narrowing.action} options={choices?.actions.items.map((action) => [action, actionName(action) === action ? action : `${actionName(action)} · ${action}`] as const) ?? []} onChange={(action) => set({ action })} />
+      <Choice label="Action" all="All actions" value={narrowing.action} options={choices?.actions.items.map((action) => [action, actionChoiceName(action)] as const) ?? []} onChange={(action) => set({ action })} />
       <DateRange shown={shown} apply={(from, to) => set({ from, to })} />
       <Choice label="Status" all="All statuses" value={narrowing.result} options={AUDIT_RESULTS.map((result) => [result, result] as const)} onChange={(result) => set({ result: AUDIT_RESULTS.find((each) => each === result) })} />
       {choices?.actors.complete === false ? <p>Not every user of this range is listed. Choose a shorter range to narrow it.</p> : null}
@@ -268,7 +268,7 @@ export function AdminAudit() {
   const version = JSON.stringify([me.data.principal.id, me.data.identityMode, me.data.principal.localAccount, me.data.sources]);
   return (
     <>
-      <PageHeading title="Audit log" source={null} focused description="Recorded events on the sources you can read. Where something of a source is hidden from you, its refused and denied events are listed only when no type name could have decided them, such as a missing role." />
+      <PageHeading title="Audit log" source={null} focused description="Recorded events on the sources you can read. Where a source has something hidden from you, some refused and denied requests are not listed." />
       <Events key={version} />
     </>
   );

@@ -60,7 +60,7 @@ describe('the Audit log page', () => {
   it('shows an Administrator with no grant the events that have no source', async () => {
     show(() => ok(answer({ items: [event({ action: 'auth.signin', source: null, caseRef: null, resource: null, role: null })] })), me({ identityMode: 'user_based', sources: [] }));
     const [, row] = within(await table()).getAllByRole('row');
-    expect(row?.textContent).toContain('auth.signin');
+    expect(row?.textContent).toContain('Signed in');
     expect(screen.getByRole('link', { name: 'Audit log' })).toBeTruthy();
   });
 
@@ -73,6 +73,17 @@ describe('the Audit log page', () => {
       ['2 Mar 202610:17:36 UTC', 'Sam Synthetic', 'graph.loadroute: refuse', 'CASE-1', 'demo', 'Saved view saved', 'refused'],
     ]);
     expect(screen.getByText('2 events on this page · more on the next page · 2 Mar 2026 · All timestamps UTC')).toBeTruthy();
+  });
+
+  it('tells a user account by its name and an invite by its long id in the panel only', async () => {
+    const { user } = show(() => ok(answer({ items: [event({ action: 'user.role.changed', resource: { type: 'user', ref: '0192f000-0000-7000-8000-000000000009', name: 'Taylor Synthetic' } }), event({ id: '0192f000-0000-7000-8000-000000000003', action: 'user.invite.redeem', resource: { type: 'user_invite', ref: 'invite-id' } })] })));
+    const [, person, invite] = within(await table()).getAllByRole('row');
+    expect(person?.textContent).toContain('Taylor Synthetic');
+    expect(person?.textContent).not.toContain('0192f000');
+    expect(invite?.textContent).toContain('Invite');
+    expect(invite?.textContent).not.toContain('invite-id');
+    await user.click(within(invite as HTMLElement).getByRole('button', { name: 'Redeemed invite' }));
+    expect(screen.getByRole('complementary', { name: 'Redeemed invite' }).textContent).toContain('Invite invite-id');
   });
 
   it('asks again from the first page for each filter and range', async () => {
