@@ -127,10 +127,20 @@ const kindOf = (code: FailureCode): AssistantFailureKind => (code === 'timeout' 
 /** The earlier turns of the thread as the router was given them, beside the elements: context for the question, never an element the sentences may cite. */
 const contextSectionOf = (context: string | undefined): string => (context === undefined ? '' : `\n\nEarlier turns of this conversation, given only so that the question can be placed (their keys, such as c1, are not elements in view and are never cited):\n${context}`);
 
-const valuesOf = (message: string, text: string, summary: string): string => `Question:\n${message}\n\nElements in view:\n${text}${summary}`;
-
 /** The sentences of the attached summary that still hold, with the keys of this turn's text: model-written context beside the elements, never a source of the checks. */
 const summarySectionOf = (kept: readonly KeptSentence[]): string => (kept.length === 0 ? '' : `\n\nSentences of an AI case summary of this investigation, written earlier by a model (each lists the keys of the elements it rests on):\n${kept.map((sentence) => `s${sentence.position}: ${sentence.text} (keys: ${sentence.cites.join(', ')})`).join('\n')}`);
+
+export const viewSectionOf = (kept: readonly KeptSentence[], context: string | undefined): string => summarySectionOf(kept) + contextSectionOf(context);
+
+export interface ViewValuesInput extends Pick<ViewInput, 'message' | 'sourceId' | 'selection' | 'form'> {
+  readonly assembled: AssembledText;
+  readonly typeLines: ReturnType<typeof typeLinesOf>;
+  /** What `viewSectionOf` gave: the same text the size guard measured with the instructions. */
+  readonly section: string;
+}
+
+export const viewValuesOf = ({ message, sourceId, selection, form, assembled, typeLines, section }: ViewValuesInput): string =>
+  `Question:\n${message}\n\nElements in view:\n${assembled.text}${typeLines.section}${selectedSectionOf(selection, sourceId, assembled)}${section}${form === 'table' ? TABLE_NOTE : ''}`;
 
 /** The key of a sentence of the attached summary as the model cites it: `s2`. */
 const SENTENCE_KEY = /^s(\d+)$/;
@@ -251,7 +261,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const kept = (judgedSummary?.kept ?? []).slice(0, MAX_SUMMARY_SENTENCES);
     if (input.summary !== undefined) counts = { kept: kept.length, dropped: input.summary.payload.sentences.length - kept.length };
     if (input.summary !== undefined && kept.length === 0) return outcome({ status: 'summary-invalid' });
-    const section = summarySectionOf(kept) + contextSectionOf(input.context);
+    const section = viewSectionOf(kept, input.context);
     const inView = new Set([...keys.refs.entities, ...keys.refs.edges, ...keys.refs.aggregates, ...keys.refs.derived].map((ref) => canonicalText(ref)));
     const sent = instructions;
     const promptVersion = options.prompt?.version ?? VIEW_PROMPT_VERSION;
@@ -261,7 +271,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const allowed = settings.maxCalls - input.callsUsed;
     if (allowed < 1) return outcome({ status: 'stopped', because: 'calls' });
     const typeLines = typeLinesOf(tellableDescriptions(input.typeDescriptions, input.hiddenNames), assembled, input.message, input.askedTypes, input.contextTypes);
-    const values = valuesOf(input.message, assembled.text + typeLines.section + selectedSectionOf(input.selection, input.sourceId, assembled), section + (input.form === 'table' ? TABLE_NOTE : ''));
+    const values = viewValuesOf({ message: input.message, sourceId: input.sourceId, selection: input.selection, form: input.form, assembled, typeLines, section });
     let checkedText: CutAwareText;
     try {
       checkedText = checkedTextOf(assembled, undefined, descriptionsOf(typeLines));

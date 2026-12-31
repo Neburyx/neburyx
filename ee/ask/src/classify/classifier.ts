@@ -21,6 +21,10 @@ function instructionsOf(source: AskSourceFolder, hidden: HiddenTypes | undefined
   return listed ? `${LISTED_INSTRUCTIONS}\n\n## Intents\n\n${text ?? '(none)'}` : source.classification.text;
 }
 
+export function classificationRequestOf(source: AskSourceFolder, hidden: HiddenTypes | undefined, question: string, patternCatalog: string | undefined) {
+  return { promptId: CLASSIFY_PROMPT_ID, version: CLASSIFY_PROMPT_VERSION, instructions: instructionsOf(source, hidden), values: valuesOf(question, patternCatalog) };
+}
+
 export interface ClassifierOptions {
   /** The audited model call: every call it makes writes its event. */
   readonly model: AuditedModelCall;
@@ -61,7 +65,7 @@ export function createAskClassifier(options: ClassifierOptions): AskClassifier {
       const once = async (): Promise<ModelAnswer | undefined> => {
         try {
           return await options.model.call(
-            { promptId: CLASSIFY_PROMPT_ID, version: CLASSIFY_PROMPT_VERSION, instructions: instructionsOf(source, input.hidden), values: valuesOf(input.question, input.patternCatalog) },
+            classificationRequestOf(source, input.hidden, input.question, input.patternCatalog),
             { action: CLASSIFY_AUDIT_ACTION, actorId: input.actorId, actorRole: input.actorRole, traceId: input.traceId, sourceId: input.sourceId, ...(input.investigationId === undefined ? {} : { investigationId: input.investigationId }) },
             within,
           );

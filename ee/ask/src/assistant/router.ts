@@ -54,8 +54,10 @@ export type RouterOutcome =
   | { readonly status: 'failed'; readonly code: FailureCode | 'refused' };
 
 /** What the call is given besides the instructions: the message as typed, the context of the thread, the keys of the view and, with a catalog, the note and the catalog of the caller's own saved patterns. */
-const valuesOf = (input: RouterInput): string =>
+export const routerValuesOf = (input: Pick<RouterInput, 'message' | 'context' | 'viewText' | 'viewElementKeys' | 'patternCatalog'>): string =>
   [`Message:\n${input.message}`, ...(input.context === undefined ? [] : [input.context]), input.viewText === undefined ? `Keys of the elements in view:\n${input.viewElementKeys.length === 0 ? NO_KEYS : input.viewElementKeys.join('\n')}` : `In view:\n${input.viewText}`, ...(input.patternCatalog === undefined ? [] : [`${ASK_SAVED_PATTERN_NOTE}\n${input.patternCatalog}`])].join('\n\n');
+
+export const routerInstructionsOf = (prompt: string, questions: string | undefined, multiRead: boolean): AssistantInstructions => buildAssistantInstructions(questions === undefined ? prompt : `${prompt}\n\n# This source's questions\n\n${questions}`, multiRead);
 
 /**
  * One audited call of the router, with the router's prompt and the source's questions (`questionsOf`) as the instructions (so the audit's instructions hash covers both) and the message as typed in the values.
@@ -68,8 +70,8 @@ export function createAssistantRouter(options: RouterOptions): (input: RouterInp
     const source = options.folder()?.source(input.sourceId);
     const multiRead = options.multiRead?.() === true;
     const questions = source === undefined ? undefined : questionsOf(source, input.hidden).text;
-    const instructions = buildAssistantInstructions(questions === undefined ? base.prompt : `${base.prompt}\n\n# This source's questions\n\n${questions}`, multiRead);
-    const asked = valuesOf(input);
+    const instructions = routerInstructionsOf(base.prompt, questions, multiRead);
+    const asked = routerValuesOf(input);
     const allowed = Math.min(REPEATS + 1, Math.max(1, (options.maxCalls?.() ?? REPEATS + 1) - 1));
     for (let call = 1; call <= allowed; call += 1) {
       // a turn that was cancelled or ran out of time while the first reply was read makes no second call
