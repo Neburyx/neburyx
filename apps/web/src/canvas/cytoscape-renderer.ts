@@ -268,6 +268,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
   let automatic = false;
   let flushViewport: (() => void) | undefined;
   let lastSource: string | null | undefined;
+  let lastInvestigation: string | null | undefined;
   // what each item a collapsed group keeps off the drawing is drawn as, kept for the inspection of a development build
   let standIns: ReadonlyMap<string, string> = new Map();
   // The entity being dragged, where it was at the grab, and whether the drag was interrupted: a cancelled drag keeps putting the entity back until the library sees the release.
@@ -797,6 +798,9 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       const cy = requireCore();
       tool = scene.tool;
       if (__DEV_TOOLS__) standIns = scene.standIns ?? new Map();
+      const firstDraw = lastSource === undefined;
+      const anotherInvestigation = scene.investigation !== lastInvestigation;
+      lastInvestigation = scene.investigation;
       let anotherSource = false;
       if (scene.source !== lastSource) {
         cancelDrag();
@@ -885,7 +889,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       syncFar(cy, true);
       const replaced = hadEntities && scene.entities.length > 0 && retained === 0;
       if (scene.view === 'fit' && scene.entities.length > 0 && (!fitted || replaced)) {
-        if (restore !== undefined && (anotherSource || replaced)) showViewport(cy, restore, true);
+        if (restore !== undefined && (firstDraw || anotherSource || anotherInvestigation || replaced)) showViewport(cy, restore, true);
         else {
           fitEntities(cy);
           fits += 1;

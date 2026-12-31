@@ -146,6 +146,40 @@ describe('the drawing of an investigation that was set aside and comes back', ()
     expect(renderer.viewport()).not.toEqual(held);
   });
 
+  it('shows the stored view, and queues no report of it, when the first drawing already holds the entities', () => {
+    const reports: Viewport[] = [];
+    const renderer = createCytoscapeRenderer({ nextFrame: (callback) => callback(), canvasSize: () => ({ width: 1000, height: 800 }) });
+    renderer.mount(undefined, { ...NO_EVENTS, viewport: (viewport) => void reports.push(viewport) }, undefined);
+    renderer.draw(first, held);
+    expect.soft(renderer.viewport()).toMatchObject(held);
+    expect.soft(reports).toEqual([]);
+  });
+
+  it('fits a first drawing that has no stored view', () => {
+    const renderer = started();
+    renderer.draw(first, undefined);
+    expect(renderer.inspect().fits).toBe(1);
+  });
+
+  it('fits the first entities of an investigation that was drawn empty, and keeps no view moved to on the empty canvas', () => {
+    const renderer = started();
+    renderer.draw({ ...first, entities: [], investigation: 'A' });
+    renderer.draw({ ...first, investigation: 'A' }, held);
+    expect(renderer.inspect().fits).toBe(1);
+    expect(renderer.viewport()).not.toMatchObject(held);
+  });
+
+  it('shows the stored view of another investigation of a source that was drawn empty, with no fit and no report', () => {
+    const reports: Viewport[] = [];
+    const renderer = createCytoscapeRenderer({ nextFrame: (callback) => callback(), canvasSize: () => ({ width: 1000, height: 800 }) });
+    renderer.mount(undefined, { ...NO_EVENTS, viewport: (viewport) => void reports.push(viewport) }, undefined);
+    renderer.draw({ ...first, entities: [], investigation: null });
+    renderer.draw({ ...first, investigation: 'B' }, held);
+    expect(renderer.viewport()).toMatchObject(held);
+    expect(renderer.inspect().fits).toBe(0);
+    expect(reports).toEqual([]);
+  });
+
   it('leaves the viewport alone on a draw that does not start a new drawing, whatever viewport it is given', () => {
     const renderer = started();
     renderer.draw(first);

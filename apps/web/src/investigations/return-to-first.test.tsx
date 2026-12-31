@@ -58,6 +58,7 @@ describe('returning to the first investigation after another source was opened',
     await act(async () => view.router.navigate(`/explore/${INVESTIGATION_B}`));
     await screen.findByRole('heading', { name: 'kind-a C-1', level: 1 });
     expect(renderer.made[0]?.restores.at(-1), 'a drawing that is new has no viewport to come back to').toBeUndefined();
+    expect(renderer.made[0]?.scenes.at(-1)?.investigation, 'the drawing is told which investigation it draws').toBe(INVESTIGATION_B);
     const reads = JSON.stringify(calls);
     const profilesBefore = profiles.length;
     await act(async () => view.router.navigate(-1));

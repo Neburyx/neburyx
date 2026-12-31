@@ -37,6 +37,8 @@ export interface Scene {
   readonly profile: SourceProfile | undefined;
   /** The source the entities belong to; a different one starts a new drawing that is fitted again. */
   readonly source: string | null;
+  /** The investigation the entities belong to, by its ID; another one is shown with its stored view where it has one. */
+  readonly investigation?: string | null;
   /** What a drag on empty canvas does. */
   readonly tool: PointerTool;
   /** The keys of the drawn entities and relationships that are selected. */

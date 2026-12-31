@@ -90,6 +90,7 @@ export function GraphCanvas({ profile, view = 'fit' }: { readonly profile?: Sour
   const moveNote = useStoreSelector(state.presentation.view, (current) => current.moveNote);
   const menuOpen = useStoreSelector(state.presentation.view, (current) => current.openMenu !== undefined);
   const source = useStoreSelector(state.investigation, (current) => current.sourceId);
+  const investigation = useStoreSelector(state.investigation, (current) => current.id);
   const viewChange = useStoreSelector(state.presentation.view, (current) => current.viewChange);
   // A request for the view (fit it, or show the viewport from before focus) is served after the drawing it comes with; one held at mount is not served.
   const requestServed = useRef(viewChange);
@@ -113,7 +114,7 @@ export function GraphCanvas({ profile, view = 'fit' }: { readonly profile?: Sour
   const grouped = useMemo(() => groupScene(drawn, loadedGraph, groups, profile, walkAt), [drawn, loadedGraph, groups, profile, walkAt]);
   const cardPlaces = useRef<ReadonlyMap<string, Position>>(new Map());
   cardPlaces.current = new Map(grouped.entities.flatMap((entity) => (entity.group === undefined ? [] : [[entity.id, entity.position] as const])));
-  const scene = useMemo(() => ({ ...grouped, focusRing: !menuOpen }), [grouped, menuOpen]);
+  const scene = useMemo(() => ({ ...grouped, investigation, focusRing: !menuOpen }), [grouped, investigation, menuOpen]);
   const lastDrawn = useRef<typeof drawn | undefined>(undefined);
   const sceneKeys = useMemo(() => aggregates.map((aggregate) => aggregateKey(aggregate.nodeKey, aggregate.neighborType)), [aggregates]);
   const spoken = useMemo(() => new Map(aggregates.map((aggregate) => [aggregateKey(aggregate.nodeKey, aggregate.neighborType), aggregate.spoken])), [aggregates]);
