@@ -41,3 +41,118 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
 }
+
+.admin-user-line {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.admin-user-source {
+  display: block;
+}
+
+.admin-user-view {
+  padding: 0;
+  background: transparent;
+  color: var(--color-accent);
+  border: 0;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.admin-user-view:hover {
+  text-decoration: underline;
+}
+
+.access-drawer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  background: var(--color-scrim);
+}
+
+.access-drawer {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(var(--access-drawer-width), 100%);
+  height: 100%;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-dialog);
+  color: var(--color-text-strong);
+  overflow-wrap: anywhere;
+}
+
+.access-drawer header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-24) var(--space-24) var(--space-16);
+}
+
+.access-drawer h2 {
+  margin: 0;
+  font-size: var(--font-size-heading-2);
+}
+
+.access-drawer h3 {
+  margin: var(--space-20) 0 var(--space-12);
+  font-size: var(--font-size-body);
+}
+
+.access-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-24) var(--space-24);
+}
+
+.access-drawer-body p,
+.access-drawer-body > ul {
+  margin: 0;
+}
+
+.access-drawer-person {
+  display: grid;
+  gap: var(--space-4);
+  padding-bottom: var(--space-20);
+  border-bottom: var(--border-width) solid var(--color-border);
+  font-size: var(--font-size-small);
+}
+
+.access-drawer-name,
+.access-drawer-source {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+}
+
+.access-drawer-body > dl.access-drawer-role {
+  margin: var(--space-20) 0 0;
+}
+
+.access-drawer-role dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.access-drawer-role dd {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-8) var(--space-10);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-badge);
+  background: var(--color-surface-muted);
+}
+
+.access-drawer ul {
+  display: grid;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-small);
+}

@@ -53,4 +53,19 @@ describe('the user directory', () => {
     expect(answer.items.at(-1)?.id).toBe(session.userId);
     expect(answer.items.map(({ id }) => id)).toContain(person.userId);
   });
+
+  it('names the grants on sources the caller reads and no other, with the sensitive flag', async () => {
+    const site = await install('user_based');
+    const person = await site.signIn(site.people.first);
+    const other = await site.signIn(site.people.second);
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    await site.sql("INSERT INTO sources (id, alias, connector, uri, database, secret_ref, synthetic, config_hash, identity_hash) SELECT 'retired', 'Retired', connector, uri, database, secret_ref, synthetic, config_hash, identity_hash FROM sources LIMIT 1");
+    await site.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'retired', $1), ($2, 'retired', $1)", [person.userId, other.userId]);
+    await site.sql('UPDATE source_grants SET view_sensitive = true WHERE user_id = $1 AND source_id <> $2', [other.userId, 'retired']);
+    const answer = adminUsersResponseSchema.parse((await site.call(person, page())).json());
+    const row = answer.items.find(({ id }) => id === other.userId);
+    expect(row?.sources.length).toBeGreaterThan(0);
+    expect(row?.sources.every((source) => source.viewSensitive)).toBe(true);
+    expect(JSON.stringify(answer)).not.toMatch(/retired|Retired/);
+  });
 });

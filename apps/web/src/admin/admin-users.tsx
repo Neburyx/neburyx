@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect } from 'react';
-import type { DirectoryUser } from '@neburyx/contracts';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { AdminUsersResponse, DirectoryUser } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
@@ -8,10 +8,11 @@ import { RETRY_NAMES } from '../failure-copy.js';
 import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
-import { USERS_COPY, roleName, statusName } from './users-copy.js';
+import { AccessDrawer } from './access-drawer.js';
+import { PAGE_LINES, USERS_COPY, roleName, statusName } from './users-copy.js';
 import './admin-users.css';
 
-function Row({ user }: { readonly user: DirectoryUser }) {
+function Row({ user, onView }: { readonly user: DirectoryUser; readonly onView: (opener: HTMLButtonElement) => void }) {
   return (
     <tr>
       <th scope="row">
@@ -20,6 +21,12 @@ function Row({ user }: { readonly user: DirectoryUser }) {
       </th>
       <td>{roleName(user.role)}</td>
       <td><span className={`pill ${user.status === 'active' ? 'pill-connected' : 'pill-unavailable'}`}>{statusName(user.status)}</span></td>
+      <td>{user.sources.length === 0 ? USERS_COPY.noSources : user.sources.map((source) => <span key={source.sourceId} className="admin-user-source">{source.name}</span>)}</td>
+      <td>
+        <button type="button" className="admin-user-view" aria-label={`${USERS_COPY.viewAccess} of ${user.name}`} onClick={(event) => onView(event.currentTarget)}>
+          {USERS_COPY.viewAccess}
+        </button>
+      </td>
     </tr>
   );
 }
@@ -37,21 +44,45 @@ function Directory() {
   }, [failure, refused, refuseAdminRead]);
   if (failure !== undefined && (refused || answer === undefined)) return <FailureBox failure={failure} retry={{ name: RETRY_NAMES.users, run: refused ? reloadMe : reload }} />;
   if (answer === undefined) return <p role="status">{USERS_COPY.loading}</p>;
+  return <Table answer={answer} />;
+}
+
+function Table({ answer }: { readonly answer: AdminUsersResponse }) {
+  const [viewed, setViewed] = useState<string>();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  // the drawer holds only an ID, so a fresh answer without that account closes it and keeps none of its details
+  const person = answer.items.find((user) => user.id === viewed);
+  const close = useCallback(() => setViewed(undefined), []);
   return (
-    <section className="admin-user-list">
-      <table aria-label={USERS_COPY.table}>
-        <thead>
-          <tr>
-            <th scope="col">Name / email</th>
-            <th scope="col">Role</th>
-            <th scope="col">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {answer.items.map((user) => <Row key={user.id} user={user} />)}
-        </tbody>
-      </table>
-    </section>
+    <>
+      <p className="admin-user-line">{USERS_COPY.sourcesLine}</p>
+      <section className="admin-user-list">
+        <table aria-label={USERS_COPY.table}>
+          <thead>
+            <tr>
+              <th scope="col">Name / email</th>
+              <th scope="col">Role</th>
+              <th scope="col">Status</th>
+              <th scope="col">Assigned sources</th>
+              <th scope="col">Access</th>
+            </tr>
+          </thead>
+          <tbody>
+            {answer.items.map((user) => (
+              <Row
+                key={user.id}
+                user={user}
+                onView={(button) => {
+                  opener.current = button;
+                  setViewed(user.id);
+                }}
+              />
+            ))}
+          </tbody>
+        </table>
+      </section>
+      {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} returnTo={opener} onClose={close} />}
+    </>
   );
 }
 
@@ -65,7 +96,7 @@ export function AdminUsers() {
   const version = JSON.stringify([me.data.principal.id, me.data.identityMode, me.data.principal.role, me.data.sources]);
   return (
     <>
-      <PageHeading title={USERS_COPY.title} source={null} focused />
+      <PageHeading title={USERS_COPY.title} source={null} focused {...(me.data.identityMode === 'none' ? {} : { description: PAGE_LINES[me.data.identityMode] })} />
       <Directory key={version} />
     </>
   );

@@ -778,7 +778,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       throw new AppError('ACCESS_DENIED');
     }
     await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
-    return userDirectoryPage({ directory: options.identity?.userDirectory, cursors: listCursors, markKey: referenceKeys.filterHash, audit: readAuditOf(seams), logger: options.logger }, { principal, traceId: request.id, query: request.query });
+    // the sources of the Sources page: what the Administrator may see of their own grants
+    const sources = async (): Promise<readonly { id: string; name: string }[]> => {
+      const { views, unserved } = await listableViews(seams.policy, mapping, principal, options.declaredTypesOf);
+      const granted = new Set(principal.grants?.map((grant) => grant.sourceId));
+      const ids = [...views.keys(), ...unserved].filter((id) => granted.has(id));
+      return ids.length === 0 ? [] : (await options.store.listSources(ids)).map((row) => ({ id: row.id, name: row.alias }));
+    };
+    return userDirectoryPage({ directory: options.identity?.userDirectory, sources, cursors: listCursors, markKey: referenceKeys.filterHash, audit: readAuditOf(seams), logger: options.logger }, { principal, traceId: request.id, query: request.query });
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

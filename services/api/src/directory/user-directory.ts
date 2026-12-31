@@ -7,6 +7,8 @@ import type { AuditSink, Principal } from '../seams/seams.js';
 
 interface Deps {
   readonly directory: ProfileExtension['userDirectory'];
+  /** The sources the caller can read, by the names they see them under; only these are named or counted anywhere in an answer. */
+  readonly sources: () => Promise<readonly { readonly id: string; readonly name: string }[]>;
   readonly cursors: CursorCodec;
   /** Keys the mark a cursor carries of its last account's name, so the name cannot be read or guessed from the cursor. */
   readonly markKey: Buffer;
@@ -22,11 +24,13 @@ export async function userDirectoryPage(deps: Deps, { principal, traceId, query 
   const limit = parsed.data.limit === undefined ? ADMIN_USERS_DEFAULT_LIMIT : Number(parsed.data.limit);
   if (limit > ADMIN_USERS_MAX_LIMIT) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: ADMIN_USERS_MAX_LIMIT });
   if (deps.directory === undefined) throw new AppError('INTERNAL_ERROR');
+  const sources = [...(await deps.sources())].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const readable = sources.map((source) => source.id).sort();
   const binding: CursorBinding = {
     source: null,
     principal: principal.id,
     policyVersion: `${principal.role}.g${principal.grantsVersion}`,
-    filterHash: createHash('sha256').update('all').digest('hex'),
+    filterHash: createHash('sha256').update(JSON.stringify(readable)).digest('hex'),
     sort: 'name',
     target: '/v1/admin/users',
     targetVersion: '1',
@@ -36,10 +40,18 @@ export async function userDirectoryPage(deps: Deps, { principal, traceId, query 
   const after = position?.['id'];
   if (position !== undefined && typeof after !== 'string') throw new AppError('CURSOR_INVALIDATED');
   // one more than the page says whether there is a next one
-  const read = await deps.directory({ after: after as string | undefined, limit: limit + 1 });
+  const read = await deps.directory({ after: after as string | undefined, limit: limit + 1, readable });
   // a renamed or removed last account has moved in the order, so what follows it is no longer the rest of the list
   if (typeof after === 'string' && (read.anchorName === undefined || mark(after, read.anchorName) !== position?.['mark'])) throw new AppError('CURSOR_INVALIDATED');
-  const items = read.accounts.slice(0, limit).map(({ id, name, email, role, status }) => ({ id, name, email, role, status }));
+  // the sources of a row are taken from the caller's own list, so that a grant the store returned beyond it is in no answer
+  const items = read.accounts.slice(0, limit).map(({ id, name, email, role, status, grants }) => ({
+    id,
+    name,
+    email,
+    role,
+    status,
+    sources: sources.flatMap((source) => grants.filter((grant) => grant.sourceId === source.id).map(({ viewSensitive }) => ({ sourceId: source.id, name: source.name, viewSensitive }))),
+  }));
   const last = items.at(-1);
   const nextCursor = read.accounts.length > limit && last !== undefined ? deps.cursors.mint(binding, { id: last.id, mark: mark(last.id, last.name) }) : null;
   const answer = adminUsersResponseSchema.parse({ mode: read.mode, items, total: { value: read.total, quality: 'exact', scope: 'users' }, nextCursor });

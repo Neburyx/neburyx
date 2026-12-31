@@ -1,4 +1,4 @@
-import { adminSourcesResponseSchema, edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf, sourcesResponseSchema } from '@neburyx/contracts';
+import { adminSourcesResponseSchema, adminUsersResponseSchema, edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf, sourcesResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
@@ -117,7 +117,7 @@ const RUN_BELOW: Readonly<Record<string, string>> = {
   'POST /v1/patterns/:id/run': 'a saved pattern of a source with no grant answers as a pattern that does not exist',
   'GET /v1/investigations/:id/oversight': 'an administrator without the grant of another person’s investigation is answered as for one that does not exist',
   'GET /v1/admin/sources': 'an Administrator’s table holds a source only while they hold its grant, and reads no source',
-  'GET /v1/admin/users': 'an Administrator’s user directory holds accounts only and reads no source',
+  'GET /v1/admin/users': 'an Administrator’s user directory names a source only while they hold its grant, and reads no source',
 };
 
 /** Routes that reach a source and have no case in this file, with the reason; each is listed so that a new route cannot go unnoticed. */
@@ -326,6 +326,24 @@ describe('the Administrator’s table of sources', () => {
     expect(await listed()).toEqual([KNOWN]);
     await revoke();
     expect(await listed()).toEqual([]);
+    expect(installation.executor.calls.length).toBe(reads);
+  });
+});
+
+describe('the Administrator’s user directory', () => {
+  it('names a source on no account while there is no grant, and reads no source', async () => {
+    const { installation, person, grant, revoke } = await setUp();
+    await installation.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    const reads = installation.executor.calls.length;
+    const named = async () => [...new Set(adminUsersResponseSchema.parse((await installation.call(person, { method: 'GET', url: '/v1/admin/users' })).json()).items.flatMap((user) => user.sources.map((source) => source.sourceId)))];
+    // a second account holds the source throughout, so only the caller’s own grant can hide it
+    await installation.signIn(installation.people.second);
+    await revoke();
+    expect(await named()).toEqual([]);
+    await grant();
+    expect(await named()).toEqual([KNOWN]);
+    await revoke();
+    expect(await named()).toEqual([]);
     expect(installation.executor.calls.length).toBe(reads);
   });
 });

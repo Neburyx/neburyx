@@ -47,7 +47,7 @@ export type { IconKey, PiiClass, PresetTemplate, StyleEffectKind, StyleOperator,
 export { addressable, addressableTextOfAtMost } from './addressable-text.js';
 export { ADMIN_SOURCES_LIMIT, adminSourcesQuerySchema, adminSourceSchema, adminSourcesResponseSchema, type AdminSource, type AdminSourcesResponse } from './admin-sources.js';
 export { ADMIN_AUDIT_DETAIL_FIELDS, ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_CHOICES, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, adminAuditEventSchema, adminAuditQuerySchema, adminAuditResponseSchema, type AdminAuditDetail, type AdminAuditEvent, type AdminAuditResponse } from './admin-audit.js';
-export { ADMIN_USERS_DEFAULT_LIMIT, ADMIN_USERS_MAX_LIMIT, adminUsersQuerySchema, adminUsersResponseSchema, directoryUserSchema, type AdminUsersResponse, type DirectoryUser } from './admin-users.js';
+export { ADMIN_USERS_DEFAULT_LIMIT, ADMIN_USERS_MAX_LIMIT, adminUsersQuerySchema, adminUsersResponseSchema, directorySourceSchema, directoryUserSchema, type AdminUsersResponse, type DirectorySource, type DirectoryUser } from './admin-users.js';
 export { SOURCE_STATES, demoCaseSchema, lastTestSchema, mappingSummarySchema, sourceStateSchema, sourceSummaryFieldsSchema, sourceSummarySchema, sourcesResponseSchema } from './sources.js';
 export type { DemoCase, LastTest, SourceState, SourceSummary, SourcesResponse } from './sources.js';
 export { BIND_KEYS, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, derivedRuleProfileSchema, entityTypeProfileSchema, presetProfileSchema, relationshipTypeProfileSchema, sourceProfileSchema, styleEffectSchema, styleRuleProfileSchema } from './profile.js';

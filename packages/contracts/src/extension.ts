@@ -773,12 +773,16 @@ export interface DirectoryAccount {
   readonly email: string | null;
   readonly role: 'administrator' | 'investigator' | 'viewer' | null;
   readonly status: 'active' | 'disabled';
+  /** The person's grants on the sources the request named, and on no other. */
+  readonly grants: readonly { readonly sourceId: string; readonly viewSensitive: boolean }[];
 }
 
 export interface DirectoryRequest {
   /** The id of the account the page starts after; absent for the first page. */
   readonly after: string | undefined;
   readonly limit: number;
+  /** The sources whose grants may be read. */
+  readonly readable: readonly string[];
 }
 
 /** The accounts of the identity mode, ordered by name and then id with the emergency account last, read together with their exact number. */

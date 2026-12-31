@@ -54751,6 +54751,29 @@
                     "active",
                     "disabled"
                   ]
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "sourceId": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "viewSensitive": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "sourceId",
+                      "name",
+                      "viewSensitive"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -54758,7 +54781,8 @@
                 "name",
                 "email",
                 "role",
-                "status"
+                "status",
+                "sources"
               ],
               "additionalProperties": false
             }

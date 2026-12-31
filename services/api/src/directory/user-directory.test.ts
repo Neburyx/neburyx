@@ -14,7 +14,7 @@ import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const id = (n: number): string => `0192f000-0000-7000-8000-${String(n).padStart(12, '0')}`;
-const account = (n: number, name: string, over: Partial<DirectoryAccount> = {}): DirectoryAccount => ({ id: id(n), name, email: `p${n}@example.test`, role: 'investigator', status: 'active', ...over });
+const account = (n: number, name: string, over: Partial<DirectoryAccount> = {}): DirectoryAccount => ({ id: id(n), name, email: `p${n}@example.test`, role: 'investigator', status: 'active', grants: [], ...over });
 
 const ADMIN: Principal = { ...LOCAL_IDENTITY.principal, id: id(900), role: 'administrator', grantsVersion: 1, grants: [] };
 
@@ -50,7 +50,7 @@ async function started(world: World) {
   const app = await buildApp({
     server: guard.server,
     identity: { ...guard.identity, userDirectory: directory },
-    store: memoryStoreWith({ sources: [] }),
+    store: memoryStoreWith({ sources: [{ id: 'demo', alias: 'fincrime', state: 'unknown', stateReason: null, synthetic: true, lastTestAt: null }, { id: 'removed', alias: 'gone', state: 'unknown', stateReason: null, synthetic: true, lastTestAt: null }] }),
     mapping: hiddenMapping(undefined, world.mode === 'none' ? undefined : { mode: world.mode ?? 'user_based' }),
     webRoot,
     logger: createLogger({ write: () => undefined }),
@@ -78,7 +78,7 @@ describe('the user directory', () => {
     expect(answer.headers['cache-control']).toBe('no-store');
     const page = adminUsersResponseSchema.parse(answer.json());
     expect(page.items.map(({ id: each }) => each)).toEqual([id(1), id(2), id(3)]);
-    expect(page.items[1]).toEqual({ id: id(2), name: 'Maya Chen', email: null, role: null, status: 'disabled' });
+    expect(page.items[1]).toEqual({ id: id(2), name: 'Maya Chen', email: null, role: null, status: 'disabled', sources: [] });
     expect(page).toMatchObject({ mode: 'user_based', total: { value: 3, quality: 'exact', scope: 'users' }, nextCursor: null });
     expect(events).toEqual([{ actorId: ADMIN.id, actorRole: 'administrator', action: 'user.list', result: 'success', traceId: expect.any(String) }]);
   });
@@ -86,13 +86,13 @@ describe('the user directory', () => {
   it('asks for 25 accounts and one more when no limit is given, and follows its own cursor', async () => {
     const { get, calls } = await started(world());
     await get();
-    expect(calls).toEqual([{ after: undefined, limit: 26 }]);
+    expect(calls).toEqual([{ after: undefined, limit: 26, readable: [] }]);
     const first = adminUsersResponseSchema.parse((await get('?limit=2')).json());
     expect(first.items).toHaveLength(2);
     const second = adminUsersResponseSchema.parse((await get(`?limit=2&cursor=${first.nextCursor}`)).json());
     expect(second.items.map(({ id: each }) => each)).toEqual([id(3)]);
     expect(second.nextCursor).toBeNull();
-    expect(calls.at(-1)).toEqual({ after: id(2), limit: 3 });
+    expect(calls.at(-1)).toEqual({ after: id(2), limit: 3, readable: [] });
     expect(Buffer.from((first.nextCursor ?? '').split('.')[0] ?? '', 'base64url').toString()).not.toMatch(/Maya|Avery|example/);
   });
 
@@ -157,5 +157,53 @@ describe('the user directory', () => {
     expect(answer.statusCode, answer.body).toBe(409);
     expect(answer.json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
     expect(answer.body).not.toContain('items');
+  });
+
+  const GRANTED: Principal = { ...ADMIN, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+  const holding = (...sourceIds: string[]) => [account(1, 'Avery Quinn', { grants: sourceIds.map((sourceId) => ({ sourceId, viewSensitive: sourceId === 'demo' })) }), account(2, 'Maya Chen', { grants: [] })];
+
+  it('names the sources the caller can read, with their grant, and asks the store for those only', async () => {
+    const { get, calls } = await started(world({ person: GRANTED, accounts: holding('demo', 'removed', 'other') }));
+    const page = adminUsersResponseSchema.parse((await get()).json());
+    expect(page.items.map((user) => user.sources)).toEqual([[{ sourceId: 'demo', name: 'fincrime', viewSensitive: true }], []]);
+    expect(calls).toEqual([expect.objectContaining({ readable: ['demo'] })]);
+  });
+
+  it('answers a caller with no grant with every account and no source', async () => {
+    const { get, calls } = await started(world({ person: ADMIN, accounts: holding('demo', 'other') }));
+    const page = adminUsersResponseSchema.parse((await get()).json());
+    expect(page.items).toHaveLength(2);
+    expect(page.items.flatMap((user) => user.sources)).toEqual([]);
+    expect(calls).toEqual([expect.objectContaining({ readable: [] })]);
+    expect(JSON.stringify(page)).not.toMatch(/fincrime|demo|gone|removed|other/);
+  });
+
+  it('answers two directories that differ only in grants the caller cannot read identically, the cursor included', async () => {
+    const held = world({ person: GRANTED, accounts: holding('demo') });
+    const { get } = await started(held);
+    const without = (await get('?limit=1')).body;
+    held.accounts = holding('demo', 'removed', 'other');
+    expect((await get('?limit=1')).body).toBe(without);
+    expect(without).toMatch(/"nextCursor":"/);
+  });
+
+  it('ends a cursor when the caller’s own grants change between pages', async () => {
+    const held = world({ person: GRANTED });
+    const { get } = await started(held);
+    const first = adminUsersResponseSchema.parse((await get('?limit=1')).json());
+    held.person = ADMIN;
+    const answer = await get(`?limit=1&cursor=${first.nextCursor}`);
+    expect(answer.statusCode).toBe(409);
+    expect(answer.json().error.code).toBe('CURSOR_INVALIDATED');
+  });
+
+  it.each([
+    ['grants', { grantsVersion: 2 }],
+    ['role', { role: 'viewer' as const }],
+  ])('withholds accounts and sources when the caller’s %s change between the read and delivery', async (_what, change) => {
+    const { get } = await started(world({ person: GRANTED, again: { ...GRANTED, ...change }, accounts: holding('demo') }));
+    const answer = await get();
+    expect(answer.statusCode).not.toBe(200);
+    expect(answer.body).not.toMatch(/Avery|fincrime/);
   });
 });
