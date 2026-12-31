@@ -438,7 +438,10 @@ const CALLS: Calls = {
   },
   'POST /v1/admin/users': {
     success: [
-      signed('with the Administrator role', 200, [privileged('user.invite')], async () => ({ method: 'POST', url: '/v1/admin/users', payload: { name: 'Morgan Example', email: 'morgan.example@example.com', signInName: `morgan.${randomUUID().slice(0, 8)}`, role: 'investigator' } })),
+      signed('with the Administrator role', 200, [privileged('user.invite')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return { method: 'POST', url: '/v1/admin/users', payload: { name: 'Morgan Example', email: 'morgan.example@example.com', signInName: `morgan.${randomUUID().slice(0, 8)}`, role: 'investigator' } };
+      }),
     ],
     refusal: [unsigned('POST', '/v1/admin/users', {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: '/v1/admin/users', payload: {} }))],
   },
