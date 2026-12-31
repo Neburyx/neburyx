@@ -725,7 +725,7 @@ describe('the health of the sources this person can use', () => {
   it('keeps only current grants after a failed refresh and removes the revoked name from the entire shell', async () => {
     let who = two;
     let online = true;
-    const client: ApiClient = { ...clientWith({ me: two }), getAdminOverview: async () => ({ ok: true, value: { users: { total: 3, active: 2 } } }), getMe: async () => ({ ok: true as const, value: who }), getSources: async (): Promise<ApiResult<SourcesResponse>> => online ? { ok: true, value: { items: [source('another'), unavailable], nextCursor: null } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } };
+    const client: ApiClient = { ...clientWith({ me: two }), getAdminOverview: async () => ({ ok: true, value: numbers() }), getMe: async () => ({ ok: true as const, value: who }), getSources: async (): Promise<ApiResult<SourcesResponse>> => online ? { ok: true, value: { items: [source('another'), unavailable], nextCursor: null } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } };
     const shell = show(client);
     expect(within(await attention()).getByText('Source demo')).toBeTruthy();
     who = me({ ...one, sources: two.sources.slice(1) });
@@ -818,27 +818,58 @@ describe('the health of the sources this person can use', () => {
 
 const card = (name: string) => within(screen.getByRole('region', { name }));
 
-describe('the Users card', () => {
+const numbers = (over: Partial<AdminOverviewResponse> = {}): AdminOverviewResponse => ({ users: { total: 3, active: 2 }, readsToday: 0, denied: { count: 0, last: null }, ...over });
+
+describe('the numbers of the server', () => {
   const answering = (value: AdminOverviewResponse): ApiClient => ({ ...clientWith({ me: one, sources: [source('demo')] }), getAdminOverview: async () => ({ ok: true, value }) });
 
   it('shows the accounts and how many were active in the last 30 days', async () => {
-    show(answering({ users: { total: 1400, active: 12 } }));
+    show(answering(numbers({ users: { total: 1400, active: 12 } })));
     await overview();
     expect(await card('Users').findByText('1,400')).toBeDefined();
     expect(card('Users').getByText('12 active in the last 30 days')).toBeDefined();
   });
 
   it('says Unavailable, never 0, for a part the server could not read', async () => {
-    show(answering({ users: null }));
+    show(answering(numbers({ users: null })));
     await overview();
     expect(await card('Users').findByText('Unavailable')).toBeDefined();
     expect(card('Users').queryByText('0')).toBeNull();
     expect(card('Sources').getByText('1 of 1')).toBeDefined();
   });
 
+  it('shows the requests that read today and the refusals of the last day with the newest', async () => {
+    show(answering(numbers({ readsToday: 1284, denied: { count: 6, last: { role: 'viewer', action: 'export.create', at: '2026-03-02T09:12:41.000000Z' } } })));
+    await overview();
+    expect(await card('Reads today').findByText('1,284')).toBeDefined();
+    expect(card('Access denied · 24 h').getByText('6')).toBeDefined();
+    expect(card('Access denied · 24 h').getByText(/^Last:/).textContent).toBe('Last: Viewer · Exported evidence · 09:12 UTC');
+  });
+
+  it('shows no newest refusal where there is none, and says so of a person with no role', async () => {
+    show(answering(numbers()));
+    await overview();
+    expect(await card('Access denied · 24 h').findByText('0')).toBeDefined();
+    expect(card('Access denied · 24 h').queryByText(/Last:/)).toBeNull();
+  });
+
+  it('names no role where the refused person had none', async () => {
+    show(answering(numbers({ denied: { count: 1, last: { role: null, action: 'access.denied', at: '2026-03-02T23:59:00.000000Z' } } })));
+    await overview();
+    expect((await card('Access denied · 24 h').findByText(/^Last:/)).textContent).toContain('Last: No role ·');
+  });
+
+  it('says Unavailable for a count that could not be read', async () => {
+    show(answering(numbers({ readsToday: null, denied: null })));
+    await overview();
+    expect(await card('Reads today').findByText('Unavailable')).toBeDefined();
+    expect(card('Access denied · 24 h').getByText('Unavailable')).toBeDefined();
+    expect(card('Users').getByText('3')).toBeDefined();
+  });
+
   it('keeps the source card and offers another try when the overview could not be read', async () => {
     let reads = 0;
-    show({ ...clientWith({ me: one, sources: [source('demo')] }), getAdminOverview: async () => (++reads === 1 ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : { ok: true, value: { users: { total: 3, active: 2 } } }) });
+    show({ ...clientWith({ me: one, sources: [source('demo')] }), getAdminOverview: async () => (++reads === 1 ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : { ok: true, value: numbers() }) });
     await overview();
     expect(await card('Users').findByText('Unavailable')).toBeDefined();
     expect(card('Sources').getByText('1 of 1')).toBeDefined();

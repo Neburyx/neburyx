@@ -832,7 +832,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       throw new AppError('ACCESS_DENIED');
     }
     await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
-    return adminOverview({ directory: options.identity?.userDirectory, audit: readAuditOf(seams), logger: options.logger, clock: Date.now }, { principal, traceId: request.id, confirm: beforeWriteOf(request) });
+    return adminOverview({ directory: options.identity?.userDirectory, store: options.store, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: readAuditOf(seams), logger: options.logger, clock: Date.now }, { principal, traceId: request.id, confirm: beforeWriteOf(request) });
   });
 
   app.get('/v1/admin/users', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {

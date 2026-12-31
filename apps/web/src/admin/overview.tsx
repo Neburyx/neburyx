@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ADMIN_OVERVIEW_ACTIVE_DAYS, type AdminOverviewResponse, type SourceSummary } from '@neburyx/contracts';
+import { ADMIN_OVERVIEW_ACTIVE_DAYS, AUDIT_ROLE_NAMES, actionName, type AdminOverviewResponse, type SourceSummary } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
@@ -108,6 +108,41 @@ function Users({ users, waiting }: { readonly users: AdminOverviewResponse['user
   );
 }
 
+function ReadsToday({ reads, waiting }: { readonly reads: number | null | undefined; readonly waiting: boolean }) {
+  return (
+    <Card id="overview-reads-title" title="Reads today">
+      {reads === undefined || reads === null ? (
+        <Unread waiting={waiting} />
+      ) : (
+        <>
+          <strong>{count(reads)}</strong>
+          <p>across all users</p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Denied({ denied, waiting }: { readonly denied: AdminOverviewResponse['denied'] | undefined; readonly waiting: boolean }) {
+  const last = denied?.last ?? null;
+  return (
+    <Card id="overview-denied-title" title="Access denied · 24 h">
+      {denied === undefined || denied === null ? (
+        <Unread waiting={waiting} />
+      ) : (
+        <>
+          <strong>{count(denied.count)}</strong>
+          {last === null ? null : (
+            <p>
+              Last: {last.role === null ? 'No role' : AUDIT_ROLE_NAMES[last.role]} · {actionName(last.action)} · <time dateTime={last.at}>{last.at.slice(11, 16)} UTC</time>
+            </p>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 /** The numbers only the server can give, read once for each visit of the page. */
 function Numbers() {
   const client = useApiClient();
@@ -132,6 +167,8 @@ function Numbers() {
         </div>
       )}
       <Users users={shown?.users} waiting={waiting} />
+      <ReadsToday reads={shown?.readsToday} waiting={waiting} />
+      <Denied denied={shown?.denied} waiting={waiting} />
     </>
   );
 }

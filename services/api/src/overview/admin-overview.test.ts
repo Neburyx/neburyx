@@ -2,12 +2,14 @@ import { rmSync } from 'node:fs';
 import type { ProfileExtension } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AppStore } from '../app-store.js';
+import type { StoredAuditView } from '../db/audit-view-repository.js';
 import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
-import { hiddenMapping } from '../testing/hidden-types-fixtures.js';
+import { DECLARED, hiddenMapping, restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { OVERVIEW_PART_TIMEOUT_MS, adminOverview } from './admin-overview.js';
@@ -21,7 +23,7 @@ afterEach(async () => {
 
 type Directory = NonNullable<ProfileExtension['userDirectory']>;
 
-async function started({ auditDown = false, directory = async () => ({ mode: 'user_based', total: 14, active: 12, accounts: [] }), again }: { readonly auditDown?: boolean; readonly directory?: Directory; readonly again?: () => Principal } = {}) {
+async function started({ auditDown = false, store = {}, directory = async () => ({ mode: 'user_based', total: 14, active: 12, accounts: [] }), again }: { readonly auditDown?: boolean; readonly store?: Partial<AppStore>; readonly directory?: Directory; readonly again?: () => Principal } = {}) {
   const webRoot = makeWebRoot();
   const events: unknown[] = [];
   const guard = sessionGuard();
@@ -30,7 +32,7 @@ async function started({ auditDown = false, directory = async () => ({ mode: 'us
   const app = await buildApp({
     server: guard.server,
     identity: { ...guard.identity, userDirectory: directory },
-    store: memoryStoreWith({ sources: [] }),
+    store: { ...memoryStoreWith({ sources: [] }), ...store },
     mapping: hiddenMapping(undefined, { mode: 'user_based' }),
     webRoot,
     logger: createLogger({ write: () => undefined }),
@@ -48,6 +50,18 @@ async function started({ auditDown = false, directory = async () => ({ mode: 'us
 }
 
 describe('the overview of the console', () => {
+  // the test policy that hides types answers as the unrestricted edition, for a person whose grants carry no version
+  const { grantsVersion: _version, ...PERSON } = ADMIN;
+
+  it('names the newest refusal by role, action and time alone, whatever is hidden from the person', async () => {
+    const newest: StoredAuditView = { id: '0192f000-0000-7000-8000-000000000901', at: '2030-01-01T00:00:00.000Z', actorId: ADMIN.id, actorName: 'Ada Example', actorRole: 'administrator', action: 'export.create', result: 'denied', sourceId: 'demo', resourceType: 'entity', resourceRef: 'vault:v1', investigations: [], resourceName: null, resourceIsLive: false, caseRef: 'CASE-1', detail: null };
+    const answer = await adminOverview(
+      { directory: undefined, store: { ...memoryStoreWith({ sources: [] }), countTrail: async () => ({ events: 1, requests: 1 }), listTrailEvents: async () => [newest] }, mapping: hiddenMapping(undefined, { mode: 'user_based' }), policy: restrictingPolicy({ [ADMIN.id]: { entityTypes: ['vault'] } }), declaredTypesOf: DECLARED, audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => 0 },
+      { principal: PERSON, traceId: 'trace', confirm: async () => undefined },
+    );
+    expect(answer.denied).toEqual({ count: 1, last: { role: 'administrator', action: 'export.create', at: newest.at } });
+  });
+
   it('releases no number when the event cannot be written', async () => {
     const { get } = await started({ auditDown: true });
     const answer = await get();
@@ -58,7 +72,7 @@ describe('the overview of the console', () => {
   it('records that it was viewed and names no account or source', async () => {
     const { get, events } = await started();
     const answer = await get();
-    expect(answer.json()).toEqual({ users: { total: 14, active: 12 } });
+    expect(answer.json()).toEqual({ users: { total: 14, active: 12 }, readsToday: 0, denied: { count: 0, last: null } });
     expect(events).toEqual([{ actorId: ADMIN.id, actorRole: 'administrator', action: 'admin.overview.read', result: 'success', traceId: expect.any(String) }]);
   });
 
@@ -86,18 +100,24 @@ describe('the overview of the console', () => {
   ])('gives the users as unknown, never zero, when the directory %s', async (_name, directory) => {
     const { get } = await started({ directory });
     const answer = await get();
-    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: null }]);
+    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: null, readsToday: 0, denied: { count: 0, last: null } }]);
+  });
+
+  it('gives a count that fails as unknown and still answers the rest', async () => {
+    const { get } = await started({ store: { countTrail: () => Promise.reject(new Error('the database is away')) } });
+    const answer = await get();
+    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: { total: 14, active: 12 }, readsToday: null, denied: null }]);
   });
 
   it('gives a part that takes too long as unknown', async () => {
     vi.useFakeTimers();
     try {
       const pending = adminOverview(
-        { directory: () => new Promise(() => undefined), audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => 0 },
+        { directory: () => new Promise(() => undefined), store: memoryStoreWith({ sources: [] }), mapping: hiddenMapping(undefined, { mode: 'user_based' }), policy: createRolePolicy(), audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => 0 },
         { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
       );
       await vi.advanceTimersByTimeAsync(OVERVIEW_PART_TIMEOUT_MS);
-      await expect(pending).resolves.toEqual({ users: null });
+      await expect(pending).resolves.toEqual({ users: null, readsToday: 0, denied: { count: 0, last: null } });
     } finally {
       vi.useRealTimers();
     }

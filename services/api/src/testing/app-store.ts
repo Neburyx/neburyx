@@ -294,6 +294,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     listTrailEvents: () => Promise.resolve([]),
     liveInvestigations: () => Promise.resolve([]),
     listTrailChoices: () => Promise.resolve({ actors: [], actions: [] }),
+    countTrail: () => Promise.resolve({ events: 0, requests: 0 }),
     readOversightTarget: (id) => {
       const row = investigations.find((candidate) => candidate.id === id && !deletedAt.has(id));
       return Promise.resolve(row === undefined ? undefined : { ownerId: row.ownerId, sourceId: row.sourceId });

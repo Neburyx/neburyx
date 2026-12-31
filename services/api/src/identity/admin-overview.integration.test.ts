@@ -1,6 +1,8 @@
-import { adminOverviewResponseSchema, type AdminOverviewResponse } from '@neburyx/contracts';
+import { SYSTEM_ACTOR_ID, adminOverviewResponseSchema, type AdminOverviewResponse } from '@neburyx/contracts';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
+import { countTrail } from '../db/audit-view-repository.js';
+import { READ_ACTIONS } from '../overview/read-actions.js';
 import { MODES, useInstallations, type Session } from '../testing/installation.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
@@ -35,10 +37,94 @@ describe('the overview of the console', () => {
     await add(3, own, 'NULL');
     await add(4, 'https://another-provider.example', 'now()');
 
-    expect(await read(site, admin)).toEqual({ users: { total: 4, active: 2 } });
+    expect((await read(site, admin)).users).toEqual({ total: 4, active: 2 });
     await site.sql('DELETE FROM source_grants WHERE user_id = $1', [admin.userId]);
-    expect(await read(site, admin)).toEqual({ users: { total: 4, active: 2 } });
+    expect((await read(site, admin)).users).toEqual({ total: 4, active: 2 });
     expect(await recorded(site)).toEqual([{ result: 'success', source_id: null, detail: null }, { result: 'success', source_id: null, detail: null }]);
+  });
+
+  /** An event of a person, `at` an SQL expression. */
+  const event = (site: Site, actor: string, at: string, action: string, result: string, source: string | null, trace: string) =>
+    site.sql(`INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id) VALUES (gen_random_uuid(), ${at}, $1, 'investigator', $2, $3, $4, $5)`, [actor, action, result, source, trace]);
+
+  const MIDNIGHT = "(date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')";
+
+  /** A source the Administrator holds a grant for, with the partitions the earliest event needs. */
+  async function trail() {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    await site.sql("SELECT audit_create_partition(date_trunc('month', (now() - interval '2 days') AT TIME ZONE 'UTC')::date)");
+    const source = String((await site.sql('SELECT source_id FROM source_grants WHERE user_id = $1', [admin.userId]))[0]?.['source_id']);
+    return { site, admin, source };
+  }
+
+  it('counts as reads today the requests of people that read a source since midnight UTC, each once', async () => {
+    const { site, admin, source } = await trail();
+    const read$ = (at: string, action: string, result: string, trace: string, actor: string = admin.userId, of: string | null = source) => event(site, actor, at, action, result, of, trace);
+    await read$(MIDNIGHT, 'entity.search', 'success', 'one');
+    // the same request again: what one thing a person does writes twice counts once
+    await read$(MIDNIGHT, 'entity.search_facets', 'partial', 'one');
+    await read$('now()', 'graph.expand', 'success', 'two');
+    await read$(`${MIDNIGHT} - interval '1 microsecond'`, 'graph.expand', 'success', 'yesterday');
+    await read$('now()', 'graph.expand', 'success', 'system', SYSTEM_ACTOR_ID);
+    await read$('now()', 'graph.expand', 'refused', 'refused');
+    await read$('now()', 'source.schema_tokens', 'success', 'set-up');
+    await read$('now()', 'graph.expand', 'success', 'ungranted', admin.userId, 'a-source-nobody-granted');
+    expect((await read(site, admin)).readsToday).toBe(2);
+    // the viewing of the overview is in none of its numbers
+    expect((await read(site, admin)).readsToday).toBe(2);
+  });
+
+  it('counts the refusals of the last 24 hours as the Audit log lists them, and names the newest by role', async () => {
+    const { site, admin, source } = await trail();
+    expect((await read(site, admin)).denied).toEqual({ count: 0, last: null });
+    await event(site, admin.userId, "now() - interval '23 hours 59 minutes'", 'export.create', 'denied', source, 'a');
+    await event(site, admin.userId, "now() - interval '1 minute'", 'access.denied', 'denied', null, 'b');
+    await event(site, admin.userId, "now() - interval '24 hours 1 minute'", 'export.create', 'denied', source, 'c');
+    await event(site, admin.userId, 'now()', 'export.create', 'denied', 'a-source-nobody-granted', 'd');
+    const { denied } = await read(site, admin);
+    expect(denied).toEqual({ count: 2, last: { role: 'investigator', action: 'access.denied', at: expect.any(String) } });
+
+    const from = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const to = new Date().toISOString().slice(0, 10);
+    const listed = (await site.call(admin, { method: 'GET', url: `/v1/admin/audit?result=denied&from=${from}&to=${to}` })).json().items as { at: string }[];
+    expect(listed.filter((item) => Date.parse(item.at) >= Date.now() - 86_400_000)).toHaveLength(2);
+  });
+
+  it('reads both counts through an index on a long trail', async () => {
+    const { site, admin, source } = await trail();
+    await site.sql("SELECT audit_create_partition(date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'UTC')::date)");
+    await site.sql(
+      `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id)
+       SELECT gen_random_uuid(), now() - interval '2 days' - n * interval '20 seconds', $1, 'investigator', 'graph.expand', 'denied', $2, n::text FROM generate_series(1, 100000) n`,
+      [admin.userId, source],
+    );
+    await site.sql('ANALYZE audit_events');
+    const pool = new pg.Pool({ connectionString: site.database.ownerUrl, max: 1 });
+    const plans: string[] = [];
+    const explaining = {
+      connect: async () => {
+        const client = await pool.connect();
+        const query = async (text: string, values?: unknown[]) => {
+          if (!text.startsWith('SELECT count(*)')) return client.query(text, values);
+          plans.push(JSON.stringify((await client.query(`EXPLAIN (FORMAT JSON) ${text}`, values)).rows));
+          return { rows: [{ events: 0, requests: 0 }] };
+        };
+        return { query, release: (failed?: Error) => client.release(failed) };
+      },
+    } as unknown as pg.Pool;
+    const range = { sourceIds: [source], restrictedSourceIds: [], keptRefusals: [], checkedActions: [], checkedOnEveryResult: [], sourcelessActions: [], since: new Date(Date.now() - 86_400_000).toISOString(), before: new Date().toISOString(), timeoutMs: 5_000 };
+    try {
+      await countTrail(explaining, { ...range, actions: READ_ACTIONS, results: ['success', 'partial'] });
+      await countTrail(explaining, { ...range, results: ['denied'] });
+    } finally {
+      await pool.end();
+    }
+    expect(plans).toHaveLength(2);
+    for (const plan of plans) {
+      expect(plan).toMatch(/Index (Only )?Scan/);
+      expect(plan).not.toMatch(/"Node Type":"(Parallel )?Seq Scan"[^}]*"Relation Name":"audit_events/);
+    }
   });
 
   it.each(MODES)('is refused, with its event, to everyone but an Administrator, in %s', async (mode) => {

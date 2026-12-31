@@ -1,14 +1,24 @@
 import { z } from 'zod';
+import { adminAuditEventSchema } from './admin-audit.js';
 
 const count = z.number().int().nonnegative();
 
 /** How many accounts there are, and how many of them were active in the last `ADMIN_OVERVIEW_ACTIVE_DAYS` days. */
 export const overviewUsersSchema = z.strictObject({ total: count, active: count });
 
+/** The denied requests of the last 24 hours that the person may see, and the newest of them: who by role, never by name. */
+export const overviewDeniedSchema = z.strictObject({ count, last: adminAuditEventSchema.pick({ role: true, action: true, at: true }).nullable() });
+
 /** Each part is null when it could not be read: an unknown number is never a zero. */
-export const adminOverviewResponseSchema = z.strictObject({ users: overviewUsersSchema.nullable() });
+export const adminOverviewResponseSchema = z.strictObject({
+  users: overviewUsersSchema.nullable(),
+  /** The requests of people, since 00:00 UTC, that read from a source. */
+  readsToday: count.nullable(),
+  denied: overviewDeniedSchema.nullable(),
+});
 
 export const ADMIN_OVERVIEW_ACTIVE_DAYS = 30;
 
 export type OverviewUsers = z.infer<typeof overviewUsersSchema>;
+export type OverviewDenied = z.infer<typeof overviewDeniedSchema>;
 export type AdminOverviewResponse = z.infer<typeof adminOverviewResponseSchema>;

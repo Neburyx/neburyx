@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { ANONYMOUS_ACTOR_ID, type AuditResult } from '@neburyx/contracts';
+import { ANONYMOUS_ACTOR_ID, SYSTEM_ACTOR_ID, commitTransaction, type AuditResult } from '@neburyx/contracts';
 
 /** What decides which events a person may see. It is applied in the query, so an event left out is never counted or paged over. */
 interface AuditViewScope {
@@ -65,7 +65,17 @@ export interface StoredAuditView {
   readonly investigations: readonly { readonly id: string; readonly sourceId: string }[];
 }
 
+export interface AuditViewCount extends AuditViewRange {
+  /** Only events of these actions; every action where absent. */
+  readonly actions?: readonly string[] | undefined;
+  readonly results: readonly AuditResult[];
+  /** The longest the database may take. */
+  readonly timeoutMs: number;
+}
+
 export interface AuditViewStore {
+  /** How many events a person did that may be seen, and how many requests they are of. */
+  countTrail(query: AuditViewCount): Promise<{ readonly events: number; readonly requests: number }>;
   listTrailEvents(query: AuditViewQuery): Promise<readonly StoredAuditView[]>;
   /** Who acted and what was done, among the events of the range that may be seen: at most `limit` of each. */
   listTrailChoices(range: AuditViewRange, limit: number): Promise<AuditViewChoices>;
@@ -124,6 +134,12 @@ const READ = `
   ORDER BY e.at DESC, e.id DESC
   LIMIT $15`;
 
+// the application's own work is nobody's
+const COUNT = `SELECT count(*)::int AS events, count(DISTINCT e.trace_id)::int AS requests ${SEEN}
+    AND ($10::text[] IS NULL OR e.action = ANY($10::text[]))
+    AND e.result = ANY($11::text[])
+    AND e.actor_id <> $12::uuid`;
+
 interface Row {
   readonly id: string;
   readonly at: string;
@@ -154,6 +170,26 @@ export async function listTrailChoices(pool: pg.Pool, range: AuditViewRange, lim
   const actors = await pool.query<{ actor_id: string; display_name: string | null }>(ACTORS, [...seenBy(range), limit]);
   const actions = await pool.query<{ action: string }>(ACTIONS, [...seenBy(range), limit]);
   return { actors: actors.rows.map((row) => ({ id: row.actor_id, name: row.display_name })), actions: actions.rows.map((row) => row.action) };
+}
+
+export async function countTrail(pool: pg.Pool, query: AuditViewCount): Promise<{ readonly events: number; readonly requests: number }> {
+  const client = await pool.connect();
+  let failed: Error | undefined;
+  try {
+    await client.query('BEGIN READ ONLY');
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [String(query.timeoutMs)]);
+    const { rows } = await client.query<{ events: number; requests: number }>(COUNT, [...seenBy(query), query.actions ?? null, query.results, SYSTEM_ACTOR_ID]);
+    await commitTransaction(client);
+    const [counted] = rows;
+    if (counted === undefined) throw new Error('nothing was counted');
+    return counted;
+  } catch (error) {
+    failed = error instanceof Error ? error : new Error('the count failed');
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release(failed);
+  }
 }
 
 export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Promise<readonly StoredAuditView[]> {

@@ -93,7 +93,7 @@ describe('what waits for /v1/me where people sign in', () => {
   });
 
   it('sends the overview for an Administrator with no grant', async () => {
-    const { client, sent } = signIn((path) => new Response(JSON.stringify(path === '/v1/me' ? { ...ME, identityMode: 'sso', principal: { ...ME.principal, role: 'administrator' }, sources: [] } : { users: { total: 1, active: 1 } })));
+    const { client, sent } = signIn((path) => new Response(JSON.stringify(path === '/v1/me' ? { ...ME, identityMode: 'sso', principal: { ...ME.principal, role: 'administrator' }, sources: [] } : { users: { total: 1, active: 1 }, readsToday: 0, denied: { count: 0, last: null } })));
     const first = client.getAdminOverview();
     await client.getMe();
     expect((await first).ok).toBe(true);

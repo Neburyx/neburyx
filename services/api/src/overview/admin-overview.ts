@@ -1,6 +1,12 @@
-import { ADMIN_OVERVIEW_ACTIVE_DAYS, adminOverviewResponseSchema, type AdminOverviewResponse, type OverviewUsers, type ProfileExtension } from '@neburyx/contracts';
+import { ADMIN_OVERVIEW_ACTIVE_DAYS, adminOverviewResponseSchema, type AdminOverviewResponse, type OverviewDenied, type OverviewUsers, type ProfileExtension } from '@neburyx/contracts';
+import { auditEventOf, auditScopeOf, seenUnder, stampOf, type AuditScope } from '../audit/admin-view.js';
 import { recordDelivery } from '../audit/delivery.js';
-import type { AuditSink, Principal } from '../seams/seams.js';
+import type { AuditViewStore } from '../db/audit-view-repository.js';
+import { AppError } from '../errors.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import type { MappingModel } from '../mapping/model.js';
+import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
+import { READ_ACTIONS } from './read-actions.js';
 
 /** The longest one part of the overview may take to read; past it the part is unknown. */
 export const OVERVIEW_PART_TIMEOUT_MS = 5_000;
@@ -9,6 +15,10 @@ const DAY_MS = 86_400_000;
 
 interface Deps {
   readonly directory: ProfileExtension['userDirectory'];
+  readonly store: AuditViewStore;
+  readonly mapping: MappingModel;
+  readonly policy: PolicyProvider;
+  readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   /** The durable sink: the overview is answered only once its event is stored. */
   readonly audit: AuditSink;
   readonly logger: { warn(fields: object, message: string): void };
@@ -50,8 +60,31 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     if (read.active === undefined) throw new Error('the directory counted no activity');
     return { total: read.total, active: read.active };
   });
-  const answer = adminOverviewResponseSchema.parse({ users });
+  // the numbers of the trail are of what the Audit log would list for this person, decided once for them all
+  let scope: Promise<AuditScope> | undefined;
+  const scopeNow = () => (scope ??= auditScopeOf(deps, principal));
+  const now = deps.clock();
+  const today = new Date(now).setUTCHours(0, 0, 0, 0);
+  const rangeOf = async (since: number, before: number) => ({ ...seenUnder(await scopeNow()), since: new Date(since).toISOString(), before: new Date(before).toISOString() });
+
+  const readsToday = await part('reads', async (): Promise<number> => (await deps.store.countTrail({ ...(await rangeOf(today, today + DAY_MS)), actions: READ_ACTIONS, results: ['success', 'partial'], timeoutMs })).requests);
+
+  const denied = await part('denied', async (): Promise<OverviewDenied> => {
+    // an event stored this millisecond is inside the last day
+    const range = await rangeOf(now - DAY_MS, now + 1);
+    const { events } = await deps.store.countTrail({ ...range, results: ['denied'], timeoutMs });
+    const [newest] = await deps.store.listTrailEvents({ ...range, result: 'denied', after: undefined, limit: 1 });
+    if (newest === undefined) return { count: events, last: null };
+    const { role, action, at } = auditEventOf(deps.mapping, newest, await scopeNow());
+    return { count: events, last: { role, action, at } };
+  });
+
+  const answer = adminOverviewResponseSchema.parse({ users, readsToday, denied });
   await confirm();
+  if (scope !== undefined) {
+    const read = await scope.catch(() => undefined);
+    if (read !== undefined && stampOf(await auditScopeOf(deps, principal)) !== stampOf(read)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+  }
   await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: 'admin.overview.read', result: 'success', traceId }, deps.logger);
   return answer;
 }

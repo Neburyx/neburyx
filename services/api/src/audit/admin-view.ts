@@ -63,6 +63,9 @@ export async function auditScopeOf(deps: Pick<AuditViewDeps, 'policy' | 'mapping
   return { sourceIds, restricted: new Set(sourceIds.filter((id) => unserved.has(id) || views.get(id)?.allowlist.hidden !== undefined)) };
 }
 
+/** Changes exactly when what a person may see of the trail does. */
+export const stampOf = (scope: AuditScope): string => JSON.stringify([scope.sourceIds, [...scope.restricted].sort()]);
+
 /** What the queries of the trail take to leave out what the person may not see. */
 export const seenUnder = (scope: AuditScope) => ({ sourceIds: scope.sourceIds, restrictedSourceIds: [...scope.restricted], keptRefusals: Object.entries(KEPT_REFUSALS).map(([action, detail]) => ({ action, detail })), checkedActions: CHECKED_ACTIONS, checkedOnEveryResult: CHECKED_ON_EVERY_RESULT, sourcelessActions: SOURCELESS_ACTIONS });
 
@@ -121,8 +124,6 @@ export interface AuditViewCall extends AuditViewFilters {
 
 /** The events a signed-in Administrator may see, newest first. The caller has already decided that the person is one. */
 export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => Promise<AdminAuditResponse> {
-  const stampOf = (scope: AuditScope): string => JSON.stringify([scope.sourceIds, [...scope.restricted].sort()]);
-
   function choicesOf({ actors, actions }: AuditViewChoices): AdminAuditResponse['choices'] {
     const named = actors.slice(0, ADMIN_AUDIT_MAX_CHOICES).map(({ id, name }) => ({ id, name: actorName(id, name) }));
     return {
