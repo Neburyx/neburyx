@@ -6,6 +6,7 @@ import { useRequest } from '../api/use-request.js';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
+import { SentCard } from './ai-sent-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
 
 const PROVIDERS = { anthropic: 'Anthropic' } as const;
@@ -75,17 +76,20 @@ export function ModelCard() {
   }, [failure, refused, refuseAdminRead]);
   if (refused) return null;
   return (
-    <section className="ai-privacy-card" aria-labelledby="ai-model-title">
-      <h2 id="ai-model-title">Model</h2>
-      {failure === undefined ? null : <FailureBox failure={failure} prefix={answer === undefined ? 'Could not read the model settings. ' : 'Could not refresh the model settings. '} retry={{ name: RETRY_NAMES.aiData, run: reload }} />}
-      {answer === undefined ? (
-        failure === undefined ? <p role="status">Loading the model settings</p> : null
-      ) : (
-        <>
-          {failure !== undefined ? <p>Last known model settings</p> : null}
-          <Model policy={answer.policy} />
-        </>
-      )}
-    </section>
+    <>
+      <section className="ai-privacy-card" aria-labelledby="ai-model-title">
+        <h2 id="ai-model-title">Model</h2>
+        {failure === undefined ? null : <FailureBox failure={failure} prefix={answer === undefined ? 'Could not read the model settings. ' : 'Could not refresh the model settings. '} retry={{ name: RETRY_NAMES.aiData, run: reload }} />}
+        {answer === undefined ? (
+          failure === undefined ? <p role="status">Loading the model settings</p> : null
+        ) : (
+          <>
+            {failure !== undefined ? <p>Last known model settings</p> : null}
+            <Model policy={answer.policy} />
+          </>
+        )}
+      </section>
+      {answer?.policy == null ? null : <SentCard policy={answer.policy} />}
+    </>
   );
 }

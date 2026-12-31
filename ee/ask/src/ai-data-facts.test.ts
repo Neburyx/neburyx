@@ -44,6 +44,7 @@ describe('what the extension says of the data of the AI features', () => {
       provider: { name: 'anthropic', host: 'api.anthropic.com' },
       models: { ask: 'model-of-ask', summary: 'model-of-summary', assistant: 'model-of-assistant' },
       tracing: { state: 'off' },
+      assistantContext: { text: true, turns: 3 },
     });
   });
 
@@ -80,5 +81,10 @@ describe('what the extension says of the data of the AI features', () => {
   it('says tracing is off where it is not turned on, whatever the environment holds', async () => {
     Object.assign(process.env, TRACING);
     expect((await factsOf(BASE))?.tracing).toEqual({ state: 'off' });
+  });
+
+  it('says how much of a thread the assistant is given, from its own settings', async () => {
+    expect((await factsOf(BASE))?.assistantContext).toEqual({ text: true, turns: 3 });
+    expect((await factsOf({ ...BASE, NEBURYX_ASSISTANT_CONTEXT_TEXT: 'false', NEBURYX_ASSISTANT_CONTEXT_TURNS: '5' }))?.assistantContext).toEqual({ text: false, turns: 5 });
   });
 });

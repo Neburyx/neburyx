@@ -40,6 +40,24 @@
   margin: 0;
 }
 
+.ai-privacy-card h3 {
+  margin: var(--space-16) 0 var(--space-8);
+  font-size: var(--font-size-small);
+}
+
+.ai-privacy-card ul {
+  margin: 0;
+  padding-left: var(--space-20);
+}
+
+.ai-privacy-card li {
+  margin-bottom: var(--space-8);
+}
+
+.ai-privacy .ai-privacy-state {
+  color: var(--color-text-muted);
+}
+
 .ai-privacy-card {
   padding: var(--space-16) var(--space-20);
   border: var(--border-width) solid var(--color-border);

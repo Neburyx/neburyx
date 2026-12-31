@@ -20,6 +20,7 @@ describe('where the data of the AI features goes', () => {
           { feature: 'assistant', state: 'configured', model: 'model-t' },
         ],
         tracing: { state: 'off' },
+        assistantContext: null,
       },
     });
   });
@@ -36,6 +37,10 @@ describe('where the data of the AI features goes', () => {
     const policy = policyOf({ enablement: { ...enablement, providerConfigured: false } });
     expect(policy?.provider).toBeNull();
     expect(policy?.features).toEqual(['ask', 'summary', 'assistant'].map((feature) => ({ feature, state: 'no-provider', model: null })));
+  });
+
+  it('passes on how much of a thread the assistant is given', () => {
+    expect(policyOf({ facts: { ...facts, assistantContext: { text: false, turns: 4 } } })?.assistantContext).toEqual({ text: false, turns: 4 });
   });
 
   it('gives no tracing state where the extension read none', () => {

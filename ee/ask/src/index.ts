@@ -427,6 +427,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         ...(provider === undefined || assistantSettings === undefined ? {} : { assistant: assistantSettings.model }),
       },
       ...(features.assistant ? { tracing } : {}),
+      ...(provider === undefined || assistantSettings === undefined ? {} : { assistantContext: { text: assistantSettings.contextText, turns: assistantSettings.contextTurns } }),
     }),
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },

@@ -16,6 +16,7 @@ const policy = (over: Partial<Policy> = {}): Policy => ({
     { feature: 'assistant', state: 'deployment', model: null },
   ],
   tracing: { state: 'off' },
+  assistantContext: null,
   ...over,
 });
 const ok = (value: AdminAiDataResponse['policy'] = policy()): Reply => ({ ok: true, value: { policy: value } });
@@ -94,5 +95,56 @@ describe('the Model card of the AI and privacy page', () => {
     await act(async () => undefined);
     expect(screen.queryByRole('heading', { name: 'Model' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Features' })).toBeNull();
+  });
+});
+
+const sent = async () => (await screen.findByRole('heading', { name: 'What is sent' })).closest('section') as HTMLElement;
+
+describe('the What is sent card', () => {
+  const all = policy({
+    features: [
+      { feature: 'ask', state: 'configured', model: 'model-a' },
+      { feature: 'summary', state: 'configured', model: 'model-s' },
+      { feature: 'assistant', state: 'configured', model: 'model-t' },
+    ],
+    assistantContext: { text: true, turns: 3 },
+  });
+
+  it('has a part for each feature that is set up, each with what its audit record holds, and no control', async () => {
+    show(ok(all));
+    const region = await sent();
+    expect(within(region).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Ask', 'AI case summary', 'Investigation assistant']);
+    expect(within(region).getAllByText(/^Each model call is recorded in the audit log/u)).toHaveLength(3);
+    for (const role of ['button', 'checkbox', 'switch', 'textbox', 'combobox', 'radio'] as const) expect(within(region).queryByRole(role)).toBeNull();
+    expect(region.textContent).not.toMatch(/never sent|placeholders only/iu);
+  });
+
+  it.each([
+    [true, 'Sent to the tool steps'],
+    [false, 'Not sent'],
+  ])('shows the deployment’s context settings locked, with text %s', async (text, shown) => {
+    show(ok({ ...all, assistantContext: { text, turns: 5 } }));
+    const region = await sent();
+    expect(within(region).getByText(shown)).toBeTruthy();
+    expect(within(region).getByText('5')).toBeTruthy();
+    expect(within(region).getByText('Set in the deployment settings (NEBURYX_ASSISTANT_CONTEXT_TEXT and NEBURYX_ASSISTANT_CONTEXT_TURNS). The console cannot change them.')).toBeTruthy();
+  });
+
+  it('leaves out a feature that is not set up', async () => {
+    show(ok(policy()));
+    const region = await sent();
+    expect(within(region).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Ask']);
+    expect(within(region).queryByText('Earlier turns used')).toBeNull();
+  });
+
+  it('says nothing is sent where no feature is set up', async () => {
+    show(ok(policy({ features: [{ feature: 'ask', state: 'no-provider', model: null }] })));
+    expect(within(await sent()).getByText('Nothing is sent to a model while no AI feature is set up.')).toBeTruthy();
+  });
+
+  it('is not there without an AI feature, before an answer or after lost access', async () => {
+    show(ok(null));
+    await screen.findByText('No AI feature is part of this deployment.');
+    expect(screen.queryByRole('heading', { name: 'What is sent' })).toBeNull();
   });
 });

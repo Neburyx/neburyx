@@ -16,5 +16,5 @@ export function aiDataPolicyOf({ facts, enablement, configured }: AiDataInput): 
     const state = reason === 'console' || reason === null ? 'configured' : reason;
     return { feature, state, model: state === 'deployment' || state === 'no-provider' ? null : (facts.models[feature] ?? null) } as const;
   });
-  return { provider: enablement.providerConfigured ? facts.provider : null, features, tracing: facts.tracing ?? null };
+  return { provider: enablement.providerConfigured ? facts.provider : null, features, tracing: facts.tracing ?? null, assistantContext: facts.assistantContext ?? null };
 }

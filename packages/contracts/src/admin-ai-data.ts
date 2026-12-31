@@ -10,6 +10,8 @@ export const aiTracingSchema = z.discriminatedUnion('state', [
 ]);
 export type AiTracing = z.infer<typeof aiTracingSchema>;
 
+const assistantContextSchema = z.strictObject({ text: z.boolean(), turns: z.int().min(1).max(100) });
+
 const providerSchema = z.strictObject({ name: z.literal('anthropic'), host: z.string().min(1).max(300) });
 
 export const aiDataFeatureSchema = z.strictObject({
@@ -29,6 +31,8 @@ export const adminAiDataResponseSchema = z.strictObject({
       features: z.array(aiDataFeatureSchema).max(3),
       /** Null while the assistant is turned off by the deployment, when the tracing setting is not read. */
       tracing: aiTracingSchema.nullable(),
+      /** How much of a thread the assistant is given; null while its settings are not read. */
+      assistantContext: assistantContextSchema.nullable(),
     })
     .nullable(),
 });
@@ -41,4 +45,6 @@ export interface AiDataFacts {
   readonly models: Readonly<Partial<Record<AiDataFeature['feature'], string>>>;
   /** Absent while the assistant is turned off, when the tracing setting is not read. */
   readonly tracing?: AiTracing | undefined;
+  /** Absent while the settings of the assistant are not read. */
+  readonly assistantContext?: z.infer<typeof assistantContextSchema> | undefined;
 }
