@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signedInForOverview, signedInForAdminSources } from './support/console-overview.ts';
+import { signedInForOverview, signedInForAdminSources, signedInForAdminUsers } from './support/console-overview.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
@@ -169,4 +169,27 @@ test('shows an unknown result until a deliberate retry and prevents duplicate ke
     release();
     await request.post('/__support/reset');
   }
+});
+
+test('reaches the users by keyboard, views one person’s access and changes pages within the window', async ({ context, page }) => {
+  await signedInForAdminUsers(context);
+  await page.goto('/admin/users');
+  const title = page.getByRole('heading', { name: 'Users and source access', level: 1 });
+  const table = page.getByRole('table', { name: 'Users' });
+  await expect(table).toBeVisible();
+  await expectInsideViewport(page, { title, table });
+  const view = table.getByRole('button', { name: /View access of Maximiliana/ });
+  await view.focus();
+  await page.keyboard.press('Enter');
+  const drawer = page.getByRole('dialog', { name: 'View access' });
+  await expect(drawer.getByRole('button', { name: 'Close' })).toBeFocused();
+  await expectFocusVisible(page);
+  await expectInsideViewport(page, { drawer });
+  await page.keyboard.press('Escape');
+  await expect(view).toBeFocused();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(table.getByRole('button', { name: 'View access of Jordan Pike' })).toBeFocused();
+  await expect(page.getByText('Users · 3')).toBeVisible();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(view).toBeFocused();
 });

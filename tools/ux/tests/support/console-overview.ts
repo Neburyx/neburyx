@@ -64,3 +64,15 @@ export async function signedInForAudit(context: BrowserContext) {
     return route.fulfill({ json: body });
   });
 }
+
+/** Two pages of accounts with long names and many sources, so that the page is tried at its widest. */
+export async function signedInForAdminUsers(context: BrowserContext) {
+  await signedInForOverview(context);
+  const source = (index: number) => ({ sourceId: `source-${index}`, name: `risk-investigations-sandbox-${index}`, viewSensitive: index === 0 });
+  const account = (index: number, over: object = {}) => ({ id: `0192f000-0000-7000-8000-${String(index).padStart(12, '0')}`, name: 'Maximiliana Featherstonehaugh-Vanterpool of the Regional Investigations Unit', email: 'maximiliana.featherstonehaugh-vanterpool@investigations.example.test', role: 'investigator', status: 'active', lastActiveAt: '2026-10-30T10:18:00.000Z', signInName: 'maximiliana.featherstonehaugh', locked: false, breakGlass: false, sources: Array.from({ length: 6 }, (_, at) => source(at)), ...over });
+  await context.route((url) => url.pathname === '/v1/admin/users', (route) => {
+    const after = new URL(route.request().url()).searchParams.get('cursor') === 'continuation';
+    const items = after ? [account(3, { name: 'Jordan Pike', email: null, role: null, status: 'disabled', lastActiveAt: null, signInName: 'jordan.pike', sources: [] })] : [account(1), account(2, { name: 'Taylor Reed', email: 'taylor.reed@example.test', role: 'viewer', locked: true, signInName: 'taylor.reed' })];
+    return route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items, total: { value: 3, quality: 'exact', scope: 'users' }, nextCursor: after ? null : 'continuation' } });
+  });
+}

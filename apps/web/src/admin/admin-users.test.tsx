@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { AdminUsersResponse, DirectoryUser, MeResponse } from '@neburyx/contracts';
@@ -143,5 +143,81 @@ describe('the Users and access page', () => {
 
   it('can be returned to after signing in', () => {
     expect(ownPath('/admin/users', 'http://localhost')).toBe('/admin/users');
+  });
+
+  const page = (items: DirectoryUser[], nextCursor: string | null, total = 3): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'user_based', items, total: { value: total, quality: 'exact', scope: 'users' }, nextCursor } });
+  const failed = (code: 'INTERNAL_ERROR' | 'CURSOR_INVALIDATED' | 'ACCESS_DENIED'): ApiResult<AdminUsersResponse> => ({ ok: false, failure: { code, message: 'no', retryable: code === 'INTERNAL_ERROR', traceId: 't' } });
+
+  /** A page whose directory answers in turn from the list, and records which cursor each read named. */
+  function openScripted(...answers: (ApiResult<AdminUsersResponse> | Promise<ApiResult<AdminUsersResponse>>)[]) {
+    const reads: (string | undefined)[] = [];
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUsers: async (cursor) => {
+        reads.push(cursor);
+        return await (answers.shift() ?? page([], null, 0));
+      },
+    };
+    renderApp('/admin/users', client);
+    return { reads };
+  }
+
+  it('moves to the next page and back, with the total of each and the focus on its first control', async () => {
+    const keys = userEvent.setup();
+    const { reads } = openScripted(page([user('1')], 'two'), page([user('2')], null), page([user('1')], 'two'));
+    expect(await screen.findByText('Users · 3')).toBeTruthy();
+    await keys.click(screen.getByRole('button', { name: 'Next' }));
+    const second = await screen.findByRole('button', { name: 'View access of Person 2' });
+    await waitFor(() => expect(document.activeElement).toBe(second));
+    expect(screen.getByText('Users · 3')).toBeTruthy();
+    expect(screen.queryByText('Person 1')).toBeNull();
+    await keys.click(screen.getByRole('button', { name: 'Previous' }));
+    const first = await screen.findByRole('button', { name: 'View access of Person 1' });
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    expect(reads).toEqual([undefined, 'two', undefined]);
+  });
+
+  it('shows no table and no count when the first read fails, and reads again on retry', async () => {
+    openScripted(failed('INTERNAL_ERROR'), page([user('1')], null, 1));
+    const retry = await screen.findByRole('button', { name: 'Try again to read the users' });
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText(/Users ·/)).toBeNull();
+    await userEvent.click(retry);
+    expect(await screen.findByText('Users · 1')).toBeTruthy();
+  });
+
+  it('marks the last answer while refreshing, closes the drawer and keeps it when the refresh fails', async () => {
+    const keys = userEvent.setup();
+    let answer: (value: ApiResult<AdminUsersResponse>) => void = () => undefined;
+    openScripted(page([user('1')], null, 1), new Promise((resolve) => (answer = resolve)));
+    await keys.click(await screen.findByRole('button', { name: 'View access of Person 1' }));
+    await keys.click(screen.getByRole('button', { name: 'Close' }));
+    await keys.click(screen.getByRole('button', { name: 'Refresh users' }));
+    expect(screen.getByText('Showing the last answer while refreshing')).toBeTruthy();
+    expect(screen.getByText('Person 1')).toBeTruthy();
+    answer(failed('INTERNAL_ERROR'));
+    expect(await screen.findByText(/Could not refresh the users/)).toBeTruthy();
+    expect(screen.getByText('Person 1')).toBeTruthy();
+  });
+
+  it('offers to start the list again when its cursor no longer holds', async () => {
+    const keys = userEvent.setup();
+    const { reads } = openScripted(page([user('1')], 'two'), failed('CURSOR_INVALIDATED'), page([user('3')], null, 1));
+    await keys.click(await screen.findByRole('button', { name: 'Next' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The list of users changed.');
+    expect(screen.queryByRole('table')).toBeNull();
+    await keys.click(screen.getByRole('button', { name: 'Start list again' }));
+    expect(await screen.findByText('Person 3')).toBeTruthy();
+    expect(reads).toEqual([undefined, 'two', undefined]);
+  });
+
+  it('removes the data and the drawer when a refresh is refused', async () => {
+    const keys = userEvent.setup();
+    openScripted(page([user('1')], null, 1), failed('ACCESS_DENIED'));
+    await keys.click(await screen.findByRole('button', { name: 'Refresh users' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByText('Person 1')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 });

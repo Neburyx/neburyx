@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { AdminUsersResponse, DirectoryUser } from '@neburyx/contracts';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { DirectoryUser } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
@@ -54,32 +54,79 @@ function Row({ user, userBased, onView }: { readonly user: DirectoryUser; readon
   );
 }
 
-function Directory() {
+interface PageProps {
+  readonly cursor: string | undefined;
+  /** True for a page reached by Next or Previous: its first control takes the focus. */
+  readonly paged: boolean;
+  readonly previous: (() => void) | undefined;
+  readonly advance: (cursor: string) => void;
+  readonly restart: () => void;
+}
+
+function Page({ cursor, paged, previous, advance, restart }: PageProps) {
   const client = useApiClient();
-  const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminUsers(undefined, own), signal), [client]);
+  const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminUsers(cursor, own), signal), [client, cursor]);
   const { state, reload } = useRequest(load);
   const { reloadMe, refuseAdminRead } = useShellData();
+  const [viewed, setViewed] = useState<string>();
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
   const answer = answeredData(state);
   const failure = retainedFailure(state);
   const refused = failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED';
   useLayoutEffect(() => {
     if (failure !== undefined && refused) refuseAdminRead?.(failure);
   }, [failure, refused, refuseAdminRead]);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!paged || focused.current || answer === undefined) return;
+    focused.current = true;
+    controls.current?.querySelector<HTMLElement>('tbody button, nav button')?.focus();
+  }, [paged, answer]);
+  const close = useCallback(() => setViewed(undefined), []);
+  if (failure?.code === 'CURSOR_INVALIDATED') {
+    return (
+      <>
+        <p role="alert">{USERS_COPY.listChanged}</p>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            restart();
+            reloadMe();
+          }}
+        >
+          {USERS_COPY.startAgain}
+        </button>
+      </>
+    );
+  }
   if (failure !== undefined && (refused || answer === undefined)) return <FailureBox failure={failure} retry={{ name: RETRY_NAMES.users, run: refused ? reloadMe : reload }} />;
   if (answer === undefined) return <p role="status">{USERS_COPY.loading}</p>;
-  return <Table answer={answer} />;
-}
-
-function Table({ answer }: { readonly answer: AdminUsersResponse }) {
-  const [viewed, setViewed] = useState<string>();
-  const opener = useRef<HTMLButtonElement | null>(null);
   // the drawer holds only an ID, so a fresh answer without that account closes it and keeps none of its details
   const person = answer.items.find((user) => user.id === viewed && !user.breakGlass);
   const userBased = answer.mode === 'user_based';
-  const close = useCallback(() => setViewed(undefined), []);
+  const next = answer.nextCursor;
   return (
-    <>
+    <div className="admin-users-page" ref={controls}>
+      <div className="admin-users-toolbar">
+        <p className="admin-users-total">
+          {USERS_COPY.table} · {answer.total.value}
+        </p>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            close();
+            reload();
+          }}
+        >
+          {USERS_COPY.refresh}
+        </button>
+      </div>
       <p className="admin-user-line">{USERS_COPY.sourcesLine}</p>
+      {failure === undefined ? null : <FailureBox failure={failure} prefix={USERS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.users, run: reload }} />}
+      {state.phase === 'loading' ? <p role="status">{USERS_COPY.refreshing}</p> : null}
       <section className="admin-user-list">
         <table aria-label={USERS_COPY.table}>
           <thead>
@@ -108,9 +155,38 @@ function Table({ answer }: { readonly answer: AdminUsersResponse }) {
           </tbody>
         </table>
       </section>
+      {previous === undefined && next === null ? null : (
+        <nav className="admin-users-pages" aria-label={USERS_COPY.pages}>
+          {previous === undefined ? null : (
+            <button type="button" className="secondary" onClick={previous}>
+              {USERS_COPY.previous}
+            </button>
+          )}
+          {next === null ? null : (
+            <button type="button" className="secondary" onClick={() => advance(next)}>
+              {USERS_COPY.next}
+            </button>
+          )}
+        </nav>
+      )}
       <RolePermissions />
       {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} returnTo={opener} onClose={close} />}
-    </>
+    </div>
+  );
+}
+
+function Directory() {
+  const [{ pages, moved }, setStack] = useState<{ readonly pages: readonly string[]; readonly moved: boolean }>({ pages: [], moved: false });
+  const cursor = pages.at(-1);
+  return (
+    <Page
+      key={cursor ?? ''}
+      cursor={cursor}
+      paged={moved}
+      previous={cursor === undefined ? undefined : () => setStack((held) => ({ pages: held.pages.slice(0, -1), moved: true }))}
+      advance={(token) => setStack((held) => ({ pages: [...held.pages, token], moved: true }))}
+      restart={() => setStack({ pages: [], moved: true })}
+    />
   );
 }
 
