@@ -54364,6 +54364,149 @@
                       "type": "null"
                     }
                   ]
+                },
+                "details": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "enum": [
+                          "model",
+                          "promptId",
+                          "promptVersion",
+                          "tokensIn",
+                          "tokensOut",
+                          "cacheReadTokens",
+                          "cacheWriteTokens",
+                          "failureClass",
+                          "failureCode",
+                          "calls",
+                          "outcome",
+                          "elements",
+                          "sentencesKept",
+                          "sentencesRemoved",
+                          "route",
+                          "cause",
+                          "failureKind",
+                          "template",
+                          "modelCalls",
+                          "propertyValuesSent",
+                          "intent",
+                          "steps",
+                          "citedElements",
+                          "tableRowsShown",
+                          "tableRowsDropped",
+                          "tableRowsNotShown",
+                          "listItemsShown",
+                          "listItemsDropped",
+                          "selectedElements",
+                          "kind",
+                          "valueKind",
+                          "rows",
+                          "coverage",
+                          "codes",
+                          "ceiling",
+                          "tool",
+                          "operation",
+                          "reads",
+                          "pages",
+                          "timeMs",
+                          "phase",
+                          "state",
+                          "reason",
+                          "decision",
+                          "refusedSteps",
+                          "unconfirmedSteps",
+                          "schemaReads",
+                          "readLimit",
+                          "timeLimitMs",
+                          "stepLimit",
+                          "rowLimit",
+                          "referenceLimit",
+                          "alreadyCopied",
+                          "copied",
+                          "notCopied",
+                          "checksCompleted",
+                          "checksPartial",
+                          "checksFailed",
+                          "checksNotRun",
+                          "format",
+                          "tab",
+                          "refusal",
+                          "columns",
+                          "entities",
+                          "relationships",
+                          "maskedFields",
+                          "nodes",
+                          "edges",
+                          "sizeBytes",
+                          "missing",
+                          "items",
+                          "byteLimit",
+                          "valuesCut",
+                          "destination",
+                          "code",
+                          "dispatched",
+                          "fields",
+                          "target",
+                          "type",
+                          "hiddenEntityTypes",
+                          "hiddenRelationshipTypes",
+                          "shownEntityTypes",
+                          "shownRelationshipTypes",
+                          "investigations",
+                          "month",
+                          "signatures",
+                          "status",
+                          "change",
+                          "viewSensitive",
+                          "fromRole",
+                          "toRole",
+                          "added",
+                          "removed",
+                          "cleared",
+                          "clientAddress"
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "administrator",
+                          "investigator",
+                          "viewer"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "detailsUnavailable": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -54375,7 +54518,9 @@
                 "result",
                 "caseRef",
                 "source",
-                "resource"
+                "resource",
+                "details",
+                "detailsUnavailable"
               ],
               "additionalProperties": false
             }

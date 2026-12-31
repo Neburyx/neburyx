@@ -8,11 +8,13 @@ import type { MappingModel } from '../mapping/model.js';
 import { listableViews } from '../registry/readable-sources.js';
 import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { recordDelivery } from './delivery.js';
-import { CHECKED_ACTIONS, resourceShown, SOURCELESS_ACTIONS } from './view-rules.js';
+import { CHECKED_ACTIONS, resourceShown, SOURCELESS_ACTIONS, KEPT_REFUSALS } from './view-rules.js';
+import { releasedDetails } from './view-details.js';
 
 const TARGET = '/v1/admin/audit';
 const DAY_MS = 86_400_000;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// years the database reads as a date, with the day after the last one of them
+const DAY = /^(19[7-9]\d|[2-9]\d{3})-\d{2}-\d{2}$/;
 
 interface AuditRange {
   readonly from: string;
@@ -26,7 +28,7 @@ interface AuditRange {
 function dayOf(text: string): number | undefined {
   if (!DAY.test(text)) return undefined;
   const at = Date.parse(`${text}T00:00:00.000Z`);
-  return Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== text ? undefined : at;
+  return Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== text || text === '9999-12-31' ? undefined : at;
 }
 
 /** The days asked for, both included: today where none is named. A range that cannot be read, ends before it starts or is too long is refused and never cut. */
@@ -115,6 +117,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
       caseRef: row.caseRef,
       source: source === undefined ? null : { id: source.id, name: source.id },
       resource: resourceShown({ type: row.resourceType, ref: row.resourceRef, live: row.resourceIsLive, restricted }),
+      ...releasedDetails(row.action, row.detail, restricted),
     };
   }
 
@@ -133,7 +136,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
       targetVersion: '1',
     };
     const after = cursor === undefined ? undefined : positionOf(deps.cursors.verify(cursor, binding));
-    const seen = { sourceIds: scope.sourceIds, checkedActions: CHECKED_ACTIONS, sourcelessActions: SOURCELESS_ACTIONS, since: range.since, before: range.before };
+    const seen = { sourceIds: scope.sourceIds, restrictedSourceIds: [...scope.restricted], keptRefusals: Object.entries(KEPT_REFUSALS).map(([action, detail]) => ({ action, detail })), checkedActions: CHECKED_ACTIONS, sourcelessActions: SOURCELESS_ACTIONS, since: range.since, before: range.before };
     const found = await deps.store.listTrailEvents({ ...seen, actorId, action, result, after, limit: limit + 1 });
     const choices = choicesOf(await deps.store.listTrailChoices(seen, ADMIN_AUDIT_MAX_CHOICES + 1));
     const rows = found.slice(0, limit);

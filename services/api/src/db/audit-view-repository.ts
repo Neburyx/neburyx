@@ -5,6 +5,9 @@ import { ANONYMOUS_ACTOR_ID, type AuditResult } from '@neburyx/contracts';
 interface AuditViewScope {
   /** The sources the person may see events of. */
   readonly sourceIds: readonly string[];
+  /** Those of them of which something is hidden from the person: of their refused or denied events only the kept ones are seen. */
+  readonly restrictedSourceIds: readonly string[];
+  readonly keptRefusals: readonly { readonly action: string; readonly detail: object }[];
   /** The actions whose successful and partial events name only an investigation that was checked for the person who acted. */
   readonly checkedActions: readonly string[];
   /** The actions whose events are shown although they name no source and no investigation. */
@@ -50,6 +53,8 @@ export interface StoredAuditView {
   readonly resourceRef: string | null;
   /** The case reference of the event's investigation, only while it is live on the event's source. */
   readonly caseRef: string | null;
+  /** The event's detail as stored: what of it is released is decided by the reader of this row. */
+  readonly detail: unknown;
   /** Whether the resource is an investigation that is live on the event's source. */
   readonly resourceIsLive: boolean;
 }
@@ -71,6 +76,9 @@ const NAMES_RESOURCE = `(e.resource_type IS NOT DISTINCT FROM 'investigation' AN
 const VISIBLE = `
   (
     (e.source_id = ANY($3::text[])
+      -- whether a request was refused, or denied, can say that a type the person may not see is declared
+      AND NOT (e.source_id = ANY($7::text[]) AND e.result IN ('denied', 'refused')
+        AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($8::jsonb) AS kept(action text, detail jsonb) WHERE kept.action = e.action AND coalesce(e.detail, '{}'::jsonb) @> kept.detail))
       AND (i.id IS NULL OR i.deleted_at IS NOT NULL OR i.source_id = ANY($3::text[]))
       AND (r.id IS NULL OR r.deleted_at IS NOT NULL OR r.source_id = ANY($3::text[]))
       AND ((e.action = ANY($4::text[]) AND e.result IN ('success', 'partial'))
@@ -88,20 +96,20 @@ const SEEN = `
   LEFT JOIN investigations r ON e.resource_type = 'investigation' AND r.id::text = e.resource_ref
   WHERE e.at >= $1::timestamptz AND e.at < $2::timestamptz AND ${VISIBLE}`;
 
-const ACTORS = `SELECT DISTINCT e.actor_id, u.display_name ${SEEN} ORDER BY u.display_name, e.actor_id LIMIT $7`;
-const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $7`;
+const ACTORS = `SELECT DISTINCT e.actor_id, u.display_name ${SEEN} ORDER BY u.display_name, e.actor_id LIMIT $9`;
+const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $9`;
 
 const READ = `
-  SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.result, e.source_id, e.resource_type, e.resource_ref,
+  SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.detail, e.result, e.source_id, e.resource_type, e.resource_ref,
     CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
     COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live
   ${SEEN}
-    AND ($7::uuid IS NULL OR e.actor_id = $7::uuid)
-    AND ($8::text IS NULL OR e.action = $8::text)
-    AND ($9::text IS NULL OR e.result = $9::text)
-    AND ($10::timestamptz IS NULL OR (e.at, e.id) < ($10::timestamptz, $11::uuid))
+    AND ($9::uuid IS NULL OR e.actor_id = $9::uuid)
+    AND ($10::text IS NULL OR e.action = $10::text)
+    AND ($11::text IS NULL OR e.result = $11::text)
+    AND ($12::timestamptz IS NULL OR (e.at, e.id) < ($12::timestamptz, $13::uuid))
   ORDER BY e.at DESC, e.id DESC
-  LIMIT $12`;
+  LIMIT $14`;
 
 interface Row {
   readonly id: string;
@@ -110,6 +118,7 @@ interface Row {
   readonly display_name: string | null;
   readonly actor_role: string | null;
   readonly action: string;
+  readonly detail: unknown;
   readonly result: AuditResult;
   readonly source_id: string | null;
   readonly resource_type: string | null;
@@ -118,7 +127,7 @@ interface Row {
   readonly resource_is_live: boolean;
 }
 
-const seenBy = (range: AuditViewRange): unknown[] => [range.since, range.before, range.sourceIds, range.checkedActions, range.sourcelessActions, ANONYMOUS_ACTOR_ID];
+const seenBy = (range: AuditViewRange): unknown[] => [range.since, range.before, range.sourceIds, range.checkedActions, range.sourcelessActions, ANONYMOUS_ACTOR_ID, range.restrictedSourceIds, JSON.stringify(range.keptRefusals)];
 
 export async function listTrailChoices(pool: pg.Pool, range: AuditViewRange, limit: number): Promise<AuditViewChoices> {
   const actors = await pool.query<{ actor_id: string; display_name: string | null }>(ACTORS, [...seenBy(range), limit]);
@@ -140,6 +149,7 @@ export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Pro
     resourceType: row.resource_type,
     resourceRef: row.resource_ref,
     caseRef: row.case_ref,
+    detail: row.detail,
     resourceIsLive: row.resource_is_live,
   }));
 }

@@ -48,6 +48,7 @@ interface Seed {
   readonly investigation?: string | null;
   readonly resourceType?: string | null;
   readonly resourceRef?: string | null;
+  readonly detail?: unknown;
 }
 
 async function seed(event: Seed): Promise<string> {
@@ -55,8 +56,8 @@ async function seed(event: Seed): Promise<string> {
   const id = event.id ?? uid(next);
   await rows(
     database.ownerUrl,
-    `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'trace')`,
-    [id, event.at ?? `${TODAY}T00:00:01Z`, event.actorId ?? OTHER, event.actorRole === undefined ? 'investigator' : event.actorRole, event.action ?? 'graph.expand', event.result ?? 'success', event.source === undefined ? 'demo' : event.source, event.investigation ?? null, event.resourceType ?? null, event.resourceRef ?? null],
+    `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'trace', $11::jsonb)`,
+    [id, event.at ?? `${TODAY}T00:00:01Z`, event.actorId ?? OTHER, event.actorRole === undefined ? 'investigator' : event.actorRole, event.action ?? 'graph.expand', event.result ?? 'success', event.source === undefined ? 'demo' : event.source, event.investigation ?? null, event.resourceType ?? null, event.resourceRef ?? null, event.detail === undefined ? null : JSON.stringify(event.detail)],
   );
   return id;
 }
@@ -193,6 +194,59 @@ describe('which events an Administrator sees', () => {
     expect(JSON.stringify(restricted)).not.toContain('who-owns');
   });
 
+  it('shows no refused or denied event of a source with types hidden from the person, so a hidden type and an undeclared one look alike', async () => {
+    const restricted = viewOf({ restricted: ['demo'] });
+    // what the trail holds after a request that named a hidden type, and after one that named a type nobody declares: refused before the read, or answered without the type
+    const trails = {
+      refusedHidden: [{ action: 'entity.degree_preview', result: 'denied' }],
+      refusedUndeclared: [{ action: 'entity.degree_preview', result: 'refused' }],
+      answeredHidden: [{ action: 'entity.search', result: 'success' }, { action: 'entity.search', result: 'denied' }],
+      answeredUndeclared: [{ action: 'entity.search', result: 'success' }],
+    };
+    const seen: Record<string, unknown> = {};
+    for (const [name, trail] of Object.entries(trails)) {
+      await clear();
+      for (const [index, event] of trail.entries()) await seed({ ...event, id: uid(500 + index), actorId: ADMIN });
+      const page = await restricted();
+      seen[name] = [page.items, page.choices, (await restricted({ result: 'denied' })).items];
+    }
+    expect(seen['refusedHidden']).toEqual(seen['refusedUndeclared']);
+    expect(seen['answeredHidden']).toEqual(seen['answeredUndeclared']);
+    await clear();
+    const denied = await seed({ result: 'denied', source: 'second' });
+    await seed({ result: 'refused' });
+    expect(idsOf(await restricted())).toEqual([denied]);
+  });
+
+  it('keeps, on such a source, the refusals that no type name of the request could have decided', async () => {
+    await clear();
+    const refused = { lookup: { phase: 'refused', reason: 'lookup-not-allowed' } };
+    const kept = [
+      await seed({ action: 'access.denied', result: 'denied', actorRole: 'viewer' }),
+      await seed({ action: 'investigation.open', result: 'denied' }),
+      await seed({ action: 'export.download', result: 'refused', detail: { export: { format: 'json' } } }),
+      await seed({ action: 'export.create', result: 'denied', detail: { export: { format: 'json', refusal: 'export-not-allowed' } } }),
+      await seed({ action: 'lookup.send', result: 'denied', detail: refused }),
+    ];
+    // the same actions as other writers record them, and a read
+    await seed({ action: 'export.create', result: 'denied' });
+    await seed({ action: 'export.create', result: 'refused', detail: { export: { format: 'csv', refusal: 'ends-not-matching' } } });
+    await seed({ action: 'lookup.send', result: 'denied' });
+    await seed({ action: 'lookup.prepare', result: 'denied', detail: { lookup: { phase: 'refused', reason: 'used-up' } } });
+    await seed({ action: 'entity.load', result: 'denied' });
+    expect(idsOf(await viewOf({ restricted: ['demo'] })()).sort()).toEqual(kept.sort());
+    expect(idsOf(await viewOf()()).length).toBe(10);
+  });
+
+  it('keeps the pack events of a deleted or purged investigation, without a reference to it', async () => {
+    await clear();
+    for (const investigationId of [DELETED, UNKNOWN]) {
+      for (const action of ['evidence.pack.create', 'evidence.pack.read', 'evidence.pack.download']) await seed({ action, resourceType: 'investigation', resourceRef: investigationId });
+    }
+    const page = await viewOf()();
+    expect(page.items.map((item) => [item.caseRef, item.resource?.ref])).toEqual(Array.from({ length: 6 }, () => [null, null]));
+  });
+
   it('names the people and the system', async () => {
     await clear();
     await seed({ actorId: ADMIN, at: `${TODAY}T00:00:04Z` });
@@ -261,7 +315,7 @@ describe('the pages', () => {
     const page = await viewOf()();
     expect([page.from, page.to, idsOf(page)]).toEqual([TODAY, TODAY, [today]]);
     const read = viewOf({ between: () => { throw new Error('read'); } });
-    for (const call of [{ from: '2026-02-30' }, { from: '2026-03-02', to: '2026-03-01' }, { from: '2026-01-01', to: '2026-02-01' }, { from: '' }, { limit: '0' }, { limit: '1.5' }, { limit: '-1' }]) {
+    for (const call of [{ from: '2026-02-30' }, { from: '2026-03-02', to: '2026-03-01' }, { from: '2026-01-01', to: '2026-02-01' }, { from: '' }, { from: '0000-01-01', to: '0000-01-01' }, { from: '9999-12-31', to: '9999-12-31' }, { limit: '0' }, { limit: '1.5' }, { limit: '-1' }]) {
       await expect(read(call), JSON.stringify(call)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     }
     await expect(read({ limit: '101' })).rejects.toMatchObject({ code: 'QUERY_BUDGET_EXCEEDED', details: { maxPage: 100 } });
@@ -301,5 +355,17 @@ describe('the filters', () => {
     const read = viewOf();
     const cursor = (await read({ limit: '1' })).nextCursor ?? '';
     for (const filter of [{ actorId: OTHER }, { action: 'graph.expand' }, { result: 'success' as const }]) await expect(read({ limit: '1', cursor, ...filter })).rejects.toMatchObject({ code: 'CURSOR_INVALIDATED' });
+  });
+});
+
+describe('the details of a stored event', () => {
+  it('are released whole for a source read whole, and without names and counts where types are hidden', async () => {
+    await clear();
+    await seed({ action: 'graph.expand', detail: { counts: { nodes: 4, edges: 3, missing: 0 } } });
+    await seed({ action: 'entity.load', at: `${TODAY}T00:00:02Z`, detail: { surprise: true } });
+    const whole = await viewOf()();
+    expect(whole.items.map((item) => [item.details, item.detailsUnavailable])).toEqual([[[], true], [[{ field: 'nodes', value: 4 }, { field: 'edges', value: 3 }, { field: 'missing', value: 0 }], false]]);
+    const restricted = await viewOf({ restricted: ['demo'] })();
+    expect(restricted.items.map((item) => item.details)).toEqual([[], []]);
   });
 });

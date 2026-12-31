@@ -73,10 +73,10 @@ export const INVESTIGATION_IDS = {
   'entity.shared_attribute_count': 'none',
   'entity.shared_attribute_run': 'none',
   'entity.template_run': 'none',
-  'evidence.pack.create': 'none',
-  'evidence.pack.download': 'none',
+  'evidence.pack.create': 'checked',
+  'evidence.pack.download': 'checked',
   'evidence.pack.purge': 'none',
-  'evidence.pack.read': 'none',
+  'evidence.pack.read': 'checked',
   'export.create': 'none',
   'export.download': 'none',
   'exports.metadata': 'none',
@@ -201,7 +201,7 @@ export const SOURCELESS_ACTIONS: readonly string[] = [
 ];
 
 /** The resource types an event is told with. `shown`: its reference is an id of the application's own. `mapping`: a name from the source's mapping. `none`: the reference is not released. */
-const RESOURCE_TYPES: Readonly<Record<string, 'shown' | 'mapping' | 'none'>> = {
+export const RESOURCE_TYPES: Readonly<Record<string, 'shown' | 'mapping' | 'none'>> = {
   user: 'shown',
   user_invite: 'shown',
   view: 'shown',
@@ -216,6 +216,8 @@ const RESOURCE_TYPES: Readonly<Record<string, 'shown' | 'mapping' | 'none'>> = {
   // shown only while the investigation is live on the event's source, which the query says
   investigation: 'none',
   entity: 'none',
+  // the reason a read was refused for, with no reference
+  'ranked-read-too-costly': 'none',
 };
 
 export interface ResourceOf {
@@ -236,3 +238,27 @@ export function resourceShown({ type, ref, live, restricted }: ResourceOf): { re
   const released = rule === 'shown' || (rule === 'mapping' && !restricted) || (type === 'investigation' && live);
   return { type, ref: released ? ref : null };
 }
+
+/**
+ * The denied and refused events that are seen on a source with something hidden from the reader too: for every writer of each, neither the outcome, the detail nor
+ * whether there is an event can depend on a type or property name the caller chose, so the event cannot tell a hidden name from an undeclared one. `detail` narrows
+ * an action with other writers to the events that say which one wrote them. An action added here needs a case in `view-refusals.test.ts`, and a new writer of a
+ * listed action has to be held to the same.
+ */
+export const KEPT_REFUSALS: Readonly<Record<string, object>> = {
+  // the account, the role or the request itself
+  'access.denied': {},
+  // no grant on the source, and the oversight open of an investigation by its id
+  'investigation.open': {},
+  'investigation.open.oversight': {},
+  // the file of an export, asked for by its id
+  'export.download': {},
+  // a source that cannot be read, asked for by its id
+  'source.profile': {},
+  'template.list': {},
+  'lookup.destinations': {},
+  // a role that may not take data out, refused before the request's handler runs
+  'export.create': { export: { refusal: 'export-not-allowed' } },
+  'lookup.prepare': { lookup: { reason: 'lookup-not-allowed' } },
+  'lookup.send': { lookup: { reason: 'lookup-not-allowed' } },
+};

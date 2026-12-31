@@ -6,7 +6,7 @@ a rule says so in its own documentation.
 ## Pagination
 
 Applies to every paged list backed by the application database: investigations (also deleted ones, and an Administrator's oversight list), named views
-(across investigations and of one investigation), saved patterns, evidence packs and the assistant's list of chats. Graph reads have their own page shapes and budgets: search is described under [Search](#search), and expansion is described in [filtered-expansion.md](filtered-expansion.md) (its optional request fields `filters`, at least 1 and at most 6, and `rank`, both bound by the cursor, and the meaning of `matchingTotal` when filters are given).
+(across investigations and of one investigation), saved patterns, evidence packs, the assistant's list of chats and the audit log an Administrator reads (`GET /v1/admin/audit`). Graph reads have their own page shapes and budgets: search is described under [Search](#search), and expansion is described in [filtered-expansion.md](filtered-expansion.md) (its optional request fields `filters`, at least 1 and at most 6, and `rank`, both bound by the cursor, and the meaning of `matchingTotal` when filters are given).
 
 - Query parameters: `limit`, a positive integer, **default 25, maximum 100**; and `cursor`, the opaque string from the
   previous response.
@@ -18,7 +18,7 @@ Applies to every paged list backed by the application database: investigations (
   scoped to one, and the policy version. It is the text `v1.<payload>.<mac>` (base64url, HMAC-SHA256 under the key
   `NEBURYX_CURSOR_KEY`) and is valid for 30 minutes after it is given. A client must treat it as opaque: any change to it, an
   expired cursor, or one used for another user, route, source, policy version, sort or filter is `CURSOR_INVALIDATED`, with no
-  detail about which, and the client starts the list again. A smaller `limit` may be sent with a cursor; the limit is not bound.
+  detail about which, and the client starts the list again. A smaller `limit` may be sent with a cursor; the limit is not bound (the audit log is the one list that binds it, with its days: send both again as they were).
 - `GET /v1/sources` is the one exception: it returns every configured source the person may read in one response, ordered by id, with `nextCursor` always `null`. The configuration file defines the list and it is small, so it is not paged, and it takes no query parameters (any is `INVALID_REQUEST`). Each item carries `lastTest`, a summary of the newest stored test made for the source's current connection and mapping, or `null`; it is read from the product's own record and never from the source.
 - `GET /v1/watchlists` returns every approved watchlist in one response (`items`), ordered by list ID, with no paging and no query parameters (any is `INVALID_REQUEST`): the lists come from the operator's files, are read once at start and are few (at most 16). Each item has the list ID, version, provenance, the SHA-256 of its file and an exact entry count, and never an entry.
 - A limit above 100 is refused with `QUERY_BUDGET_EXCEEDED` (and the maximum in `details.maxPage`), never clamped. A limit that

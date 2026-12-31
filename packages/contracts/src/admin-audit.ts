@@ -24,6 +24,18 @@ export const adminAuditQuerySchema = z.strictObject({
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const actorSchema = z.strictObject({ id: z.uuid(), name: z.string() });
 
+/** The measures an event may state. */
+export const ADMIN_AUDIT_DETAIL_FIELDS = [
+  'model', 'promptId', 'promptVersion', 'tokensIn', 'tokensOut', 'cacheReadTokens', 'cacheWriteTokens', 'failureClass', 'failureCode', 'calls', 'outcome', 'elements', 'sentencesKept', 'sentencesRemoved', 'route', 'cause', 'failureKind', 'template', 'modelCalls', 'propertyValuesSent', 'intent', 'steps', 'citedElements', 'tableRowsShown', 'tableRowsDropped', 'tableRowsNotShown', 'listItemsShown', 'listItemsDropped', 'selectedElements', 'kind', 'valueKind', 'rows', 'coverage', 'codes', 'ceiling', 'tool', 'operation', 'reads', 'pages', 'timeMs', 'phase', 'state', 'reason', 'decision', 'refusedSteps', 'unconfirmedSteps', 'schemaReads', 'readLimit', 'timeLimitMs', 'stepLimit', 'rowLimit', 'referenceLimit', 'alreadyCopied', 'copied', 'notCopied', 'checksCompleted', 'checksPartial', 'checksFailed', 'checksNotRun', 'format', 'tab', 'refusal', 'columns', 'entities', 'relationships', 'maskedFields', 'nodes', 'edges', 'sizeBytes', 'missing', 'items', 'byteLimit', 'valuesCut', 'destination', 'code', 'dispatched', 'fields', 'target', 'type', 'hiddenEntityTypes', 'hiddenRelationshipTypes', 'shownEntityTypes', 'shownRelationshipTypes', 'investigations', 'month', 'signatures', 'status', 'change', 'viewSensitive', 'fromRole', 'toRole', 'added', 'removed', 'cleared', 'clientAddress',
+] as const;
+
+/** One recorded measure of an event: a code, a count, a flag or names from the mapping. `role` is set where the measure is of one role. */
+const detailSchema = z.strictObject({
+  field: z.enum(ADMIN_AUDIT_DETAIL_FIELDS),
+  value: z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+  role: z.enum(['administrator', 'investigator', 'viewer']).optional(),
+});
+
 export const adminAuditEventSchema = z.strictObject({
   id: z.uuid(),
   at: z.iso.datetime(),
@@ -35,6 +47,9 @@ export const adminAuditEventSchema = z.strictObject({
   caseRef: z.string().nullable(),
   source: z.strictObject({ id: z.string(), name: z.string() }).nullable(),
   resource: z.strictObject({ type: z.string(), ref: z.string().nullable() }).nullable(),
+  details: z.array(detailSchema),
+  /** Set where something is stored for the event that could not be read; nothing of it is released. */
+  detailsUnavailable: z.boolean(),
 });
 
 /** What the events of the range can be narrowed to, the filters aside. `complete` is false where there are more than the list holds. */
@@ -52,4 +67,5 @@ export const adminAuditResponseSchema = z.strictObject({
 });
 
 export type AdminAuditEvent = z.infer<typeof adminAuditEventSchema>;
+export type AdminAuditDetail = z.infer<typeof detailSchema>;
 export type AdminAuditResponse = z.infer<typeof adminAuditResponseSchema>;
