@@ -128,6 +128,7 @@ const APP = [
   'testAiConnection',
   'putAdminLimits',
   'putAdminSetting',
+  'putAuditRetention',
   'getSources',
   'getProfile',
   'listTemplates',

@@ -154,7 +154,7 @@ describe('the maintenance tasks at start', () => {
     expect(result.exitCode).toBe(0);
     expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'audit-partitions', 'purge-pattern-history', 'purge-expired-evidence-packs']);
     expect(seen[0]?.tasks.at(-1)?.schedule).toBe('53 3 * * *');
-    expect(handed).toEqual([['audit', 'logger']]);
+    expect(handed).toEqual([['audit', 'auditRetention', 'logger']]);
     if ('app' in result) await result.app.close();
   });
 
