@@ -36,7 +36,7 @@ function noticeOf(failure: ApiFailure): string {
       return `A model connection test has just run. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
     }
   }
-  if (failure.code === 'AUDIT_UNAVAILABLE') return 'The audit log could not record the test, so no outcome is shown. Try again.';
+  if (failure.code === 'AUDIT_UNAVAILABLE') return 'The audit log could not record the test, so no outcome is shown. The models may have been called. Try again.';
   if (failure.code === 'NETWORK_UNAVAILABLE') return 'No answer came. The audit log has what happened.';
   return 'The test did not finish. The audit log has what happened.';
 }

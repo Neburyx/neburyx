@@ -84,6 +84,14 @@ describe('what waits for /v1/me where people sign in', () => {
     expect(paths(sent)).toEqual(['/v1/me', '/v1/admin/users', '/v1/admin/users?cursor=later']);
   });
 
+  it('sends the model connection test for an Administrator with no grant', async () => {
+    const { client, sent } = signIn((path) => new Response(JSON.stringify(path === '/v1/me' ? { ...ME, identityMode: 'sso', principal: { ...ME.principal, role: 'administrator' }, sources: [] } : { testedAt: null, outcomes: [] })));
+    const tested = client.testAiConnection();
+    await client.getMe();
+    expect((await tested).ok).toBe(true);
+    expect(paths(sent)).toEqual(['/v1/me', '/v1/admin/ai-data/connection-test']);
+  });
+
   const ONE = { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true };
 
   it('sends no read of saved work or data for a person with no source, and still lets them sign out', async () => {

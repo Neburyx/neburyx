@@ -367,7 +367,7 @@ describe('Test model connection', () => {
     [refusal('CONFLICT', { reason: 'connection-test-running' }), 'A model connection test is already running. Try again when it has finished.'],
     [refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 20_000 }), 'A model connection test has just run. Try again in 20 seconds.'],
     [refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 1_000 }), 'A model connection test has just run. Try again in 1 second.'],
-    [refusal('AUDIT_UNAVAILABLE'), 'The audit log could not record the test, so no outcome is shown. Try again.'],
+    [refusal('AUDIT_UNAVAILABLE'), 'The audit log could not record the test, so no outcome is shown. The models may have been called. Try again.'],
     [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } as Tested, 'No answer came. The audit log has what happened.'],
     [refusal('INTERNAL_ERROR'), 'The test did not finish. The audit log has what happened.'],
   ])('says so on the card and on no row (%#)', async (reply, text) => {

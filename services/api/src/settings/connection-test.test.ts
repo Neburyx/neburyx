@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { adminAiConnectionTestResponseSchema, type ProfileExtension, type ResolvedPrincipal } from '@neburyx/contracts';
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { stringify } from 'yaml';
 import { buildApp } from '../app.js';
 import { parseServerSettings } from '../identity/server-settings.js';
@@ -97,11 +97,21 @@ async function started(options: Options = {}) {
     aiDataFacts: () => real.aiDataFacts?.() ?? { provider: { name: 'anthropic', host: 'api.anthropic.com' }, models: {}, examples: [] },
     aiAvailability: () => ({ ask: answer, summary: answer, assistant: options.available === false ? { available: false } : { available: true, messageWords: 10, model: 'model-shared' } }),
     aiConnectionProbes: (features) =>
-      (real.aiConnectionProbes?.(features) ?? []).map((probe) => ({ ...probe, send: (signal) => (options.sending?.(person), probe.send(signal)) })),
+      (real.aiConnectionProbes?.(features) ?? []).map((probe) => ({
+        ...probe,
+        send: (signal) => {
+          options.sending?.(person);
+          const call = probe.send(signal);
+          void call.then(() => (ended += 1));
+          return call;
+        },
+      })),
   };
   const events: AuditEvent[] = [];
   const lines: string[] = [];
   let writes = 0;
+  /** How many calls have ended. */
+  let ended = 0;
   /** How many requests the model had when each event was stored. */
   const sentAtStore: number[] = [];
   const readAudit = {
@@ -124,7 +134,7 @@ async function started(options: Options = {}) {
     ...(options.extension === false ? {} : { extension }),
   });
   const test = (request: { readonly url?: string; readonly payload?: object } = {}) => app.inject({ method: 'POST', url: request.url ?? URL, headers: { host: 'localhost:8080' }, ...(request.payload === undefined ? {} : { payload: request.payload }) });
-  return { app, test, events, lines, sentAtStore };
+  return { app, test, events, lines, sentAtStore, ended: () => ended };
 }
 
 const tests = (events: readonly AuditEvent[], action: string) => events.filter((event) => event.action === action);
@@ -255,7 +265,8 @@ function movableClock() {
   const real = performance.now.bind(performance);
   let added = 0;
   const spy = vi.spyOn(performance, 'now').mockImplementation(() => real() + added);
-  return { pass: (ms: number) => void (added += ms), restore: () => spy.mockRestore() };
+  onTestFinished(() => spy.mockRestore());
+  return { pass: (ms: number) => void (added += ms) };
 }
 
 describe('how a test that goes wrong is told', () => {
@@ -313,7 +324,6 @@ describe('how a test that goes wrong is told', () => {
     clock.pass(20_000);
     expect((await test()).statusCode).toBe(200);
     expect(stub.bodies).toHaveLength(4);
-    clock.restore();
     await app.close();
   });
 
@@ -339,7 +349,7 @@ describe('how a test that goes wrong is told', () => {
 
   it('ends the calls when the client goes away, and stores those still running as cancelled', async () => {
     const release = heldModel();
-    const { app, events } = await started();
+    const { app, events, ended } = await started();
     await app.listen({ port: 0, host: '127.0.0.1' });
     const address = app.server.address();
     if (address === null || typeof address === 'string') throw new Error('the application has no port');
@@ -348,7 +358,7 @@ describe('how a test that goes wrong is told', () => {
     client.end();
     // one model has answered and one is held: the finished one keeps its own outcome
     await vi.waitFor(() => expect(stub.bodies).toHaveLength(2));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() => expect(ended()).toBe(1));
     client.destroy();
     await vi.waitFor(() => expect(tests(events, 'ai.connection.test')).toHaveLength(2));
     expect(tests(events, 'ai.connection.test').map(({ detail }) => (detail && 'connectionTest' in detail ? detail.connectionTest.outcome : undefined)).sort()).toEqual(['cancelled', 'ok']);
