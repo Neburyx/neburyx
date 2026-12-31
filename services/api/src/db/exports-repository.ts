@@ -25,7 +25,7 @@ export interface ExportRow {
   readonly sha256: string | null;
   readonly errorCode: string | null;
   /** The elements the file names, as references; `null` for a row made before they were recorded, which says nothing of what its file holds. */
-  readonly heldReferences: StoredElements | null;
+  readonly heldReferences: ReadyExport['heldReferences'] | null;
   readonly createdAt: string;
   readonly expiresAt: string;
 }

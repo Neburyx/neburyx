@@ -28,7 +28,7 @@ afterEach(() => {
 
 interface Options {
   readonly rows?: readonly StoredAuditView[];
-  readonly audit?: 'refuses';
+  readonly audit?: 'refuses' | 'refuses replays';
   /** Runs once the event of the export is written, before the commit. */
   readonly afterEvent?: (state: { live: { id: string; sourceId: string }[]; hidden: string[] }) => void;
   readonly commit?: 'rolled back';
@@ -65,6 +65,11 @@ function rig(options: Options = {}) {
         return answer.allowed ? { ...answer, restrictedEntityTypes: [...state.hidden] } : answer;
       },
     },
+    delivery: { record: async (event) => {
+      if (options.audit === 'refuses replays') throw new Error('not stored');
+      events.push(event);
+    } },
+    refusals: { record: async (event) => { events.push(event); } },
     audit: { record: async (event) => {
       if (options.audit === 'refuses') throw new Error('not stored');
       events.push(event);
@@ -74,13 +79,15 @@ function rig(options: Options = {}) {
     clock: () => Date.parse(`${TODAY}T10:00:00Z`),
     retentionDays: 7,
   });
-  const run = (request: object = {}, confirm: () => Promise<void> = () => Promise.resolve()) => create({ principal: ADMIN, traceId: 'trace', confirm, request: { from: TODAY, to: TODAY, ...request } });
+  let keys = 0;
+  const call = (key: string, request: object = {}, confirm: () => Promise<void> = () => Promise.resolve(), principal: Principal = ADMIN) => create({ principal, traceId: 'trace', confirm, key, fingerprint: JSON.stringify(request), request: { from: TODAY, to: TODAY, ...request } });
+  const run = async (request: object = {}, confirm?: () => Promise<void>) => (await call(`audit-export-key-${(keys += 1)}`, request, confirm)).record;
   const fileText = async (): Promise<string> => {
     const [row] = exports.rows;
     const bytes = await createExportFileStore(directory).read(row?.storageKey ?? '');
     return bytes?.toString('utf8') ?? '';
   };
-  return { run, exports, events, directory, fileText };
+  return { run, call, state, exports, events, directory, fileText };
 }
 
 const quoted = (...cells: string[]): string => cells.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',');
@@ -153,5 +160,54 @@ describe('the CSV file of the audit log', () => {
     const state = rig();
     await expect(state.run({}, () => Promise.reject(new Error('changed')))).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
     expectNothingKept(state);
+  });
+});
+
+describe('a repeated create of an audit export', () => {
+  const KEY = 'audit-export-key-0';
+  const replayEvent = { action: 'request.replay', resourceType: 'audit.export.create' };
+
+  it('answers the first result again, with its own event, and makes nothing new', async () => {
+    const { call, exports, events } = rig();
+    const first = await call(KEY);
+    const second = await call(KEY);
+    expect([first.replayed, second]).toEqual([false, { record: first.record, replayed: true }]);
+    expect(exports.rows).toHaveLength(1);
+    expect(events.map(({ action, result }) => [action, result])).toEqual([['audit.export.create', 'success'], ['request.replay', 'success']]);
+    expect(events[1]).toMatchObject(replayEvent);
+    expect(events[1]?.sourceId).toBeUndefined();
+  });
+
+  it('refuses the same key with another request', async () => {
+    const { call, exports } = rig();
+    await call(KEY);
+    await expect(call(KEY, { action: 'graph.expand' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(exports.rows).toHaveLength(1);
+  });
+
+  it.each([
+    ['their access was changed', (made: ReturnType<typeof rig>) => made.call(KEY, {}, undefined, { ...ADMIN, grantsVersion: 2 })],
+    ['a type is hidden since', (made: ReturnType<typeof rig>) => (made.state.hidden.push('vault'), made.call(KEY))],
+    ['an investigation of the file is gone', (made: ReturnType<typeof rig>) => (made.state.live.splice(0), made.call(KEY))],
+    ['the file has expired', (made: ReturnType<typeof rig>) => made.exports.expireExport(made.exports.rows[0]?.id ?? '').then(() => made.call(KEY))],
+  ])('is refused and recorded where %s', async (_name, again) => {
+    const made = rig();
+    await made.call(KEY);
+    made.events.splice(0);
+    await expect(again(made)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(made.events).toMatchObject([{ ...replayEvent, result: 'denied' }]);
+  });
+
+  it('answers nothing where the event of the repeat cannot be written', async () => {
+    const { call } = rig({ audit: 'refuses replays' });
+    await call(KEY);
+    await expect(call(KEY)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+
+  it('frees the key of a call that made nothing', async () => {
+    const { call, exports } = rig();
+    await expect(call(KEY, {}, () => Promise.reject(new Error('changed')))).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    expect((await call(KEY)).replayed).toBe(false);
+    expect(exports.rows.map((row) => row.status)).toEqual(['failed', 'ready']);
   });
 });

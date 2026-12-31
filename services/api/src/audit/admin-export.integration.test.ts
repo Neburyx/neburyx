@@ -45,8 +45,8 @@ const store = () => ({
 const common = () => ({ store: store(), mapping, declaredTypesOf, policy: createRolePolicy(), logger: { warn: () => undefined }, clock: Date.now });
 
 function exportOf(sink: AuditStore['sink'] = audit.sink) {
-  const create = createAuditExport({ ...common(), files: createExportFileStore(directory), audit: sink, retentionDays: 7 });
-  return () => create({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), request: { from: TODAY, to: TODAY } });
+  const create = createAuditExport({ ...common(), files: createExportFileStore(directory), audit: sink, delivery: sink, refusals: sink, retentionDays: 7 });
+  return (key: string = uuidv7()) => create({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), key, fingerprint: 'same', request: { from: TODAY, to: TODAY } });
 }
 
 /** `count` events of the granted source, one microsecond apart. */
@@ -73,13 +73,14 @@ beforeAll(async () => {
   pool = testPool(database.appUrl);
   audit = createAuditStore({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined });
   for (const [id, name] of [[ADMIN, 'Avery Admin'], [OTHER, 'Sam Synthetic']]) await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name, role) VALUES ($1, 'local', $2, $3, 'investigator')`, [id, id, name]);
-  await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, synthetic, config_hash, identity_hash) VALUES ('demo', 'demo', 'neo4j', 'neo4j://example.test', 'neo4j', 'SECRET', true, 'c', 'i')`);
+  await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, synthetic, config_hash, identity_hash) VALUES ('demo', 'demo', 'neo4j', 'neo4j://example.test', 'neo4j', 'SECRET', true, 'c', 'i'), ('ungranted', 'ungranted', 'neo4j', 'neo4j://example.test', 'neo4j', 'SECRET', true, 'c', 'i')`);
 });
 
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), 'nbx-audit-export-'));
   await rows(database.ownerUrl, 'DELETE FROM audit_events');
   await rows(database.ownerUrl, 'DELETE FROM exports');
+  await rows(database.ownerUrl, 'DELETE FROM export_idempotency');
 });
 
 afterAll(async () => {
@@ -92,14 +93,38 @@ afterAll(async () => {
 describe('an export of the audit log against Postgres', () => {
   it('holds the events the list shows, in its order, and not its own', async () => {
     await seed(3);
+    // one of each kind the list treats differently: a source with no grant, a sign-in, and an investigation that is deleted
+    const deleted = uid(102);
+    await rows(database.ownerUrl, `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title, case_ref, deleted_at, purge_after) VALUES ($1, 'demo', 'i', $2, 'A title', 'CASE-DELETED', now(), now()) ON CONFLICT DO NOTHING`, [deleted, OTHER]);
+    for (const [at, action, source, investigation] of [['00:00:02', 'graph.expand', 'ungranted', null], ['00:00:03', 'auth.signin', null, null], ['00:00:04', 'graph.expand', 'demo', deleted]]) {
+      await rows(database.ownerUrl, `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, investigation_id, trace_id) VALUES (gen_random_uuid(), $1::timestamptz, $2, 'investigator', $3, 'success', $4, $5, 'trace')`, [`${TODAY}T${at}Z`, OTHER, action, source, investigation]);
+    }
     const list = createAuditView({ ...common(), cursors: createCursorCodec({ key: randomBytes(32), clock: Date.now }), audit: { record: () => Promise.resolve() } });
     const page = await list({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), from: TODAY, to: TODAY });
     const record = await exportOf()();
     const [columns, ...lines] = await fileLines();
     expect(columns).toContain('"Timestamp (UTC)"');
-    expect(lines.map((line) => line.split(',')[0])).toEqual(page.items.map((item) => `"${new Date(item.at).toISOString()}"`));
-    expect(record.status).toBe('ready');
-    expect(await createdEvents()).toEqual([{ source_id: null, investigation_id: null, detail: { export: { format: 'csv', kind: 'audit-csv', from: TODAY, to: TODAY, rows: 3 } } }]);
+    expect(lines.map((line) => [line.split(',')[0], line.split(',')[4], line.split(',')[5]])).toEqual(page.items.map((item) => [`"${new Date(item.at).toISOString()}"`, `"${item.action}"`, `"${item.caseRef ?? ''}"`]));
+    expect(page.items).toHaveLength(5);
+    expect(lines.join()).not.toMatch(/ungranted|CASE-DELETED/);
+    expect(record.record.status).toBe('ready');
+    expect(await createdEvents()).toEqual([{ source_id: null, investigation_id: null, detail: { export: { format: 'csv', kind: 'audit-csv', from: TODAY, to: TODAY, rows: 5 } } }]);
+  });
+
+  it('makes one export of two calls with one key at once, and lists the event of a repeat', async () => {
+    await seed(1);
+    const run = exportOf();
+    const both = await Promise.allSettled([run('audit-export-key-1'), run('audit-export-key-1')]);
+    expect(both.filter((each) => each.status === 'fulfilled').length).toBeGreaterThanOrEqual(1);
+    for (const each of both) if (each.status === 'rejected') expect(each.reason).toMatchObject({ code: 'CONFLICT' });
+    expect(await exportRows()).toHaveLength(1);
+    expect((await run('audit-export-key-1')).replayed).toBe(true);
+    const list = createAuditView({ ...common(), cursors: createCursorCodec({ key: randomBytes(32), clock: Date.now }), audit: { record: () => Promise.resolve() } });
+    const actions = async () => (await list({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), from: TODAY, to: TODAY })).items.map((item) => item.action);
+    expect(await actions()).toContain('request.replay');
+    // a repeat with no source of another route would tell that a source is no longer configured
+    await rows(database.ownerUrl, `UPDATE audit_events SET resource_type = 'pattern.saved_run' WHERE action = 'request.replay'`);
+    expect(await actions()).not.toContain('request.replay');
   });
 
   it('keeps no ready export when the database refuses its event', async () => {

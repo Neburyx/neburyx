@@ -787,7 +787,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const auditFiles = options.exportFiles;
   if (auditFiles !== undefined) {
     const seams = options.seams ?? communitySeams();
-    const exportAudit = createAuditExport({ store: options.store, files: auditFiles, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: privilegedAuditOf(seams), logger: options.logger, clock: Date.now, retentionDays: retentionOf(mapping).exportsDays });
+    const exportAudit = createAuditExport({ store: options.store, files: auditFiles, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: privilegedAuditOf(seams), delivery: readAuditOf(seams), refusals: seams.audit, logger: options.logger, clock: Date.now, retentionDays: retentionOf(mapping).exportsDays });
     app.post('/v1/admin/audit/exports', { config: { permission: 'principal' } }, async (request, reply) => {
       const principal = principalOf(request);
       const action = 'access.denied';
@@ -798,8 +798,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       }
       await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
       const body = adminAuditExportRequestSchema.safeParse(request.body);
-      if (!noQuerySchema.safeParse(request.query).success || !body.success || idempotencyKeyOf(request.headers['idempotency-key']) === undefined) throw new AppError('INVALID_REQUEST');
-      return reply.code(201).send(exportRecordSchema.parse(await exportAudit({ principal, traceId: request.id, request: body.data, confirm: beforeWriteOf(request) })));
+      const key = idempotencyKeyOf(request.headers['idempotency-key']);
+      if (!noQuerySchema.safeParse(request.query).success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
+      const fingerprint = fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body, source: '' });
+      const answer = await exportAudit({ principal, traceId: request.id, request: body.data, key, fingerprint, confirm: beforeWriteOf(request) });
+      if (answer.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
+      return reply.code(201).send(exportRecordSchema.parse(answer.record));
     });
   }
 

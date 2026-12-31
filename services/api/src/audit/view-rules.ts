@@ -215,6 +215,7 @@ export const SOURCELESS_ACTIONS: readonly string[] = [
 export const RESOURCE_TYPES: Readonly<Record<string, 'shown' | 'mapping' | 'none'>> = {
   user: 'shown',
   user_invite: 'shown',
+  'audit.export.create': 'none',
   view: 'shown',
   pattern: 'shown',
   'lookup-approval': 'shown',

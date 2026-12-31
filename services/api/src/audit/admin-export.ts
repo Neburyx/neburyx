@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ADMIN_AUDIT_EXPORT_MAX_EVENTS, TransactionNotCommittedError, type AdminAuditExportRequest, type ExportRecord } from '@neburyx/contracts';
+import { ADMIN_AUDIT_EXPORT_MAX_EVENTS, exportRecordSchema, TransactionNotCommittedError, type AdminAuditExportRequest, type AuditSink, type ExportRecord } from '@neburyx/contracts';
 import type { AuditViewStore } from '../db/audit-view-repository.js';
 import type { ExportStore } from '../db/exports-repository.js';
 import { AppError, RulesRefusal } from '../errors.js';
@@ -9,15 +9,20 @@ import { sourceDecisionOf } from '../identity/source-decision.js';
 import { policyAnswer } from '../registry/readable-sources.js';
 import type { Principal } from '../seams/seams.js';
 import { auditEventOf, auditRangeOf, auditScopeOf, seenUnder, type AuditViewDeps } from './admin-view.js';
+import { recordDelivery, REPLAY_AUDIT_ACTION, replayRefusal } from './delivery.js';
 import { auditCsvOf } from './export-file.js';
 
 const AUDIT_EXPORT_CREATE_AUDIT_ACTION = 'audit.export.create';
 
 export interface AuditExportDeps extends Pick<AuditViewDeps, 'mapping' | 'policy' | 'declaredTypesOf' | 'logger' | 'clock'> {
-  readonly store: AuditViewStore & Pick<ExportStore, 'insertExport' | 'completeExport' | 'failExport' | 'readExport' | 'queueFileCleanup' | 'forgetFileCleanup'>;
+  readonly store: AuditViewStore & Pick<ExportStore, 'insertExport' | 'completeExport' | 'failExport' | 'readExport' | 'queueFileCleanup' | 'forgetFileCleanup' | 'startIdempotent' | 'finishIdempotent' | 'forgetIdempotent'>;
   readonly files: ExportFileStore;
   /** The privileged writer: the event is inserted with the completion of the export. */
   readonly audit: AuditViewDeps['audit'];
+  /** The durable writer of reads: the event of a repeated answer. */
+  readonly delivery: AuditSink;
+  /** The writer of a refused repeat. */
+  readonly refusals: AuditSink;
   readonly retentionDays: number;
 }
 
@@ -25,6 +30,9 @@ export interface AuditExportCall {
   readonly principal: Principal;
   readonly traceId: string;
   readonly request: AdminAuditExportRequest;
+  readonly key: string;
+  /** Of the request as it was sent, so the same key with another request is told apart. */
+  readonly fingerprint: string;
   /** Refuses the request where the person is no longer who the file was read for. */
   readonly confirm: () => Promise<void>;
 }
@@ -47,9 +55,16 @@ async function auditMarkOf(deps: Pick<AuditViewDeps, 'mapping' | 'policy' | 'dec
   return { scope, mark: JSON.stringify([principal.id, principal.role, principal.grantsVersion, sources, [...scope.restricted].sort()]) };
 }
 
+export interface AuditExportAnswer {
+  readonly record: ExportRecord;
+  readonly replayed: boolean;
+}
+
+const policyVersionOf = (principal: Principal): string => `${principal.role}.g${principal.grantsVersion}`;
+
 const filenameOf = (at: Date): string => `neburyx-audit-${at.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}.csv`;
 
-export function createAuditExport(deps: AuditExportDeps): (call: AuditExportCall) => Promise<ExportRecord> {
+export function createAuditExport(deps: AuditExportDeps): (call: AuditExportCall) => Promise<AuditExportAnswer> {
   const markNow = (principal: Principal) => policyAnswer(() => auditMarkOf(deps, principal));
 
   /** The events of the request as the person may see them now, with what of them a later download has to find unchanged. */
@@ -80,14 +95,14 @@ export function createAuditExport(deps: AuditExportDeps): (call: AuditExportCall
     await removeReleasedFile(deps.files, deps.store, storageKey).catch(() => undefined);
   }
 
-  return async (call) => {
+  async function make(call: AuditExportCall): Promise<ExportRecord> {
     const { principal, traceId, request } = call;
     const { range, mark, investigations, events } = await read(call);
     const exportedAt = new Date(deps.clock());
     const actor = request.actorId === undefined ? undefined : (events.find((event) => event.actor.id === request.actorId)?.actor.name ?? request.actorId);
     const bytes = auditCsvOf({ exportedBy: principal.displayName, exportedAt, from: range.from, to: range.to, actor, filters: request }, events);
     const id = randomUUID();
-    await deps.store.insertExport({ id, investigationId: null, requestedBy: principal.id, policyVersion: `${principal.role}.g${principal.grantsVersion}`, sourceIdentityHash: null, kind: 'audit-csv', format: 'csv', retentionDays: deps.retentionDays });
+    await deps.store.insertExport({ id, investigationId: null, requestedBy: principal.id, policyVersion: policyVersionOf(principal), sourceIdentityHash: null, kind: 'audit-csv', format: 'csv', retentionDays: deps.retentionDays });
     let storageKey: string | null = null;
     let committing = false;
     try {
@@ -115,5 +130,53 @@ export function createAuditExport(deps: AuditExportDeps): (call: AuditExportCall
     const done = (await deps.store.readExport(id, principal.id))?.row;
     if (done?.status !== 'ready') throw new AppError('EXPORT_FAILED');
     return { id, status: 'ready', format: 'csv', filename: done.filename, sizeBytes: done.sizeBytes, createdAt: done.createdAt, expiresAt: done.expiresAt };
+  }
+
+  /** A stored answer, authorized like a new call: the file has to be one the person could still download, and the repeat has an event of its own. */
+  async function repeated(call: AuditExportCall, stored: unknown): Promise<ExportRecord> {
+    const { principal, traceId } = call;
+    const record = exportRecordSchema.parse(stored);
+    try {
+      const found = await deps.store.readExport(record.id, principal.id);
+      const held = found?.row.heldReferences?.auditExport;
+      if (found === undefined || held === undefined || found.expiredNow || found.row.status !== 'ready') throw new AppError('CONFLICT');
+      await stillSo(call, held);
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'CONFLICT') refuseRepeat(call);
+      throw error;
+    }
+    await recordDelivery(deps.delivery, { actorId: principal.id, actorRole: principal.role, action: REPLAY_AUDIT_ACTION, result: 'success', resourceType: AUDIT_EXPORT_CREATE_AUDIT_ACTION, traceId }, deps.logger);
+    await call.confirm();
+    return record;
+  }
+
+  /** Queued and not waited for: the refusal answers the same whether or not its event can be written. */
+  function refuseRepeat({ principal, traceId }: AuditExportCall): void {
+    replayRefusal({ sink: deps.refusals, logger: deps.logger, route: AUDIT_EXPORT_CREATE_AUDIT_ACTION, traceId, principal, sourceId: '' })({ event: undefined, sourceConfigured: false });
+  }
+
+  // once per person and key; the export reads no source, so no source decision takes part
+  return async (call) => {
+    const { principal, key, fingerprint } = call;
+    const policyVersion = policyVersionOf(principal);
+    const started = await deps.store.startIdempotent({ userId: principal.id, key, fingerprint, policyVersion });
+    if (started.outcome === 'conflict') throw new AppError('CONFLICT');
+    if (started.outcome === 'replay') {
+      if (started.policyVersion !== policyVersion) {
+        refuseRepeat(call);
+        throw new AppError('CONFLICT');
+      }
+      return { record: await repeated(call, started.response), replayed: true };
+    }
+    let record: ExportRecord;
+    try {
+      record = await make(call);
+    } catch (error) {
+      // nothing was made, or whether it was is not known: the key is free again
+      await deps.store.forgetIdempotent(principal.id, key, started.claim).catch(() => undefined);
+      throw error;
+    }
+    await deps.store.finishIdempotent(principal.id, key, started.claim, 201, record);
+    return { record, replayed: false };
   };
 }

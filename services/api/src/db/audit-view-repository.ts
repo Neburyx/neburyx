@@ -95,6 +95,8 @@ const VISIBLE = `
     OR (e.source_id IS NULL AND e.investigation_id IS NULL AND NOT ${NAMES_RESOURCE} AND e.action = ANY($5::text[])
       -- a viewer, and a person with no role, can be refused in a way that tells a configured source from another
       AND (e.action <> 'access.denied' OR e.actor_id = $6::uuid OR e.actor_role IN ('administrator', 'investigator', 'system')))
+    -- the one repeat with no source that is listed: others are of a source that is no longer configured, and would tell which are
+    OR (e.source_id IS NULL AND e.investigation_id IS NULL AND e.action = 'request.replay' AND e.resource_type = 'audit.export.create')
   )`;
 
 const SEEN = `
