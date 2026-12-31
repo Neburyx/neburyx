@@ -1,3 +1,4 @@
+import { AUDIT_RETENTION_KEY, auditRetentionValueSchema } from './audit-retention.js';
 import { adminLimitChangeSchema, adminLimitKeys } from './admin-limits.js';
 import { SETTING_KEYS } from './admin-settings.js';
 import { linkOutcomeSchema, type LinkOutcome } from './links.js';
@@ -434,7 +435,10 @@ const typeRulesAuditDetailSchema = z
 type TypeRulesAuditDetail = z.infer<typeof typeRulesAuditDetailSchema>;
 
 /** A saved change of one of the console's settings: its key, the value before and after, and the version the change made. */
-const settingChangeAuditDetailSchema = z.strictObject({ key: z.enum(SETTING_KEYS as readonly [string, ...string[]]), from: z.boolean(), to: z.boolean(), version: wholeCount });
+const settingChangeAuditDetailSchema = z.union([
+  z.strictObject({ key: z.enum(SETTING_KEYS as readonly [string, ...string[]]), from: z.boolean(), to: z.boolean(), version: wholeCount }),
+  z.strictObject({ key: z.literal(AUDIT_RETENTION_KEY), from: auditRetentionValueSchema, to: auditRetentionValueSchema, version: wholeCount }),
+]);
 
 /** A saved change of a source's query limits: the version it made, and each limit the person changed, before and after. */
 const limitsChangeAuditDetailSchema = z.strictObject({ version: wholeCount, changes: z.array(adminLimitChangeSchema).max(adminLimitKeys.length) });

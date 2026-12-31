@@ -54,6 +54,10 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type AdminLimitsWriteRequest,
   type AdminLimitsWriteResponse,
   adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingsResponseSchema,
+  auditRetentionSettingSchema,
+  AUDIT_RETENTION_KEY,
+  type AuditRetentionSetting,
+  type AuditRetentionWriteRequest,
   adminSettingSchema,
   type AdminSetting,
   type SettingKey,
@@ -306,6 +310,7 @@ export interface ApiClient {
   putAdminSetting(key: SettingKey, body: SettingWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminSetting>>;
   getAdminUserGrants(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsResponse>>;
   putAdminUserGrants(userId: string, body: AdminUserGrantsRequest, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsSaved>>;
+  putAuditRetention(body: AuditRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<AuditRetentionSetting>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -875,6 +880,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     testAiConnection: (signal) => request(fetcher, '/v1/admin/ai-data/connection-test', adminAiConnectionTestResponseSchema, signal, 'POST'),
     getAdminSettings: (signal) => request(fetcher, '/v1/admin/settings', adminSettingsResponseSchema, signal),
     putAdminSetting: (key, body, signal) => request(fetcher, `/v1/admin/settings/${encodeURIComponent(key)}`, adminSettingSchema, signal, 'PUT', body),
+    putAuditRetention: (body, signal) => request(fetcher, `/v1/admin/settings/${AUDIT_RETENTION_KEY}`, auditRetentionSettingSchema, signal, 'PUT', body),
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),
     getProfile: (sourceId, signal) => request(fetcher, `/v1/sources/${encodeURIComponent(sourceId)}/profile`, sourceProfileSchema, signal),
     listTemplates: async (sourceId, signal) => {

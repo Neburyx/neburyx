@@ -43,9 +43,9 @@ describe('the settings table', () => {
       await expect(store.readSavedRetention()).resolves.toBeUndefined();
       expect(await attempt(database.appUrl, saved(RETENTION, 2, '730'))).toBe('allowed');
       expect(await attempt(database.appUrl, saved(RETENTION, 3, '1095'))).toBe('allowed');
-      await expect(store.readSavedRetention()).resolves.toBe(1095);
+      await expect(store.readSavedRetention()).resolves.toEqual({ version: 3, days: 1095 });
       expect(await attempt(database.appUrl, saved('features.ask', 2, '"no"'))).toBe('allowed');
-      await expect(store.readSavedRetention()).resolves.toBe(1095);
+      await expect(store.readSavedRetention()).resolves.toEqual({ version: 3, days: 1095 });
       await expect(store.readSettings()).rejects.toThrow();
       expect(await attempt(database.appUrl, saved('features.ask', 3, 'false'))).toBe('allowed');
       expect(await attempt(database.appUrl, saved(RETENTION, 4, '89'))).toBe('allowed');

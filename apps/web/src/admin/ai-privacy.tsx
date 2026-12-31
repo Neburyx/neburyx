@@ -218,7 +218,7 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
       <ModelCard
         settings={items}
         features={<Features items={items} onSaved={(item) => setSaved((held) => ({ ...held, [item.key]: item }))} reload={reload} />}
-        retention={<RetentionCard retention={settings.retention} />}
+        retention={<RetentionCard retention={settings.retention} reload={reload} />}
         changes={
         <section className="ai-privacy-card" aria-labelledby="ai-changes-title">
           <h2 id="ai-changes-title">Latest changes</h2>
@@ -229,7 +229,15 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
               {settings.changes.map((change) => (
                 <ChangeRow key={`${change.key} ${change.version}`} by={change.by} at={change.at}>
                   <li>
-                    {FEATURES[change.key].name}: {onOrOff(change.from)} → {onOrOff(change.to)}
+                    {change.key === 'retention.audit_days' ? (
+                      <>
+                        {SETTING_NAMES[change.key]}: {change.from} days → {change.to} days
+                      </>
+                    ) : (
+                      <>
+                        {FEATURES[change.key].name}: {onOrOff(change.from)} → {onOrOff(change.to)}
+                      </>
+                    )}
                   </li>
                 </ChangeRow>
               ))}

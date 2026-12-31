@@ -38,6 +38,7 @@ const SHAPES: readonly [string, unknown, readonly string[], readonly string[]][]
   ['oversightList', { oversightList: { status: 'open', rows: 25 } }, ['status=open'], ['status=open']],
   ['grantChange', { grantChange: { change: 'granted', grantsVersion: 7, viewSensitive: true } }, ['change=granted', 'viewSensitive=true'], ['change=granted', 'viewSensitive=true']],
   ['setting', { setting: { key: 'features.ask', from: true, to: false, version: 2 } }, ['settingBefore=on', 'settingAfter=off', 'settingVersion=2'], ['settingBefore=on', 'settingAfter=off', 'settingVersion=2']],
+  ['setting', { setting: { key: 'retention.audit_days', from: 365, to: 90, version: 2 } }, ['settingBefore=365 days', 'settingAfter=90 days', 'settingVersion=2'], ['settingBefore=365 days', 'settingAfter=90 days', 'settingVersion=2']],
   ['limitsChange', { limitsChange: { version: 2, changes: [{ key: 'maxPage', from: 50, to: 20 }] } }, ['limitsVersion=2', 'maxPage=50 to 20'], ['limitsVersion=2', 'maxPage=50 to 20']],
   ['roleChange', { roleChange: { from: null, to: 'viewer' } }, ['fromRole=none', 'toRole=viewer'], ['fromRole=none', 'toRole=viewer']],
   ['membershipChange', { membershipChange: { added: 1, removed: 0 } }, ['added=1', 'removed=0'], ['added=1', 'removed=0']],

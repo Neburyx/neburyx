@@ -278,7 +278,7 @@ retention:
 
 The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of range or of the wrong type stops the API at start and names the key. A change applies to what is deleted after the API restarts. Evidence packs are kept for ever unless you set `evidence_packs_days` (1 to 36500) in the same block. See [configuration.md](configuration.md#retention).
 
-The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are also removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default ([retention](audit-storage.md#retention)). In this install, set it in `.env`, not in `source.env`.
+The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are also removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default ([retention](audit-storage.md#retention)). In this install, set it in `.env`, not in `source.env`. Left unset, an Administrator can change it on the page **AI and privacy**.
 
 ## Try it on demo data (path B)
 

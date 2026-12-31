@@ -2102,7 +2102,7 @@ The mapping of every event to its path is held by `docs/audit-events.md` and enf
 | `NEBURYX_AUDIT_BATCH_WAIT_MS` | 2 | 0 to 100 | How long the store holds a read's event for others to group with |
 | `NEBURYX_AUDIT_BATCH_ROWS` | 64 | 1 to 500 | Most events in one group |
 | `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` | 5000 | 100 to 60000 | The longest one write may take, a wait for a connection included; for a read, the longest its answer can wait |
-| `NEBURYX_AUDIT_RETENTION_DAYS` | 365 | 90 to 2147483647 | How long the audit trail and the pattern history are kept ([retention](audit-storage.md#retention)) |
+| `NEBURYX_AUDIT_RETENTION_DAYS` | 365 | 90 to 2147483647 | How long the audit trail and the pattern history are kept; set, it replaces the value saved in the console ([retention](audit-storage.md#retention)) |
 | `NEBURYX_AUDIT_EARLIER_PUBLIC_KEY_FILES` | unset | up to 15 absolute paths | Public keys that signed audit seals before the current key, so their months can be removed |
 | `NEBURYX_AUDIT_SIGNED_FROM` | unset | `YYYY-MM-DD`, not after today | The first day on which every seal was signed; older seals need no signature |
 
@@ -2496,8 +2496,9 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 | GET | `/v1/admin/policies/limits` | The limits in force for one source, their origins, ceilings and saved versions | `principal` | Administrators only, for a source they may read; audited before it is answered (`admin.limits.read`) |
 | PUT | `/v1/admin/policies/limits` | Save the limits of one source as its next version | `principal` | Administrators only, for a source they may read; `expectedVersion` (0 while nothing is saved); `CONFLICT` for a stale version; recorded in the save’s transaction (`admin.limits.update`) |
 | GET | `/v1/admin/ai-data` | The model provider and host, the model and state of each AI feature, whether the assistant's tracing is on, the assistant's context settings (`assistantContext`) and example requests of made-up data (`examples`) | `principal` | Administrators only (`ACCESS_DENIED`); mounted where people sign in |
-| GET | `/v1/admin/settings` | The switches of the AI features, why each stands as it does and the latest changes | `principal` | Administrators only (`ACCESS_DENIED`); mounted where people sign in |
+| GET | `/v1/admin/settings` | The switches of the AI features, why each stands as it does, the audit retention and the latest changes | `principal` | Administrators only (`ACCESS_DENIED`); mounted where people sign in |
 | PUT | `/v1/admin/settings/{key}` | Turn one AI feature on or off | `principal` | Administrators only; `expectedVersion`; `CONFLICT` for a stale version or a switch the console cannot change |
+| PUT | `/v1/admin/settings/retention.audit_days` | Save the audit retention in days | `principal` | Same route and rules; a whole number from 90; `CONFLICT` `setting-pinned` while the environment sets it |
 
 #### Sign-in and accounts
 
@@ -2961,7 +2962,7 @@ Settings are environment variables, plus one mapping file named by `NEBURYX_CONF
 | `NEBURYX_AUDIT_RETRY_LIMIT` | retries of a failed write | `3` | 0 to 10 |
 | `NEBURYX_AUDIT_RETRY_WAIT_MS` | wait between retries | `500` | 10 to 60,000 |
 | `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` | one write's time limit | `5000` | 100 to 60,000 |
-| `NEBURYX_AUDIT_RETENTION_DAYS` | days the audit trail and the pattern history are kept | `365` | 90 to 2,147,483,647 |
+| `NEBURYX_AUDIT_RETENTION_DAYS` | days the audit trail and the pattern history are kept; set, the console cannot change it | `365` | 90 to 2,147,483,647 |
 | `NEBURYX_AUDIT_EARLIER_PUBLIC_KEY_FILES` | earlier seal signing keys, comma-separated | unset | at most 15 |
 | `NEBURYX_AUDIT_SIGNED_FROM` | first day on which every seal was signed | unset | `YYYY-MM-DD`, not after today |
 | `NEBURYX_AUDIT_BATCH_WAIT_MS` | time a read's event waits to be grouped with others | `2` | 0 to 100 |

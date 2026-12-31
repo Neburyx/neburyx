@@ -4916,7 +4916,7 @@
       "put": {
         "operationId": "putAdminSetting",
         "summary": "Change one console setting, for a signed-in Administrator",
-        "description": "Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed.",
+        "description": "Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; every other key takes `true` or `false` and answers the setting.",
         "parameters": [
           {
             "name": "key",
@@ -4927,7 +4927,8 @@
               "enum": [
                 "features.ask",
                 "features.summary",
-                "features.assistant"
+                "features.assistant",
+                "retention.audit_days"
               ]
             }
           }
@@ -4937,7 +4938,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SettingWriteRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SettingWriteRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AuditRetentionWriteRequest"
+                  }
+                ]
               }
             }
           }
@@ -4948,7 +4956,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminSetting"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AdminSetting"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuditRetentionSetting"
+                    }
+                  ]
                 }
               }
             }
@@ -56905,105 +56920,102 @@
             }
           },
           "retention": {
-            "type": "object",
-            "properties": {
-              "days": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 90,
-                    "maximum": 2147483647
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "origin": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "deployment",
-                      "console",
-                      "default"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "saved": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 90,
-                    "maximum": 2147483647
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "savedUnreadable": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "days",
-              "origin",
-              "saved",
-              "savedUnreadable"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/AuditRetentionSetting"
           },
           "changes": {
             "maxItems": 10,
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "key": {
-                  "type": "string",
-                  "enum": [
-                    "features.ask",
-                    "features.summary",
-                    "features.assistant"
-                  ]
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "features.ask",
+                        "features.summary",
+                        "features.assistant"
+                      ]
+                    },
+                    "from": {
+                      "type": "boolean"
+                    },
+                    "to": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "from",
+                    "to",
+                    "version",
+                    "by",
+                    "at"
+                  ],
+                  "additionalProperties": false
                 },
-                "version": {
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "from": {
-                  "type": "boolean"
-                },
-                "to": {
-                  "type": "boolean"
-                },
-                "by": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "const": "retention.audit_days"
+                    },
+                    "from": {
+                      "type": "integer",
+                      "minimum": 90,
+                      "maximum": 2147483647
+                    },
+                    "to": {
+                      "type": "integer",
+                      "minimum": 90,
+                      "maximum": 2147483647
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "from",
+                    "to",
+                    "version",
+                    "by",
+                    "at"
+                  ],
+                  "additionalProperties": false
                 }
-              },
-              "required": [
-                "key",
-                "version",
-                "from",
-                "to",
-                "by",
-                "at"
-              ],
-              "additionalProperties": false
+              ]
             }
           }
         },
@@ -57079,6 +57091,90 @@
           "changeable",
           "version",
           "saved"
+        ],
+        "additionalProperties": false
+      },
+      "AuditRetentionSetting": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 90,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deployment",
+                  "console",
+                  "default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 90,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savedUnreadable": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "changeable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days",
+          "origin",
+          "saved",
+          "savedUnreadable",
+          "version",
+          "changeable"
+        ],
+        "additionalProperties": false
+      },
+      "AuditRetentionWriteRequest": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 90,
+            "maximum": 2147483647
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2147483646
+          }
+        },
+        "required": [
+          "value",
+          "expectedVersion"
         ],
         "additionalProperties": false
       },

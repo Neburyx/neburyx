@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { AUDIT_RETENTION_KEY, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, type AuditTransaction, type SettingChange, type SettingKey } from '@neburyx/contracts';
+import { AUDIT_RETENTION_KEY, DEFAULT_AUDIT_RETENTION_DAYS, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, auditRetentionValueSchema, auditTransaction, commitTransaction, type AuditTransaction, type SettingChange, type SettingKey } from '@neburyx/contracts';
 
 interface SavedSetting {
   readonly version: number;
@@ -11,27 +11,29 @@ export type SavedSettings = Partial<Record<SettingKey, SavedSetting>>;
 export interface SettingsStore {
   /** The newest saved value of each key that has one. A row whose value the key does not allow rejects the whole read. */
   readSettings(): Promise<SavedSettings>;
-  /** The newest saved audit retention in days, `undefined` when none was saved. It reads that key alone, and rejects on a value that is not allowed. */
-  readSavedRetention(): Promise<number | undefined>;
+  /** The newest saved audit retention, `undefined` when none was saved. It reads that key alone, and rejects on a value that is not allowed. */
+  readSavedRetention(): Promise<{ readonly version: number; readonly days: number } | undefined>;
   /** The newest changes of all keys, newest first. */
   readSettingChanges(): Promise<readonly SettingChange[]>;
   /** Adds the next version of a key, when `expectedVersion` is its version now and the value differs. One transaction holds the row and what `beforeCommit` writes: if that rejects, no row is kept. */
   writeSetting(write: SettingWrite): Promise<SettingWriteOutcome>;
 }
 
+type ConsoleKey = SettingKey | typeof AUDIT_RETENTION_KEY;
+
 interface SettingWrite {
-  readonly key: SettingKey;
-  readonly value: boolean;
+  readonly key: ConsoleKey;
+  readonly value: boolean | number;
   readonly expectedVersion: number;
   readonly userId: string;
-  readonly beforeCommit: (change: { readonly from: boolean; readonly version: number }, transaction: AuditTransaction) => Promise<void>;
+  readonly beforeCommit: (change: { readonly from: boolean | number; readonly version: number }, transaction: AuditTransaction) => Promise<void>;
 }
 
 /** `stale`: the key has another version by now. `unchanged`: the value asked for is the one in force, so nothing is written. */
 type SettingWriteOutcome = 'saved' | 'unchanged' | 'stale';
 
 interface ChangeRow {
-  readonly key: SettingKey;
+  readonly key: ConsoleKey;
   readonly version: number;
   readonly value: unknown;
   readonly previous: unknown;
@@ -39,12 +41,27 @@ interface ChangeRow {
   readonly display_name: string | null;
 }
 
+const valueSchemaOf = (key: ConsoleKey) => (key === AUDIT_RETENTION_KEY ? auditRetentionValueSchema : SETTING_VALUE_SCHEMAS[key]);
+/** What a key is before it is first changed: every switch is on, and the trail is kept the default days. */
+const unsavedOf = (key: ConsoleKey): boolean | number => (key === AUDIT_RETENTION_KEY ? DEFAULT_AUDIT_RETENTION_DAYS : true);
+
+/** A change as the list shows it, or nothing for a retention change that cannot be read: it is left out, never shown with a made-up value. A switch row that cannot be read rejects the list. */
+function changeOf(row: ChangeRow): readonly SettingChange[] {
+  const before = row.previous === null ? unsavedOf(row.key) : row.previous;
+  const entry = { version: row.version, by: row.display_name, at: row.updated_at.toISOString() };
+  if (row.key === AUDIT_RETENTION_KEY) {
+    const from = auditRetentionValueSchema.safeParse(before);
+    const to = auditRetentionValueSchema.safeParse(row.value);
+    return from.success && to.success ? [{ ...entry, key: row.key, from: from.data, to: to.data }] : [];
+  }
+  return [{ ...entry, key: row.key, from: SETTING_VALUE_SCHEMAS[row.key].parse(before), to: SETTING_VALUE_SCHEMAS[row.key].parse(row.value) }];
+}
+
 async function write(client: pg.PoolClient, { key, value, expectedVersion, userId, beforeCommit }: SettingWrite): Promise<SettingWriteOutcome> {
   const held = await client.query<{ version: number; value: unknown }>('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [key]);
   const [newest] = held.rows;
   if ((newest?.version ?? 1) !== expectedVersion) return 'stale';
-  // every key is on until it is first changed
-  const from = newest === undefined ? true : SETTING_VALUE_SCHEMAS[key].parse(newest.value);
+  const from = newest === undefined ? unsavedOf(key) : valueSchemaOf(key).parse(newest.value);
   if (from === value) return 'unchanged';
   const version = expectedVersion + 1;
   // another change of the same version waits here for this transaction and then adds nothing
@@ -81,9 +98,9 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
       return Object.fromEntries(result.rows.map((row) => [row.key, { version: row.version, value: SETTING_VALUE_SCHEMAS[row.key].parse(row.value) }]));
     },
     async readSavedRetention() {
-      const result = await pool.query<{ value: unknown }>('SELECT value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [AUDIT_RETENTION_KEY]);
+      const result = await pool.query<{ version: number; value: unknown }>('SELECT version, value FROM settings WHERE key = $1 ORDER BY version DESC LIMIT 1', [AUDIT_RETENTION_KEY]);
       const [newest] = result.rows;
-      return newest === undefined ? undefined : auditRetentionValueSchema.parse(newest.value);
+      return newest === undefined ? undefined : { version: newest.version, days: auditRetentionValueSchema.parse(newest.value) };
     },
     async readSettingChanges() {
       const result = await pool.query<ChangeRow>(
@@ -94,17 +111,9 @@ export function createSettingsStore(pool: pg.Pool): SettingsStore {
          WHERE changed.key = ANY($1)
          ORDER BY changed.updated_at DESC, changed.version DESC
          LIMIT $2`,
-        [SETTING_KEYS, SETTING_CHANGES_LIMIT],
+        [[...SETTING_KEYS, AUDIT_RETENTION_KEY], SETTING_CHANGES_LIMIT],
       );
-      return result.rows.map((row) => ({
-        key: row.key,
-        version: row.version,
-        // every key is on until it is first changed
-        from: row.previous === null ? true : SETTING_VALUE_SCHEMAS[row.key].parse(row.previous),
-        to: SETTING_VALUE_SCHEMAS[row.key].parse(row.value),
-        by: row.display_name,
-        at: row.updated_at.toISOString(),
-      }));
+      return result.rows.flatMap(changeOf);
     },
   };
 }

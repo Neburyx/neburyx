@@ -9,6 +9,7 @@ import { clientWith, me, renderApp, source } from '../test-utils.js';
 type Policy = NonNullable<AdminAiDataResponse['policy']>;
 type Reply = ApiResult<AdminAiDataResponse>;
 
+const WINDOWS = { retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true } } as const;
 const policy = (over: Partial<Policy> = {}): Policy => ({
   provider: { name: 'anthropic', host: 'api.anthropic.com' },
   features: [
@@ -28,7 +29,7 @@ const failed = (code: 'NETWORK_UNAVAILABLE' | 'ACCESS_DENIED'): Reply => ({ ok: 
 function show(...replies: Reply[]) {
   const client: ApiClient = {
     ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
-    getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [] } }),
+    getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [], ...WINDOWS } }),
     getAdminAiData: async () => (replies.length > 1 ? (replies.shift() as Reply) : (replies[0] as Reply)),
   };
   renderApp('/admin/ai-privacy', client);
@@ -175,7 +176,7 @@ describe('the Data sent to the model card', () => {
     let current = setting(true, 1);
     const client: ApiClient = {
       ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
-      getAdminSettings: async () => ({ ok: true, value: { items: [current], changes: [] } }),
+      getAdminSettings: async () => ({ ok: true, value: { items: [current], changes: [], ...WINDOWS } }),
       putAdminSetting: async (_key, input) => {
         current = setting(input.value, input.expectedVersion + 1);
         return { ok: true, value: current };
@@ -208,7 +209,7 @@ describe('the Data sent to the model card', () => {
     let reads = 0;
     const client: ApiClient = {
       ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
-      getAdminSettings: async () => ((reads += 1) === 1 ? { ok: true, value: { items: [off], changes: [] } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
+      getAdminSettings: async () => ((reads += 1) === 1 ? { ok: true, value: { items: [off], changes: [], ...WINDOWS } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
       putAdminSetting: async () => ({ ok: true, value: { ...off, on: true, available: true, reason: null, version: 3, saved: true } }),
       getAdminAiData: async () => ok(all),
     };
@@ -273,7 +274,7 @@ describe('the What the model receives card', () => {
     show(ok(policy({ examples })));
     await screen.findByRole('heading', { name: 'What the model receives' });
     const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
-    expect(titles).toEqual(['Features', 'Model', 'Data sent to the model', 'What the model receives', 'Latest changes']);
+    expect(titles).toEqual(['Features', 'Model', 'Data sent to the model', 'Retention', 'What the model receives', 'Latest changes']);
     await userEvent.click(screen.getByText('Ask: a question'));
     const block = screen.getByRole('region', { name: 'Ask: a question: Content' });
     block.focus();
@@ -305,7 +306,7 @@ function showTest(test: ApiClient['testAiConnection'], ...replies: Reply[]) {
   const read = replies.length === 0 ? [ok(both)] : replies;
   const client: ApiClient = {
     ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
-    getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [] } }),
+    getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [], ...WINDOWS } }),
     getAdminAiData: async () => (read.length > 1 ? (read.shift() as Reply) : (read[0] as Reply)),
     testAiConnection: test,
   };
@@ -441,7 +442,7 @@ describe('Test model connection', () => {
     let reads = 0;
     const client: ApiClient = {
       ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
-      getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [] } }),
+      getAdminSettings: async () => ({ ok: true, value: { items: [], changes: [], ...WINDOWS } }),
       getAdminAiData: () => ((reads += 1) === 1 ? Promise.resolve(ok(both)) : new Promise<Reply>((resolve) => (reread = resolve))),
       testAiConnection: async () => tested('ok'),
     };

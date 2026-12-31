@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { auditRetentionValueSchema } from './audit-retention.js';
+import { AUDIT_RETENTION_KEY, auditRetentionValueSchema } from './audit-retention.js';
 
 /** The AI features a deployment and the console can turn off. */
 export type AiFeature = 'ask' | 'summary' | 'assistant';
@@ -42,14 +42,11 @@ export const adminSettingSchema = z.strictObject({
 });
 export type AdminSetting = z.infer<typeof adminSettingSchema>;
 
-export const settingChangeSchema = z.strictObject({
-  key: settingKeySchema,
-  version,
-  from: z.boolean(),
-  to: z.boolean(),
-  by: z.string().nullable(),
-  at: z.iso.datetime(),
-});
+const changedBy = { version, by: z.string().nullable(), at: z.iso.datetime() };
+export const settingChangeSchema = z.union([
+  z.strictObject({ key: settingKeySchema, from: z.boolean(), to: z.boolean(), ...changedBy }),
+  z.strictObject({ key: z.literal(AUDIT_RETENTION_KEY), from: auditRetentionValueSchema, to: auditRetentionValueSchema, ...changedBy }),
+]);
 export type SettingChange = z.infer<typeof settingChangeSchema>;
 
 /** How long audit events are kept, as the console shows it. */
@@ -60,8 +57,17 @@ export const auditRetentionSettingSchema = z.strictObject({
   /** What is saved here, also while the deployment's value is in force; `null` when nothing is saved or it cannot be read. */
   saved: auditRetentionValueSchema.nullable(),
   savedUnreadable: z.boolean(),
+  /** The version a change is made from: 1 while nothing is saved. */
+  version: z.number().int().positive(),
+  changeable: z.boolean(),
 });
 export type AuditRetentionSetting = z.infer<typeof auditRetentionSettingSchema>;
+
+export const auditRetentionWriteRequestSchema = z.strictObject({
+  value: auditRetentionValueSchema,
+  expectedVersion: z.number().int().positive().max(2147483646),
+});
+export type AuditRetentionWriteRequest = z.infer<typeof auditRetentionWriteRequestSchema>;
 
 export const adminSettingsResponseSchema = z.strictObject({
   items: z.array(adminSettingSchema).max(SETTING_KEYS.length),

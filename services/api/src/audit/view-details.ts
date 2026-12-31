@@ -163,7 +163,8 @@ function partsOf(detail: AuditDetail): Parts {
   if ('setting' in detail && detail.setting !== undefined) {
     const { from, to, version } = detail.setting;
     // the resource names the setting
-    return { open: [['settingBefore', from ? 'on' : 'off'], ['settingAfter', to ? 'on' : 'off'], ['settingVersion', version]] };
+    const word = (value: boolean | number): string => (typeof value === 'number' ? `${value} days` : value ? 'on' : 'off');
+    return { open: [['settingBefore', word(from)], ['settingAfter', word(to)], ['settingVersion', version]] };
   }
   if ('typeRules' in detail) return typeRulesParts(detail.typeRules);
   if ('rebind' in detail) return { counts: [['investigations', detail.rebind.investigations]] };

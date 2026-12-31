@@ -7,7 +7,8 @@ import { clientWith, me, renderApp, source } from '../test-utils.js';
 
 const admin = me({ identityMode: 'user_based' });
 const setting = (key: SettingKey, reason: SettingBlocker | null = null): AdminSetting => ({ key, on: reason !== 'console' && reason !== 'deployment', available: reason === null, reason, origin: reason === 'deployment' ? 'deployment' : reason === 'console' ? 'console' : 'default', changeable: reason === null || reason === 'console', version: 1, saved: null });
-const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false }, ...over });
+const kept = (over: Partial<AdminSettingsResponse['retention']> = {}): AdminSettingsResponse['retention'] => ({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, ...over });
+const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: kept(), ...over });
 type Reply = ApiResult<AdminSettingsResponse>;
 const ok = (value = settings()): Reply => ({ ok: true, value });
 const failed = (code: 'NETWORK_UNAVAILABLE' | 'ACCESS_DENIED'): Reply => ({ ok: false, failure: code === 'NETWORK_UNAVAILABLE' ? { code } : { code, message: 'You do not have access.', retryable: false, traceId: 'synthetic' } });
@@ -194,27 +195,94 @@ describe('the retention card', () => {
     renderApp('/admin/ai-privacy', reading([ok(settings({ retention }))]).client);
     return within(await screen.findByRole('region', { name: 'Retention' }));
   };
+  const list = () => screen.findByRole<HTMLSelectElement>('combobox', { name: 'Audit events' });
+  const text = (select: HTMLSelectElement) => select.selectedOptions[0]?.textContent;
 
-  it('shows how long audit events are kept and the minimum', async () => {
-    const shown = await card({ days: 730, origin: 'console', saved: 730, savedUnreadable: false });
-    expect(shown.getByText('Audit events').nextElementSibling?.textContent).toBe('730 days (minimum 90)');
-    expect(shown.queryByText(/deployment settings/)).toBeNull();
+  it('shows how long audit events are kept, the minimum and the choices', async () => {
+    await card(kept({ days: 400, origin: 'console', saved: 400, version: 2 }));
+    const select = await list();
+    expect(text(select)).toBe('400 days (minimum 90)');
+    expect([...select.options].map((option) => option.value)).toEqual(['90', '180', '365', '400', '730', '1095', '1825', '2555']);
   });
 
   it.each([
     [null, false, 'Set in the deployment settings'],
     [730, false, 'Set in the deployment settings. Saved here: 730 days, which applies when the deployment setting is removed.'],
     [null, true, 'Set in the deployment settings. The value saved here cannot be read.'],
-  ])('says that the deployment sets it, with what is saved here: %s %s', async (saved, savedUnreadable, text) => {
-    const shown = await card({ days: 400, origin: 'deployment', saved, savedUnreadable });
-    expect(shown.getByText(/deployment settings/).textContent).toBe(text);
-    expect(shown.getByText('Audit events').nextElementSibling?.textContent).toBe('400 days (minimum 90)');
+  ])('says that the deployment sets it, with what is saved here, and takes no change: %s %s', async (saved, savedUnreadable, words) => {
+    const shown = await card(kept({ days: 400, origin: 'deployment', saved, savedUnreadable, changeable: false }));
+    expect(shown.getByText(/deployment settings/).textContent).toBe(words);
+    expect((await list()).disabled).toBe(true);
   });
 
   it('shows no number when the saved value cannot be read, and leaves the switches', async () => {
-    const shown = await card({ days: null, origin: null, saved: null, savedUnreadable: true });
+    const shown = await card(kept({ days: null, origin: null, savedUnreadable: true, changeable: false }));
     expect(shown.getByRole('alert').textContent).toContain('cannot be read');
-    expect(shown.queryByText(/minimum/)).toBeNull();
+    expect(shown.queryByRole('combobox')).toBeNull();
     expect((await toggle('Ask')).checked).toBe(true);
+  });
+
+  type Answer = Awaited<ReturnType<ApiClient['putAuditRetention']>>;
+  const answered = (days: number, version: number): Answer => ({ ok: true, value: kept({ days, origin: 'console', saved: days, version }) });
+  function changing(reads: Reply[], writes: Answer[]) {
+    const read = reading(reads);
+    const sent: unknown[] = [];
+    const client: ApiClient = { ...read.client, putAuditRetention: async (body) => (sent.push(body), writes.shift() as Answer) };
+    renderApp('/admin/ai-privacy', client);
+    return { sent };
+  }
+  const at = (days: number, version: number) => ok(settings({ retention: kept({ days, version, origin: 'console', saved: days }) }));
+
+  it('saves a longer value at once, on the version read', async () => {
+    const { sent } = changing([at(365, 2), at(730, 3)], [answered(730, 3)]);
+    await userEvent.selectOptions(await list(), '730');
+    await waitFor(() => expect(sent).toEqual([{ value: 730, expectedVersion: 2 }]));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(text(await list())).toBe('730 days (minimum 90)');
+  });
+
+  it('asks before it shortens, naming the date, and sends nothing on Cancel', async () => {
+    const { sent } = changing([at(365, 2)], []);
+    await userEvent.selectOptions(await list(), '90');
+    const dialog = within(screen.getByRole('dialog', { name: 'Keep audit events for 90 days?' }));
+    const date = new Date(Date.now() - 90 * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    expect(dialog.getByText(/cannot be brought back/).textContent).toContain(`from before ${date}`);
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(sent).toEqual([]);
+    expect(text(await list())).toBe('365 days (minimum 90)');
+  });
+
+  it('sends a shorter value once it is confirmed', async () => {
+    const { sent } = changing([at(365, 2), at(90, 3)], [answered(90, 3)]);
+    await userEvent.selectOptions(await list(), '90');
+    await userEvent.click(screen.getByRole('button', { name: 'Shorten retention' }));
+    await waitFor(() => expect(sent).toEqual([{ value: 90, expectedVersion: 2 }]));
+  });
+
+  it('keeps a refused choice, and asks before Save changes sends it when it is shorter than the value read by then', async () => {
+    const { sent } = changing([at(365, 2), at(1825, 3), at(730, 4)], [{ ok: false, failure: { code: 'CONFLICT', message: 'Changed.', retryable: false, traceId: 'synthetic' } }, answered(730, 4)]);
+    await userEvent.selectOptions(await list(), '730');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await screen.findByText('Your unsaved value · was 1825 days');
+    expect(text(await list())).toBe('730 days (minimum 90)');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(sent).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Shorten retention' }));
+    await waitFor(() => expect(sent).toEqual([{ value: 730, expectedVersion: 2 }, { value: 730, expectedVersion: 3 }]));
+  });
+
+  it('shows the failure of a save with the value still in force, and retries it', async () => {
+    const { sent } = changing([at(365, 2)], [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }, answered(730, 3)]);
+    await userEvent.selectOptions(await list(), '730');
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not save the setting.');
+    expect(text(await list())).toBe('365 days (minimum 90)');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again to save the setting' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+  });
+
+  it('lists a change of the retention in days', async () => {
+    renderApp('/admin/ai-privacy', reading([ok(settings({ changes: [{ key: 'retention.audit_days', version: 2, from: 365, to: 90, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }] }))]).client);
+    expect((await screen.findByText(/Audit retention/)).textContent).toBe('Audit retention: 365 days → 90 days');
   });
 });

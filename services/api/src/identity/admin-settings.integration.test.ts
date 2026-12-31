@@ -73,20 +73,40 @@ describe('the settings of the console', () => {
     expect(body.items[0]).toMatchObject({ version: 13, saved: true, origin: 'console' });
   });
 
-  it.each(MODES)('show the audit retention, saved or not, and take no write of it, in %s', async (mode) => {
+  it.each(MODES)('show the audit retention and take a versioned, recorded change of it, in %s', async (mode) => {
     const site = await install(mode);
     const admin = await site.signIn(site.people.first);
     await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [admin.userId]);
-    const shown = async () => adminSettingsResponseSchema.parse((await site.call(admin, page)).json()).retention;
-    expect(await shown()).toEqual({ days: 365, origin: 'default', saved: null, savedUnreadable: false });
-    const refused = await site.call(admin, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value: 90, expectedVersion: 1 } });
-    expect(refused.statusCode).toBe(404);
-    expect(await site.sql("SELECT 1 FROM settings WHERE key = 'retention.audit_days'")).toEqual([]);
-    const save = (version: number, value: string) => site.sql("INSERT INTO settings (key, version, value, updated_by) VALUES ('retention.audit_days', $1, $2::jsonb, $3)", [version, value, admin.userId]);
-    await save(2, '730');
-    expect(await shown()).toEqual({ days: 730, origin: 'console', saved: 730, savedUnreadable: false });
-    await save(3, '89');
-    expect(await shown()).toEqual({ days: null, origin: null, saved: null, savedUnreadable: true });
+    const shown = async () => adminSettingsResponseSchema.parse((await site.call(admin, page)).json());
+    const put = (value: unknown, expectedVersion: number) => site.call(admin, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value, expectedVersion } });
+    const rows = () => site.sql("SELECT version, value FROM settings WHERE key = 'retention.audit_days' ORDER BY version");
+    const events = () => site.sql("SELECT resource_ref, detail FROM audit_events WHERE action = 'admin.settings.update' ORDER BY (detail->'setting'->>'version')::int");
+    expect((await shown()).retention).toEqual({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true });
+
+    for (const value of [89, 90.5, true, 2_147_483_648]) expect((await put(value, 1)).statusCode, String(value)).toBe(400);
+    // the value in force writes nothing
+    expect((await put(365, 1)).json()).toMatchObject({ days: 365, origin: 'default', version: 1 });
+    expect(await rows()).toEqual([]);
+
+    const saved = await put(730, 1);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({ days: 730, origin: 'console', saved: 730, savedUnreadable: false, version: 2, changeable: true });
+    expect((await put(90, 1)).statusCode).toBe(409);
+    expect((await put(90, 2)).statusCode).toBe(200);
+    expect(await rows()).toEqual([{ version: 2, value: 730 }, { version: 3, value: 90 }]);
+    expect(await events()).toEqual([
+      { resource_ref: 'retention.audit_days', detail: { setting: { key: 'retention.audit_days', from: 365, to: 730, version: 2 } } },
+      { resource_ref: 'retention.audit_days', detail: { setting: { key: 'retention.audit_days', from: 730, to: 90, version: 3 } } },
+    ]);
+    const after = await shown();
+    expect(after.retention).toMatchObject({ days: 90, version: 3 });
+    expect(after.changes.map(({ key, from, to }) => [key, from, to])).toEqual([['retention.audit_days', 730, 90], ['retention.audit_days', 365, 730]]);
+
+    // a row that cannot be read: no number, and the changes it belongs to are left out without failing the answer
+    await site.sql("INSERT INTO settings (key, version, value, updated_by) VALUES ('retention.audit_days', 4, '89'::jsonb, $1)", [admin.userId]);
+    const broken = await shown();
+    expect(broken.retention).toMatchObject({ days: null, savedUnreadable: true, changeable: false });
+    expect(broken.changes.map(({ version }) => version)).toEqual([3, 2]);
   });
 
   it.each(MODES)('hold on the server from the next request after they are saved, in %s', async (mode) => {
@@ -233,6 +253,29 @@ describe('a change of a setting of the console', () => {
     expect([answer.statusCode, answer.json().error.details], answer.body).toEqual([409, { reason }]);
     expect(await rows(site)).toEqual([]);
     expect(await changeEvents(site)).toEqual([]);
+  });
+
+  it('of the audit retention is not made when its event cannot be written, when the person changed or when the deployment pins it', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    const put = () => site.call(admin, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value: 90, expectedVersion: 1 } });
+    const saved = () => site.sql("SELECT 1 FROM settings WHERE key = 'retention.audit_days'");
+    const allow = await trigger(site, 'BEFORE', 'audit_events', "IF NEW.action = 'admin.settings.update' THEN RAISE EXCEPTION 'refused by the test'; END IF;");
+    const unrecorded = await put();
+    expect([unrecorded.statusCode, unrecorded.json().error.code]).toEqual([503, 'AUDIT_UNAVAILABLE']);
+    expect(await saved()).toEqual([]);
+    await allow();
+    await site.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [admin.userId]);
+    expect((await put()).statusCode).toBe(403);
+    expect(await saved()).toEqual([]);
+
+    const pinned = await install('user_based', { env: { NEBURYX_AUDIT_RETENTION_DAYS: '400' } });
+    const other = await administrator(pinned);
+    const refused = await pinned.call(other, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value: 730, expectedVersion: 1 } });
+    expect([refused.statusCode, refused.json().error.details]).toEqual([409, { reason: 'setting-pinned' }]);
+    const shown = adminSettingsResponseSchema.parse((await pinned.call(other, page)).json()).retention;
+    expect(shown).toEqual({ days: 400, origin: 'deployment', saved: null, savedUnreadable: false, version: 1, changeable: false });
+    expect(await pinned.sql("SELECT 1 FROM settings WHERE key = 'retention.audit_days'")).toEqual([]);
   });
 
   it('is not made when its event cannot be written or the commit fails', async () => {
