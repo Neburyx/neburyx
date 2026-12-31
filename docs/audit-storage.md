@@ -291,7 +291,7 @@ BEGIN
       DROP CONSTRAINT IF EXISTS agent_runs_closing_cause_known,
       ADD CONSTRAINT agent_runs_cause_known CHECK (cause IS NULL OR cause IN ('cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size')),
       ADD CONSTRAINT agent_runs_closing_cause_known CHECK (closing_cause IS NULL OR closing_cause IN ('cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'));
-    DELETE FROM public.kysely_migration_ee WHERE name IN ('0046-agent-run-check-cause', '0048-agent-run-hidden-types', '0051-source-limits');
+    DELETE FROM public.kysely_migration_ee WHERE name IN ('0046-agent-run-check-cause', '0048-agent-run-hidden-types', '0051-source-limits', '0054-assistant-thread-retention');
   END IF;
   DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention', '0042-title-source-and-saved-access', '0043-replayed-refusals', '0047-export-references', '0049-view-name-generated', '0050-recorded-type-rules', '0052-settings', '0053-account-version');
   IF to_regclass('graphile_worker._private_jobs') IS NOT NULL THEN

@@ -152,7 +152,10 @@ describe('the job runner of the API', () => {
       ...idleExportDeps(),
       retention: () => Promise.resolve({ days: 365, origin: 'default' as const }),
       newId: () => '0192f000-0000-7000-8000-0000000000e1',
-      store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), ++purged) },
+      pinned: undefined,
+      startedAt: 0,
+      now: () => 0,
+      store: { readSavedThreadRetention: () => Promise.resolve(undefined), keptChatsExist: () => Promise.resolve(false), removeKeptChats: () => Promise.resolve(0), ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), ++purged) },
       audit: { record: () => (++sinkCalls === 1 ? Promise.reject(new Error('the sink is down')) : Promise.resolve()) },
       logger,
     });

@@ -57043,6 +57043,8 @@
                           "added",
                           "removed",
                           "cleared",
+                          "threadRule",
+                          "ruleOrigin",
                           "clientAddress",
                           "settingBefore",
                           "settingAfter",

@@ -10,6 +10,7 @@ import type { AuditSink } from '../seams/seams.js';
 import { auditPartitionsTask, type AuditPartitionStore } from './audit-partitions.js';
 import { patternHistoryTask, type PatternHistoryDeps, type PatternHistoryStore } from './pattern-history.js';
 import type { Task } from './tasks.js';
+import { threadRemovalTask, type ThreadRemovalDeps } from './thread-removal.js';
 
 /** What the purge needs of the store: the deletion of what has passed its purge date. */
 interface PurgeStore {
@@ -26,8 +27,8 @@ export interface MaintenanceDeps {
 }
 
 /** What the whole list of tasks needs besides what the purges of the deleted need. */
-export interface MaintenanceTaskDeps extends MaintenanceDeps, Omit<PatternHistoryDeps, 'store' | 'logger'> {
-  readonly store: MaintenanceDeps['store'] & PatternHistoryStore;
+export interface MaintenanceTaskDeps extends MaintenanceDeps, Omit<PatternHistoryDeps, 'store' | 'logger'>, Pick<ThreadRemovalDeps, 'pinned' | 'startedAt' | 'now'> {
+  readonly store: MaintenanceDeps['store'] & PatternHistoryStore & ThreadRemovalDeps['store'];
 }
 
 const PURGE_TASK = 'purge-deleted-investigations';
@@ -158,5 +159,6 @@ export function maintenanceTasks(deps: MaintenanceTaskDeps): readonly Task[] {
     { name: EXPIRE_TASK, schedule: EXPIRE_SCHEDULE, run: async () => void (await expireExports(deps)) },
     auditPartitionsTask({ store: deps.store, logger: deps.logger }),
     patternHistoryTask({ store: deps.store, logger: deps.logger, retention: deps.retention, newId: deps.newId }),
+    threadRemovalTask({ store: deps.store, pinned: deps.pinned, audit: deps.audit, logger: deps.logger, startedAt: deps.startedAt, now: deps.now }),
   ];
 }

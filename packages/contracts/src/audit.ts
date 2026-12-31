@@ -278,6 +278,8 @@ export type AssistantStepAuditDetail = z.infer<typeof assistantStepAuditDetailSc
 
 /** That a person cleared their own thread, and whether they had one to delete; nothing else: no text, no count of turns, no hash, no run id. */
 const threadClearAuditDetailSchema = z.strictObject({ cleared: z.boolean() });
+/** What a removal of kept chats records: the rule that removed them and where it came from, and no count or investigation. */
+const threadRemovalAuditDetailSchema = z.strictObject({ rule: z.literal('clear'), origin: z.enum(['console', 'variable', 'default']) });
 type ThreadClearAuditDetail = z.infer<typeof threadClearAuditDetailSchema>;
 
 /** Why a call to an AI route was refused, as the event `ai.route_refused` records it: the feature is switched off, the settings that say whether it is could not be read, the routes are mounted while no AI provider is configured, or the person's role may not use AI features. */
@@ -496,6 +498,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ notes: notesAuditDetailSchema }),
   z.strictObject({ turn: assistantTurnAuditDetailSchema }),
   z.strictObject({ threadClear: threadClearAuditDetailSchema }),
+  z.strictObject({ threadRemoval: threadRemovalAuditDetailSchema }),
   z.strictObject({ lookup: lookupAuditDetailSchema }),
   z.strictObject({ step: assistantStepAuditDetailSchema }),
   z.strictObject({ run: agentRunAuditDetailSchema }),
@@ -508,6 +511,7 @@ export const auditDetailSchema = z.union([
 ]);
 
 export type AuditDetail =
+  | { readonly threadRemoval: z.infer<typeof threadRemovalAuditDetailSchema>; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a rebind of a source changed: keyed identity hashes and counts, never an address or a name. */
   | { readonly rebind: z.infer<typeof rebindAuditDetailSchema>; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; }
   /** The type names a change of a source's recorded rules newly hides from and newly shows each role. */

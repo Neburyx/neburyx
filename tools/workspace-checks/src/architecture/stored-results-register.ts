@@ -56,6 +56,7 @@ const TABLES: Readonly<Record<string, TableRow>> = {
   assistant_investigation_epochs: nothing('counters'),
   assistant_thread_clears: nothing('when a thread was cleared'),
   assistant_thread_person_epochs: nothing('counters'),
+  assistant_kept_investigations: nothing('which investigations still hold a chat kept at their close'),
   assistant_pending_confirmations: stores('confirmation plans'),
   agent_run_tombstones: nothing('the ids of runs that were removed'),
   audit_seals: nothing('counts and digests of audit events'),

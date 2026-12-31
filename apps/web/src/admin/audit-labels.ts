@@ -24,7 +24,7 @@ const FIELD_NAMES: Readonly<Record<AdminAuditDetail['field'], string>> = {
   code: 'Code', dispatched: 'Dispatched', fields: 'Sensitive fields', target: 'Target', type: 'Type', hiddenEntityTypes: 'Entity types now hidden', hiddenRelationshipTypes: 'Relationship types now hidden',
   shownEntityTypes: 'Entity types now shown', shownRelationshipTypes: 'Relationship types now shown', investigations: 'Investigations', month: 'Month', signatures: 'Signature check', status: 'Status asked for',
   change: 'Change', viewSensitive: 'Sensitive values', fromRole: 'Role before', toRole: 'Role after', added: 'Memberships added', removed: 'Memberships ended', cleared: 'Thread cleared', clientAddress: 'Client address',
-  settingBefore: 'From', settingAfter: 'To', settingVersion: 'Version', durationMs: 'Duration (ms)',
+  threadRule: 'Chat rule', ruleOrigin: 'Rule set by', settingBefore: 'From', settingAfter: 'To', settingVersion: 'Version', durationMs: 'Duration (ms)',
   limitsVersion: 'Limits version', maxPage: LIMIT_NAMES.maxPage, maxHops: LIMIT_NAMES.maxHops, timeoutMs: `${LIMIT_NAMES.timeoutMs} (ms)`, pathResultsCap: LIMIT_NAMES.pathResultsCap, userConcurrency: LIMIT_NAMES.userConcurrency,
   sourceConcurrency: LIMIT_NAMES.sourceConcurrency, queueWaitMs: `${LIMIT_NAMES.queueWaitMs} (ms)`, heavyOpThreshold: LIMIT_NAMES.heavyOpThreshold,
 };

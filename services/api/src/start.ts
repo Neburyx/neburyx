@@ -73,6 +73,7 @@ import { EMPTY_LOOKUP, type LookupRegistry } from './lookup/registry.js';
 import type { LookupTransport } from './lookup/transport.js';
 import { createExportFileStore } from './exports/store.js';
 import { maintenanceTasks } from './jobs/maintenance.js';
+import { warnOfKeptChats } from './jobs/thread-removal.js';
 import { createRetentionRead } from './settings/retention.js';
 import { TaskConfigError, validateTasks, type Task } from './jobs/tasks.js';
 import { typeDescriptionsOf } from './registry/profile.js';
@@ -552,7 +553,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     if (problem !== undefined) throw new StartupStop(problem);
     const pinnedRetention = config.auditRetentionPinned ? config.auditRetentionDays : undefined;
     const auditRetention = createRetentionRead({ pinned: pinnedRetention, store: openedStore, logger: io.logger });
-    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger, retention: auditRetention, newId: uuidv7 }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger, auditRetention }) ?? [])];
+    const tasks = io.tasks ?? [...maintenanceTasks({ store: openedStore, exports: openedStore, files: exportFiles, audit: privilegedAuditOf(seams), logger: io.logger, retention: auditRetention, newId: uuidv7, pinned: config.assistantThreadRetention, startedAt: Date.now(), now: () => Date.now() }), ...(mounted?.maintenanceTasks?.({ audit: privilegedAuditOf(seams), logger: io.logger, auditRetention }) ?? [])];
+    await warnOfKeptChats({ store: openedStore, pinned: config.assistantThreadRetention, logger: io.logger });
     try {
       validateTasks(tasks);
     } catch (error) {

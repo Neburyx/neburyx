@@ -104,7 +104,7 @@ describe('the maintenance tasks at start', () => {
     return { seen, startJobRunner };
   };
 
-  it('hands the runner the two purges, the removal of purged files, the export expiry and the audit partitions with their schedules when no task list is injected', async () => {
+  it('hands the runner the two purges, the removal of purged files, the export expiry, the audit partitions and the removal of kept chats with their schedules when no task list is injected', async () => {
     const { seen, startJobRunner } = runnerSeen();
     const run = io({ startJobRunner, portOverride: 0 });
     delete (run.io as { tasks?: unknown }).tasks;
@@ -112,7 +112,7 @@ describe('the maintenance tasks at start', () => {
     // a refusal to start is told on stderr alone, so it is compared first: a failure then says why
     expect(run.errors).toEqual([]);
     expect(result.exitCode).toBe(0);
-    expect(seen).toEqual([{ tasks: [{ name: 'purge-deleted-investigations', schedule: '17 3 * * *' }, { name: 'remove-purged-files', schedule: '*/10 * * * *' }, { name: 'purge-deleted-patterns', schedule: '29 3 * * *' }, { name: 'expire-exports', schedule: '41 3 * * *' }, { name: 'audit-partitions', schedule: '23 2 * * *' }, { name: 'purge-pattern-history', schedule: '53 3 * * *' }] }]);
+    expect(seen).toEqual([{ tasks: [{ name: 'purge-deleted-investigations', schedule: '17 3 * * *' }, { name: 'remove-purged-files', schedule: '*/10 * * * *' }, { name: 'purge-deleted-patterns', schedule: '29 3 * * *' }, { name: 'expire-exports', schedule: '41 3 * * *' }, { name: 'audit-partitions', schedule: '23 2 * * *' }, { name: 'purge-pattern-history', schedule: '53 3 * * *' }, { name: 'remove-kept-assistant-chats', schedule: '53 3 * * *' }] }]);
     if ('app' in result) await result.app.close();
   });
 
@@ -142,7 +142,7 @@ describe('the maintenance tasks at start', () => {
     await closing;
   });
 
-  it('adds the tasks of the loaded extension after the five shipped tasks, handing them the privileged audit writer', async () => {
+  it('adds the tasks of the loaded extension after the shipped tasks, handing them the privileged audit writer', async () => {
     const { seen, startJobRunner } = runnerSeen();
     const handed: unknown[] = [];
     const extension: ProfileExtension = { name: 'tasks', routeGroups: [], maintenanceTasks: (context) => (handed.push(Object.keys(context).sort()), [{ name: 'purge-expired-evidence-packs', schedule: '53 3 * * *', run: () => Promise.resolve() }]) };
@@ -152,7 +152,7 @@ describe('the maintenance tasks at start', () => {
     // a refusal to start is told on stderr alone, so it is compared first: a failure then says why
     expect(run.errors).toEqual([]);
     expect(result.exitCode).toBe(0);
-    expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'audit-partitions', 'purge-pattern-history', 'purge-expired-evidence-packs']);
+    expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'audit-partitions', 'purge-pattern-history', 'remove-kept-assistant-chats', 'purge-expired-evidence-packs']);
     expect(seen[0]?.tasks.at(-1)?.schedule).toBe('53 3 * * *');
     expect(handed).toEqual([['audit', 'auditRetention', 'logger']]);
     if ('app' in result) await result.app.close();

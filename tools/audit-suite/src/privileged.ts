@@ -163,6 +163,10 @@ export const JOBS: Readonly<Record<string, Job>> = {
     named: { file: 'services/api/src/audit/retention-drop.integration.test.ts', title: 'when the event that records its drop cannot be written' },
   },
   'delete-dead-sessions': { events: [] },
+  'remove-kept-assistant-chats': {
+    events: ['assistant.thread.removed'],
+    named: { file: 'services/api/src/migrate/thread-tables.integration.test.ts', title: 'removes nothing when the event of the removal cannot be stored' },
+  },
   'purge-expired-evidence-packs': {
     events: ['evidence.pack.purge'],
     named: {

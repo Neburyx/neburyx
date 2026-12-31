@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AssistantRunGuardError, createPgAssistantRunStore, createPgAssistantThreadStore, type AssistantThreadStore } from '@neburyx/ee-ask';
 import { changeInvestigationStatus, deleteInvestigation } from '../db/investigations-repository.js';
 import { createSettingsStore } from '../db/settings-repository.js';
+import { createThreadRemovalStore } from '../db/thread-removal-repository.js';
 import { chatsAtClose } from '../settings/thread-retention.js';
 import type { AssistantThreadTurnWrite } from '@neburyx/contracts';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
@@ -345,6 +346,114 @@ describe('what a close does with the chats under the deployment’s rule', () =>
     await asApplication(database, (pool) => deleteInvestigation(pool, { investigationId: FIRST, ownerId: OWNER, expectedVersion: 1, retentionDays: () => Promise.resolve(30), beforeCommit: nothing }));
     expect(await count(database, 'assistant_threads')).toBe(0);
     expect((await callText(database))[0]).toMatchObject({ values_text: '', reply_text: null });
+  });
+
+  const remove = (database: TestDatabase, pinned?: 'clear' | 'keep', beforeCommit: Parameters<ReturnType<typeof createThreadRemovalStore>['removeKeptChats']>[0]['beforeCommit'] = nothing, batch = 50) =>
+    asApplication(database, (pool) => createThreadRemovalStore(pool).removeKeptChats({ pinned, batch, beforeCommit }));
+
+  const waiting = (database: TestDatabase) => asApplication(database, (pool) => createThreadRemovalStore(pool).keptChatsExist());
+
+  const untouched = async (database: TestDatabase) => {
+    expect(await count(database, 'assistant_turns')).toBe(1);
+    expect((await callText(database))[0]).toMatchObject({ values_text: 'SENTINEL-VALUES', reply_text: 'SENTINEL-REPLY' });
+    expect(await count(database, 'assistant_thread_clears')).toBe(0);
+  };
+
+  /** A chat kept at a close. */
+  async function kept(): Promise<TestDatabase> {
+    const database = await withChat();
+    await close(database, 'keep');
+    return database;
+  }
+
+  it.each([
+    ['the variable no longer set and nothing saved', undefined, undefined, 'default'],
+    ['the variable changed to clear', 'keep', 'clear', 'variable'],
+    ['the variable unset over a saved clear', 'clear', undefined, 'console'],
+  ] as const)('removes a kept chat as a close under the clearing rule does, with %s', async (_name, saved, pinned, origin) => {
+    const database = await kept();
+    if (saved !== undefined) await save(database, saved === 'keep' ? 'keep' : 'clear');
+    expect(await waiting(database)).toBe(true);
+    const beforeCommit = vi.fn(nothing);
+    expect(await remove(database, pinned, beforeCommit)).toBe(1);
+    expect(beforeCommit).toHaveBeenCalledTimes(1);
+    expect(beforeCommit).toHaveBeenCalledWith(origin, expect.anything());
+    expect(await count(database, 'assistant_threads')).toBe(0);
+    expect(await callText(database)).toEqual([{ values_text: '', reply_text: null, instructions_text: 'fixed instructions', tokens_in: 7 }]);
+    expect(await count(database, 'assistant_runs')).toBe(1);
+    expect(await count(database, 'assistant_thread_clears')).toBe(1);
+    expect(await count(database, 'assistant_investigation_epochs', 'epoch = 2')).toBe(1);
+    expect(await waiting(database)).toBe(false);
+    expect(await remove(database, pinned, beforeCommit)).toBe(0);
+    expect(beforeCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('touches neither the case notes nor an exported file', async () => {
+    const database = await kept();
+    const view = randomUUID();
+    await rows(database.ownerUrl, `INSERT INTO saved_views (id, investigation_id, kind, name, notes, ai_notes, layout, query_context, mapping_hash, content_hash, counts_policy_version, created_by) VALUES ('${view}', '${FIRST}', 'named', 'View', 'what the analyst wrote', '[]', '{}', '{}', 'm', 'c', 'p', '${OWNER}')`);
+    await rows(database.ownerUrl, `INSERT INTO exports (id, investigation_id, view_id, requested_by, policy_version, kind, format, status, storage_key, expires_at) VALUES ('${randomUUID()}', '${FIRST}', '${view}', '${OWNER}', 'p', 'view', 'json', 'ready', 'key', now() + interval '1 day')`);
+    const held = async () => Promise.all(['saved_views', 'exports'].map((table) => rows(database.ownerUrl, `SELECT * FROM ${table}`)));
+    const before = await held();
+    expect(await remove(database, 'clear')).toBe(1);
+    expect(await held()).toEqual(before);
+  });
+
+  it.each([
+    ['a pin of keep over a saved clear', 'clear', 'keep'],
+    ['a saved keep', 'keep', undefined],
+  ] as const)('removes nothing under %s', async (_name, saved, pinned) => {
+    const database = await kept();
+    await save(database, saved);
+    expect(await remove(database, pinned)).toBe(0);
+    await untouched(database);
+  });
+
+  it('removes nothing while the saved value cannot be read', async () => {
+    const database = await kept();
+    await save(database, 'sometimes');
+    await expect(remove(database)).rejects.toThrow();
+    await untouched(database);
+  });
+
+  it('removes nothing when the event of the removal cannot be stored', async () => {
+    const database = await kept();
+    await expect(remove(database, 'clear', () => Promise.reject(new Error('the audit store is down')))).rejects.toThrow('the audit store is down');
+    await untouched(database);
+    expect(await waiting(database)).toBe(true);
+  });
+
+  it('takes a bounded number of investigations at a time, and leaves open ones alone', async () => {
+    const database = await kept();
+    await withStore(database, (store) => store.append(turn({ investigationId: SECOND }), 0));
+    expect(await remove(database, 'clear', nothing, 1)).toBe(1);
+    expect(await count(database, 'assistant_threads', `investigation_id = '${SECOND}'`)).toBe(1);
+    expect(await remove(database, 'clear', nothing, 1)).toBe(0);
+  });
+
+  it('leaves a chat that a reopening at the same moment got to first', async () => {
+    const database = await kept();
+    const reopening = new pg.Client({ connectionString: database.ownerUrl });
+    await reopening.connect();
+    try {
+      await reopening.query('BEGIN');
+      await reopening.query(`UPDATE investigations SET status = 'open', closed_at = NULL WHERE id = '${FIRST}'`);
+      const removal = remove(database, 'clear');
+      await waitUntilBlocked(database);
+      await reopening.query('COMMIT');
+      expect(await removal).toBe(0);
+      await untouched(database);
+    } finally {
+      await reopening.end();
+    }
+  });
+
+  it('finds nothing to do on a database without the function', async () => {
+    const database = await kept();
+    await rows(database.ownerUrl, 'DROP FUNCTION assistant_remove_kept_chats(integer)');
+    expect(await waiting(database)).toBe(false);
+    expect(await remove(database, 'clear')).toBe(0);
+    await untouched(database);
   });
 });
 
@@ -837,6 +946,37 @@ describe('the count of a person’s own clearings and the writes of a turn that 
       await runs.begin(startOf(theirs, OTHER, 0));
       await runs.beginCall(callStart(theirs, 1));
       expect([await callText(database, fresh), await callText(database, theirs)]).toEqual([[[1, 'SENTINEL-VALUES', null]], [[1, 'SENTINEL-VALUES', null]]]);
+    } finally {
+      await runs.close();
+      await store.close();
+    }
+  });
+
+  it.each(['clear', 'keep'] as const)('stores no text of a call that ends after a close under %s, also after the reopening', async (rule) => {
+    const database = await seeded();
+    const runs = runStoreOf(database);
+    const store = createPgAssistantThreadStore(contextOf(database));
+    try {
+      const runId = randomUUID();
+      await runs.begin(startOf(runId, OWNER, await store.epoch(FIRST, OWNER)));
+      await runs.beginCall(callStart(runId, 1));
+      const client = new pg.Client({ connectionString: database.appUrl });
+      await client.connect();
+      try {
+        await client.query('BEGIN');
+        if (rule === 'keep') await client.query("SELECT set_config('neburyx.keep_assistant_threads', $1, true)", [FIRST]);
+        await client.query(`UPDATE investigations SET status = 'closed', closed_at = now() WHERE id = '${FIRST}'`);
+        await client.query('COMMIT');
+      } finally {
+        await client.end();
+      }
+      await runs.endCall(callEnd(runId, 1));
+      await rows(database.ownerUrl, `UPDATE investigations SET status = 'open', closed_at = NULL WHERE id = '${FIRST}'`);
+      await runs.beginCall(callStart(runId, 2));
+      const stored = await callText(database, runId);
+      expect(stored.map((row) => row[2])).toEqual([null, null]);
+      expect(stored[1]?.[1]).toBe('');
+      expect(stored[0]?.[1]).toBe(rule === 'keep' ? 'SENTINEL-VALUES' : '');
     } finally {
       await runs.close();
       await store.close();

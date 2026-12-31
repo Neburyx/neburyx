@@ -175,6 +175,7 @@ function partsOf(detail: AuditDetail): Parts {
   if ('membershipChange' in detail && detail.membershipChange !== undefined) return { open: [['added', detail.membershipChange.added], ['removed', detail.membershipChange.removed]] };
   if ('link' in detail) return { open: [['outcome', detail.link.outcome]] };
   if ('threadClear' in detail && detail.threadClear !== undefined) return { open: [['cleared', detail.threadClear.cleared]] };
+  if ('threadRemoval' in detail && detail.threadRemoval !== undefined) return { open: [['threadRule', detail.threadRemoval.rule], ['ruleOrigin', detail.threadRemoval.origin]] };
   if ('clientAddress' in detail && detail.clientAddress !== undefined) return { open: [['clientAddress', detail.clientAddress]] };
   return { open: [['reason', 'reason' in detail ? detail.reason : undefined]] };
 }

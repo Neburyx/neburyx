@@ -113,6 +113,7 @@ const because = (reason: string, rule: string, ...events: readonly string[]) => 
 const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(writtenByTheDatabase('audit.partition.drop'), 'api', 'audit.partition.drop'),
   ...because(writtenByTheDatabase('audit.pattern_events.purge'), 'api', 'audit.pattern_events.purge'),
+  ...because('a scheduled removal writes it in the transaction that deletes, which needs Postgres; jobs/thread-removal.test.ts and migrate/thread-tables.integration.test.ts pin the event', 'api', 'assistant.thread.removed'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/auth/local/mfa', 'auth.signin', 'auth.break_glass.signin'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/auth/local/links/redeem', 'user.invite.redeem', 'user.password_reset.redeem', 'user.authenticator_reset.redeem'),
   ...because(NEEDS_SIGN_IN_TABLES, 'GET /v1/auth/oidc/callback', 'auth.signin', 'user.role.changed', 'team.membership.changed'),

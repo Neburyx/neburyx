@@ -177,6 +177,12 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     async readSavedThreadRetention() {
       return undefined;
     },
+    async keptChatsExist() {
+      return false;
+    },
+    async removeKeptChats() {
+      return 0;
+    },
     async readSavedDays() {
       return undefined;
     },

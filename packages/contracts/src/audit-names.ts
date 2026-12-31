@@ -49,6 +49,7 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'assistant.thread.context': 'Sent chat history to model',
   'assistant.thread.listed': 'Listed assistant threads',
   'assistant.thread.read': 'Read assistant thread',
+  'assistant.thread.removed': 'Removed kept assistant chats',
   'assistant.turn.closed': 'Assistant turn',
   'assistant.turn.part': 'Showed assistant step',
   'assistant.turn.step': 'Assistant step',

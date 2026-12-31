@@ -7,22 +7,23 @@ import type { AuditEvent } from '../seams/seams.js';
 import { maintenanceTasks, purgeDeletedInvestigations, purgeDeletedPatterns, type MaintenanceTaskDeps } from './maintenance.js';
 import { validateTasks } from './tasks.js';
 
-const HISTORY = { retention: () => Promise.resolve({ days: 365, origin: 'default' as const }), newId: () => '0192f000-0000-7000-8000-0000000000e1' };
+const HISTORY = { retention: () => Promise.resolve({ days: 365, origin: 'default' as const }), newId: () => '0192f000-0000-7000-8000-0000000000e1', pinned: undefined, startedAt: 0, now: () => 0 };
+const NO_KEPT_CHATS = { readSavedThreadRetention: () => Promise.resolve(undefined), keptChatsExist: () => Promise.resolve(false), removeKeptChats: () => Promise.resolve(0) };
 
 function depsWith(purge: MaintenanceTaskDeps['store']['purgeExpiredInvestigations'], audited: AuditEvent[] = [], lines: string[] = []): MaintenanceTaskDeps {
   return {
     ...idleExportDeps(),
     ...HISTORY,
-    store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: purge },
+    store: { ...NO_KEPT_CHATS, ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: purge },
     audit: { record: (event) => { audited.push(event); return Promise.resolve(); } },
     logger: createLogger({ write: (line: string) => void lines.push(line) }),
   };
 }
 
 describe('the shipped maintenance tasks', () => {
-  it('hold the two purges, the removal of purged files, the export expiry, the audit partitions and the pattern history, once each, with only the last run at start, with a schedule that is a valid cron expression', () => {
+  it('hold the two purges, the removal of purged files, the export expiry, the audit partitions, the pattern history and the removal of kept chats, once each, with only the last run at start, with a schedule that is a valid cron expression', () => {
     const tasks = maintenanceTasks(depsWith(() => Promise.resolve(0)));
-    expect(tasks.map((task) => [task.name, task.schedule])).toEqual([['purge-deleted-investigations', '17 3 * * *'], ['remove-purged-files', '*/10 * * * *'], ['purge-deleted-patterns', '29 3 * * *'], ['expire-exports', '41 3 * * *'], ['audit-partitions', '23 2 * * *'], ['purge-pattern-history', '53 3 * * *']]);
+    expect(tasks.map((task) => [task.name, task.schedule])).toEqual([['purge-deleted-investigations', '17 3 * * *'], ['remove-purged-files', '*/10 * * * *'], ['purge-deleted-patterns', '29 3 * * *'], ['expire-exports', '41 3 * * *'], ['audit-partitions', '23 2 * * *'], ['purge-pattern-history', '53 3 * * *'], ['remove-kept-assistant-chats', '53 3 * * *']]);
     expect(tasks.filter((task) => task.runAtStart === true).map((task) => task.name)).toEqual(['audit-partitions']);
     expect(() => validateTasks(tasks)).not.toThrow();
   });
@@ -62,7 +63,7 @@ describe('purgeDeletedInvestigations', () => {
   });
 
   it('raises when the audit sink rejects an event, so the runner retries the task', async () => {
-    const deps: MaintenanceTaskDeps = { ...idleExportDeps(), ...HISTORY, store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => { await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION); return 1; } }, audit: { record: () => Promise.reject(new Error('the sink is down')) }, logger: createLogger({ write: () => undefined }) };
+    const deps: MaintenanceTaskDeps = { ...idleExportDeps(), ...HISTORY, store: { ...NO_KEPT_CHATS, ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredPatterns: () => Promise.resolve(0), purgeExpiredInvestigations: async (beforeDelete) => { await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION); return 1; } }, audit: { record: () => Promise.reject(new Error('the sink is down')) }, logger: createLogger({ write: () => undefined }) };
     await expect(purgeDeletedInvestigations(deps)).rejects.toThrow('the sink is down');
   });
 });
@@ -74,6 +75,7 @@ describe('purgeDeletedPatterns', () => {
     const deps: MaintenanceTaskDeps = {
       ...depsWith(() => Promise.resolve(0), audited, lines),
       store: {
+        ...NO_KEPT_CHATS,
         ensureAuditPartition: () => Promise.resolve(),
         purgeExpiredPatternHistory: () => Promise.resolve(0),
         purgeExpiredInvestigations: () => Promise.resolve(0),
@@ -95,7 +97,7 @@ describe('purgeDeletedPatterns', () => {
   it('raises when the audit sink rejects an event, so the runner retries the task', async () => {
     const deps: MaintenanceTaskDeps = {
       ...depsWith(() => Promise.resolve(0)),
-      store: { ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredInvestigations: () => Promise.resolve(0), purgeExpiredPatterns: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), 1) },
+      store: { ...NO_KEPT_CHATS, ensureAuditPartition: () => Promise.resolve(), purgeExpiredPatternHistory: () => Promise.resolve(0), purgeExpiredInvestigations: () => Promise.resolve(0), purgeExpiredPatterns: async (beforeDelete) => (await beforeDelete({ id: 'x', sourceId: 'demo' }, MEMORY_TRANSACTION), 1) },
       audit: { record: () => Promise.reject(new Error('the sink is down')) },
     };
     await expect(purgeDeletedPatterns(deps)).rejects.toThrow('the sink is down');
