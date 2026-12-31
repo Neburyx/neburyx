@@ -11,6 +11,7 @@ import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { changingRule } from '../testing/changing-rule.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { wholeViewsOf } from '../testing/source-access.js';
+import type { SwitchLook } from '../settings/switches.js';
 import { createExportService } from './export-service.js';
 import type { ShownReader } from './shown-reader.js';
 import { el, exportMapping, exportWebRoot, startExportRig, type ExportRig } from '../testing/export-rig.js';
@@ -60,8 +61,8 @@ const fileOf = async (rig: ExportRig, response: { json(): unknown }) => {
   return JSON.parse(bytes.toString('utf8')) as unknown;
 };
 
-async function rigOf(options: { readonly previewOn?: boolean; readonly available?: boolean; readonly widgets?: string[]; readonly grantsVersion?: () => number; readonly refusesEvents?: boolean } = {}) {
-  const rig = await startExportRig({ ...(options.refusesEvents === true ? { directAudit: true, failAudit: (action: string) => action === 'export.create' } : {}), extension: { name: 'summary', routeGroups: [] }, previewOn: options.previewOn ?? true, caseSummarizer: summarizer(options.available === undefined ? {} : { available: options.available }), widgets: options.widgets ?? ['W-1', 'W-2'], ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }) });
+async function rigOf(options: { readonly previewOn?: boolean; readonly available?: boolean; readonly widgets?: string[]; readonly grantsVersion?: () => number; readonly refusesEvents?: boolean; readonly switchLook?: SwitchLook } = {}) {
+  const rig = await startExportRig({ ...(options.refusesEvents === true ? { directAudit: true, failAudit: (action: string) => action === 'export.create' } : {}), extension: { name: 'summary', routeGroups: [] }, previewOn: options.previewOn ?? true, caseSummarizer: summarizer(options.available === undefined ? {} : { available: options.available }), widgets: options.widgets ?? ['W-1', 'W-2'], ...(options.switchLook === undefined ? {} : { switchLook: options.switchLook }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }) });
   const investigation = await rig.open();
   return { rig, id: investigation.id };
 }
@@ -365,6 +366,57 @@ describe('an export that includes the summary, made by a person something is hid
       expect(summary).not.toContain('The draft cites');
       expect(summary).not.toMatch(/Two widgets|No record is missing/u);
     }
+    await rig.stop();
+  });
+});
+
+describe('an export while the console has the AI case summary off', () => {
+  /** The summary is on for the first `looks` looks at the switch and off from then on. */
+  const offAfter = (looks: number): SwitchLook => {
+    let seen = 0;
+    return async () => (++seen > looks ? 'ai-off' : undefined);
+  };
+  const refusalsOf = (rig: ExportRig) => rig.events.filter((event) => event.action === 'export.create' && event.result === 'denied');
+
+  it('leaves the summary to the deployment’s settings where nobody signs in, whatever is saved', async () => {
+    const { rig, id } = await rigOf();
+    rig.store.readSettings = async () => ({ 'features.summary': { version: 2, value: false } });
+    expect((await rig.create(id, { ...two, summaryToken: tokenOf(id) })).statusCode).toBe(201);
+    await rig.stop();
+  });
+
+  it('refuses one that asks for the summary, gives no stored answer again, and still makes one without it', async () => {
+    let off = false;
+    const { rig, id } = await rigOf({ switchLook: async () => (off ? 'ai-off' : undefined) });
+    const body = { ...two, summaryToken: tokenOf(id) };
+    const key = 'export-summary-key-0001';
+    expect((await rig.create(id, body, key)).statusCode).toBe(201);
+    off = true;
+    for (const response of [await rig.create(id, body, key), await rig.create(id, body)]) expect([response.statusCode, response.json().error.details]).toEqual([403, { reason: 'summary-refused' }]);
+    expect(refusalsOf(rig)).toHaveLength(2);
+    expect((await rig.create(id, two)).statusCode).toBe(201);
+    await rig.stop();
+  });
+
+  it.each([1, 2])('makes no file when the switch goes off after %i looks, and records the refusal', async (looks) => {
+    const { rig, id } = await rigOf({ switchLook: offAfter(looks) });
+    const response = await rig.create(id, { ...two, summaryToken: tokenOf(id) });
+    expect([response.statusCode, response.json().error.details]).toEqual([403, { reason: 'summary-refused' }]);
+    expect(refusalsOf(rig)).toHaveLength(1);
+    expect(rig.events.filter((event) => event.action === 'export.create' && event.result !== 'denied')).toEqual([]);
+    await rig.stop();
+  });
+
+  it.each([0, 1, 2])('keeps nothing under the key when one look after %i says off, so the same key makes the file once the summary is on', async (looks) => {
+    let seen = 0;
+    const { rig, id } = await rigOf({ switchLook: async () => (++seen === looks + 1 ? 'ai-off' : undefined) });
+    const body = { ...two, summaryToken: tokenOf(id) };
+    const key = 'export-summary-key-0002';
+    const refused = await rig.create(id, body, key);
+    expect([refused.statusCode, refused.json().error.details]).toEqual([403, { reason: 'summary-refused' }]);
+    expect(rig.events.filter((event) => event.action === 'export.create' && event.result !== 'denied')).toEqual([]);
+    const made = await rig.create(id, body, key);
+    expect([made.statusCode, made.headers['idempotent-replay']]).toEqual([201, undefined]);
     await rig.stop();
   });
 });

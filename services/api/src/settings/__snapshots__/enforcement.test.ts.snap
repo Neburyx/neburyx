@@ -1,0 +1,23 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every route of an AI feature > says which feature it belongs to, so the console’s switch holds for it 1`] = `
+{
+  "ask": [
+    "POST /v1/ask",
+    "POST /v1/ask/continue",
+  ],
+  "assistant": [
+    "GET /v1/assistant/investigations/:id/thread",
+    "GET /v1/assistant/threads",
+    "GET /v1/investigations/:id/screenings/:screeningId",
+    "POST /v1/assistant/investigations/:id/thread/clear",
+    "POST /v1/assistant/threads/lookup",
+    "POST /v1/assistant/turns",
+  ],
+  "summary": [
+    "GET /v1/investigations/:id/draft/ai-notes",
+    "POST /v1/investigations/:id/draft/ai-notes",
+    "POST /v1/summary",
+  ],
+}
+`;

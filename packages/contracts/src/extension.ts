@@ -1,6 +1,7 @@
 import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
 import type { AdminLimitKey } from './admin-limits.js';
+import type { AiFeature } from './admin-settings.js';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
 import type { ReadRefsRequest } from './read-refs.js';
@@ -163,6 +164,10 @@ export interface ExtensionRequest {
   readonly principalName?: string;
   /** Whether the preview switch is on for this process, as decided at start-up; a route group that is not on refuses its calls. */
   readonly previewOn: boolean;
+  /** Set where the console's switch refuses the route though the deployment leaves it on, with why; `previewOn` is then false. */
+  readonly featureOff?: 'ai-off' | 'settings-unavailable';
+  /** Set where the console has the AI case summary off, so no drafted summary is taken or made. */
+  readonly summaryOff?: true;
   readonly traceId: string;
   /** The application's queued audit member: recording returns at once and does not report a failed write, which the application counts and logs. */
   readonly audit: AuditSink;
@@ -577,6 +582,8 @@ export interface ExtensionRoute {
   readonly oneDecision?: true;
   /** A route that may send events before its answer to a client that asked for a stream. Never together with `idempotent`: the application refuses to start. */
   readonly stream?: ExtensionRouteStream;
+  /** The AI feature the route belongs to, so that the application can hold it to the console's switch. */
+  readonly feature?: AiFeature;
   /** False when the feature of the route is switched off: the application then reads nothing of the request, as with the switch off, and the handler gives the refusal. Absent, the route is live. */
   readonly active?: () => boolean;
   /** A route a retry could repeat: the application requires an `Idempotency-Key`, runs the handler once per person and key, and replays its answer; `sourceOf` names the source the request is about. */

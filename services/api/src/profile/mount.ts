@@ -23,6 +23,8 @@ import { noteSourceOf } from '../identity/request-sources.js';
 import { policyAnswer } from '../registry/readable-sources.js';
 import { SOURCE_READ_AUDIT_ACTION } from '../graph/elements-reader.js';
 import type { RouteCatalogs } from '../registry/route-catalogs.js';
+import { createRequestSwitches, type RequestSwitches } from '../settings/request-switches.js';
+import type { SwitchLook } from '../settings/switches.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
 const downloadFileSchema = z.strictObject({ bytes: z.instanceof(Uint8Array), filename: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/), mediaType: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/) });
@@ -49,6 +51,8 @@ interface ExtensionIdempotency {
 export interface ExtensionMount {
   readonly idempotency?: ExtensionIdempotency;
   readonly previewOn: boolean;
+  /** What the console says of the AI features now; absent where no one can sign in, so nothing the console saved applies. */
+  readonly switchLook?: SwitchLook | undefined;
   readonly audit: AuditSink;
   readonly askClassifier: AskClassifier;
   readonly caseSummarizer: CaseSummarizer;
@@ -163,7 +167,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         handler: (request, replyOut) => keepingDecisions(async () => {
           const principal = principalOf(request);
           let body: unknown;
-          const live = mount.previewOn && route.active?.() !== false;
+          const deployed = mount.previewOn && route.active?.() !== false;
+          // looked at before anything of the request is read, and only for a route the deployment leaves on
+          const switches = deployed && route.feature !== undefined && mount.switchLook !== undefined ? await createRequestSwitches(mount.switchLook, route.feature, mount.audit, { actorId: principal.id, actorRole: principal.role, traceId: request.id }) : undefined;
+          const live = deployed && switches?.entry === undefined;
           // with the switch off, or the feature of the route off, the route group refuses before it reads the body, so a refusal is audited whatever the body is
           if (route.requestSchema !== undefined && live) {
             const parsedBody = route.requestSchema.safeParse(request.body);
@@ -246,8 +253,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           const gateForWork = (traceId: string, signal: AbortSignal): RequestGate =>
             currentGate(gateOf(principal, traceId, signal), { person: workPerson ?? (() => Promise.resolve(principal)), gateOf: (person) => gateOf(person, traceId, signal) });
           // nothing of the answer, a part of a stream or a stored one included, leaves for access the person no longer has
-          const release = mount.release?.of(request);
+          const personRelease = mount.release?.of(request);
+          const release = personRelease === undefined ? undefined : (switches?.release(personRelease) ?? personRelease);
           if (route.refusalAction !== undefined) release?.actsAs(route.refusalAction);
+          if (typeof request.body === 'object' && request.body !== null && 'summaryToken' in request.body) switches?.takesSummary();
           // a route that names the reason of lost access answers every change with it, and what a reveal shows is refused as access denied
           const answersDenied = (sourceId: string | undefined): void => release?.answersDenied(route.lostAccessReason, sourceId);
           const revealedSource = revealedSourceOf(principal);
@@ -276,6 +285,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               principalRole: principal.role,
               principalName: principal.displayName,
               previewOn: live,
+              ...(switches?.entry === undefined ? {} : { featureOff: switches.entry }),
+              ...(switches?.summaryOff === true ? { summaryOff: true as const } : {}),
               traceId: request.id,
               ...(maskWasRaised(request) ? { maskRaised: true } : {}),
               ...(revealValues === undefined ? {} : { revealValues }),
@@ -286,7 +297,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               },
               audit: mount.audit,
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
-              caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),
+              caseSummarizer: summarizerFor(switches, mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer)),
               signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal,
               ...(mount.signText === undefined ? {} : { signText: mount.signText }),
               ...gate,
@@ -320,7 +331,12 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           try {
             const handle = () => route.handler(emit === undefined ? build() : streamedRequest(build(), emit, delivered));
             reply = await (route.oneDecision === true ? underOneDecision(handle) : handle());
+            // nothing of the answer leaves for a feature that was switched off while it was made
+            await switches?.stillOn();
           } catch (error) {
+            // what the handler made of a switched-off feature is answered as the refusal it was
+            const switched = switches?.refusal();
+            if (switched !== undefined) throw switched;
             const refusal = parseExtensionRefusal(error);
             // the application's own tools throw its errors: they keep their code
             if (refusal === undefined && error instanceof AppError) throw error;
@@ -422,7 +438,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
                     shownUnderRestriction: (stored: unknown, under: ReplayedUnder) =>
                       restricted === 'facts' ? Promise.resolve(true) : (idempotency.stillShown?.({ traceId: request.id, principal, sourceId, signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal }, under, restricted(body, stored)) ?? Promise.resolve(false)),
                   }),
-              onReplay: replayDelivery({ sink: idempotency.replayAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
+              onReplay: async () => {
+                await switches?.stillOn();
+                await replayDelivery({ sink: idempotency.replayAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId })();
+              },
               onRefused: replayRefusal({ sink: idempotency.refusalAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
             },
             async () => {
@@ -445,6 +464,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
     }
   }
 }
+
+const summarizerFor = (switches: RequestSwitches | undefined, base: CaseSummarizer): CaseSummarizer => switches?.summarizer(base) ?? base;
 
 const policyMasksOf = (policy: PolicyProvider, principal: Principal) => async (): Promise<boolean> => !hasRevealPermit(principal) && masksByPolicy(policy, principal);
 
@@ -503,7 +524,7 @@ function extensionRefusalOf(error: unknown): unknown {
   if (error.code === 'CONFLICT') return (error.details as { readonly reason?: unknown } | undefined)?.reason === 'read-access-changed' ? new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }) : error;
   if (error.code === 'UNAUTHENTICATED') return new ExtensionRefusal({ code: 'UNAUTHENTICATED' });
   if (error.code === 'NOT_FOUND') return new ExtensionRefusal({ code: 'NOT_FOUND' });
-  if (error.code === 'ACCESS_DENIED') return new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+  if (error.code === 'ACCESS_DENIED') return (error.details as { readonly reason?: unknown } | undefined)?.reason === 'ai-off' ? new ExtensionRefusal({ code: 'ACCESS_DENIED', reason: 'ai-off', audited: true }) : new ExtensionRefusal({ code: 'ACCESS_DENIED' });
   return error;
 }
 

@@ -31,6 +31,7 @@ import { gateLoggerInto, testSourceGate } from './source-gate.js';
 import { makeWebRoot } from './web-root.js';
 import { versionedPolicy } from './versioned-policy.js';
 import type { WatchlistRegistry } from '../watchlists/registry.js';
+import type { SwitchLook } from '../settings/switches.js';
 
 export const exportWebRoot = makeWebRoot();
 
@@ -174,6 +175,8 @@ export interface ExportRigOptions {
   /** The sign-in code and the server settings, for the tests of what a request under a session must show. */
   readonly signIn?: { readonly identity: ProfileExtension; readonly server: ServerSettings };
   readonly previewOn?: boolean;
+  /** What the console says of the AI features, in place of a saved settings table. */
+  readonly switchLook?: SwitchLook;
   readonly caseSummarizer?: CaseSummarizer;
   /** In place of the classifier the extension brings. */
   readonly askClassifier?: AskClassifier;
@@ -287,6 +290,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     ...options.signIn,
     ...(options.signingKey === undefined ? {} : { signingKey: options.signingKey }),
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),
+    ...(options.switchLook === undefined ? {} : { switchLook: options.switchLook }),
     ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }),
     ...(options.watchlists === undefined ? {} : { watchlists: options.watchlists }),
   });

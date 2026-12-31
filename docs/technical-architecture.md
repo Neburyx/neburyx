@@ -1608,7 +1608,7 @@ The `ee/` code loads when a provider key is set and at least one of Ask, the sum
 | Setting | Effect |
 |---|---|
 | `NEBURYX_ASK_API_KEY` or `NEBURYX_ASK_API_KEY_FILE` (one of the two) | Names the provider key. Without either, Ask, the summary and the assistant do not start; the agent can. |
-| `NEBURYX_ASK_ENABLED`, `NEBURYX_SUMMARY_ENABLED`, `NEBURYX_ASSISTANT_ENABLED` | `on`, `off` or empty (empty is on). Read only when a provider key is set. Any other value stops the start (`<NAME> must be on or off`, never repeating the value). With no provider key the three are ignored, even a bad value. |
+| `NEBURYX_ASK_ENABLED`, `NEBURYX_SUMMARY_ENABLED`, `NEBURYX_ASSISTANT_ENABLED` | `on`, `off` or empty (empty is on). Read only when a provider key is set. `off` pins the feature off; where one is left on and people sign in, the console can turn it off without a restart, and the saved choice is read on each request. Any other value stops the start (`<NAME> must be on or off`, never repeating the value). With no provider key the three are ignored, even a bad value. |
 | `NEBURYX_ASK_MAPPING_FOLDER` | Absolute path of the operator's Ask folder. Required when Ask is on. |
 | `NEBURYX_SUMMARY_TOKEN_KEY_FILE` | Needed for the summary to be available (see "Case summary"). A missing key does not stop the start. |
 | `NEBURYX_AI_MAX_SLOT_SHARE` | Share of read slots AI reads may hold, above 0 and up to 1, default 0.5. |

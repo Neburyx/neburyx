@@ -18,6 +18,7 @@ import { el, startExportRig, widget as widgetRow } from './export-rig.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { typologyFile } from './assistant-turns.js';
 import type { WatchlistRegistry } from '../watchlists/registry.js';
+import type { SwitchLook } from '../settings/switches.js';
 
 /** The events the AI routes write as the delivery of an answer: the ones a selective failure rejects. */
 export const DELIVERY_ACTIONS: readonly string[] = [
@@ -193,6 +194,8 @@ export interface DeliveryRigOptions {
   readonly secondSource?: boolean;
   /** The types a policy may name for the mapping. */
   readonly declaredTypesOf?: DeclaredTypesOf;
+  /** What the console says of the AI features; without it nothing was saved. */
+  readonly switchLook?: SwitchLook;
   /** More of the first entity type's mapping. */
   readonly widgetMapping?: Readonly<Record<string, unknown>>;
   /** The approved lists a screening compares against; none without it. */
@@ -349,6 +352,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     extension,
     previewOn: true,
     directAudit: true,
+    ...(options.switchLook === undefined ? {} : { switchLook: options.switchLook }),
     ...(options.secondSource === true ? { secondSource: true } : {}),
     ...(options.principals === undefined ? {} : { principals: options.principals }),
     ...(options.policy === undefined ? {} : { policy: options.policy }),

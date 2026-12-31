@@ -70,6 +70,8 @@ interface CreateExportCall {
   readonly signal?: AbortSignal;
   /** Asked right before the file is kept, inside the transaction that keeps it. */
   readonly beforeWrite?: () => Promise<void>;
+  /** Whether the AI case summary is still on where the console can turn it off; a file that holds one is not made once it is not. */
+  readonly summaryStillOn?: () => Promise<boolean>;
 }
 
 interface ExportDownload {
@@ -471,16 +473,27 @@ export function createExportService(deps: Deps): ExportService {
         return { format, filename: exportFilename(format, exportedAt), header };
       }
       let included: ReturnType<typeof renderSummary> | undefined;
+      let switchedOff = false;
+      const lookAtSwitch = async (): Promise<void> => {
+        switchedOff = call.summaryStillOn !== undefined && !(await call.summaryStillOn());
+        if (switchedOff) throw new AppError('ACCESS_DENIED', { reason: 'summary-refused' });
+      };
+      // the refusal says nothing of which check failed
+      const recordSummaryRefused = (error: unknown): Promise<void> => recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: error instanceof AppError && error.code === 'ACCESS_DENIED' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
       if (request.summaryToken !== undefined) {
         try {
+          await lookAtSwitch();
           included = renderSummary({ ...call, request }, { policyVersion, restricted: facts.restricted }, read);
         } catch (error) {
-          // the refusal says nothing of which check failed
-          await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: error instanceof AppError && error.code === 'ACCESS_DENIED' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
+          await recordSummaryRefused(error);
           throw error;
         }
       }
-      return keep(call, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash, policyVersion }, {
+      const held: CreateExportCall = included === undefined ? call : { ...call, beforeWrite: async () => {
+        await call.beforeWrite?.();
+        await lookAtSwitch();
+      } };
+      const kept = keep(held, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash, policyVersion }, {
         kind: 'view',
         format,
         bytes: exportBytesOf(format, sourceId, exportedAt, facts, read, included?.section),
@@ -491,6 +504,10 @@ export function createExportService(deps: Deps): ExportService {
         named: namedElementsOf(read.nodes, read.edges, { supports: format === 'json' }),
         restricted: facts.restricted,
         detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields, ...(included === undefined ? {} : { summary: { runId: included.runId, kept: included.kept, dropped: included.dropped } }) },
+      });
+      return kept.catch(async (error: unknown) => {
+        if (switchedOff) await recordSummaryRefused(error);
+        throw error;
       });
     },
 

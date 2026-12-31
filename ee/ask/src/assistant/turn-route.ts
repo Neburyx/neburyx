@@ -658,7 +658,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     if (body.summaryToken !== undefined) {
       // opened before anything is read or sent: a token that does not open ends the turn here, whatever the cause
       const policyVersion = await sourceVersionNow(request, body.sourceId);
-      summary = policyVersion === undefined ? undefined : openAttachment(options.summaryKeys?.(), body.summaryToken, { sourceId: body.sourceId, investigationId: body.investigationId, actorId: request.principalId, policyVersion, now: (options.now ?? Date.now)() });
+      summary = policyVersion === undefined ? undefined : openAttachment(request.summaryOff === true ? undefined : options.summaryKeys?.(), body.summaryToken, { sourceId: body.sourceId, investigationId: body.investigationId, actorId: request.principalId, policyVersion, now: (options.now ?? Date.now)() });
       if (summary === undefined) return summaryInvalid();
     }
     const listing = patterns === undefined ? undefined : await patterns(body.sourceId);

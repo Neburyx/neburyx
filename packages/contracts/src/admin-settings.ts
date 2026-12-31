@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** The AI features a deployment and the console can turn off. */
+export type AiFeature = 'ask' | 'summary' | 'assistant';
+
 /** Every setting the console can hold, with the schema of its value: a new key is added here. */
 export const SETTING_VALUE_SCHEMAS = {
   'features.ask': z.boolean(),

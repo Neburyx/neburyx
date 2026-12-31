@@ -1,10 +1,8 @@
-import { SETTING_KEYS, type AdminSetting, type AiStatusResponse, type SettingBlocker, type SettingKey } from '@neburyx/contracts';
+import { SETTING_KEYS, type AiFeature, type AdminSetting, type AiStatusResponse, type SettingBlocker, type SettingKey } from '@neburyx/contracts';
 import type { SavedSettings } from '../db/settings-repository.js';
 import type { AiEnablement } from '../profile/ai-enablement.js';
 
-type AiFeature = 'ask' | 'summary' | 'assistant';
-
-const FEATURE_OF: Readonly<Record<SettingKey, AiFeature>> = {
+export const FEATURE_OF: Readonly<Record<SettingKey, AiFeature>> = {
   'features.ask': 'ask',
   'features.summary': 'summary',
   'features.assistant': 'assistant',

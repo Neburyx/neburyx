@@ -117,6 +117,7 @@ import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type 
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute, RouteCapability } from './permissions.js';
 import { ADMIN_SETTINGS_URL, mountSettingsRoutes } from './settings/routes.js';
+import { createSwitchLook, type SwitchLook } from './settings/switches.js';
 import type { AiEnablement } from './profile/ai-enablement.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
 import type { SourceTester } from './source-test/tester.js';
@@ -136,6 +137,8 @@ export interface AppOptions {
   readonly agentOnly?: boolean | undefined;
   /** What the environment says of the AI features; absent, a provider is configured where the extension serves them, and none is pinned. */
   readonly aiEnablement?: AiEnablement | undefined;
+  /** What the console says of the AI features. Absent, it is read from the store where people sign in, and nothing the console saved applies elsewhere. */
+  readonly switchLook?: SwitchLook | undefined;
   /** Why the agent is not available where no extension is loaded: the build has none, or the agent is switched off; absent, the status names no agent. */
   readonly agentUnavailable?: 'switched off' | 'not in this build' | undefined;
   /** Where the events of the pattern history are handed to be written; absent, the store writes each at once and an event it cannot write is dropped. */
@@ -519,6 +522,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   const mapping: MappingModel = options.mapping ?? { sources: [] };
+  // what the console saved applies only where people sign in; elsewhere the deployment's settings alone decide
+  const signInHere = identity !== undefined && identityModeOf(mapping) !== 'none';
+  const switchLook = options.switchLook ?? (signInHere && options.extension !== undefined ? createSwitchLook(options.store, options.logger) : undefined);
   const limiter = options.limiter ?? createRequestLimiter();
   app.addHook('onClose', async () => limiter.close());
   const referenceKeys = options.referenceKeys ?? deriveReferenceKeys(randomBytes(32));
@@ -583,7 +589,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const principal = principalOf(request);
     return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(principal.id, body.data.preferences, beforeWriteOf(request)) });
   });
-  app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(configuredAi()));
+  app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(await currentAi()));
 
   const evidencePackStatus = (): EvidencePackStatus => {
     const seams = options.seams ?? communitySeams();
@@ -661,6 +667,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     mountSignInRoutes(app, options.extension, clientAddressFor, signalOf);
     mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
+      switchLook,
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,
       askClassifier: (options.seams ?? communitySeams()).askClassifier ?? communityAskClassifier,
       caseSummarizer: (options.seams ?? communitySeams()).caseSummarizer ?? communityCaseSummarizer,
@@ -809,8 +816,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   /** What the AI features can do as the environment and the extension have them. */
   const configuredAi = () => options.extension?.aiAvailability?.() ?? { ask: { available: false as const }, summary: { available: false as const }, assistant: { available: false as const }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false as const, reason: options.agentUnavailable } }) };
+  /** The same as the console leaves it, read for each answer. */
+  const currentAi = async () => {
+    const configured = configuredAi();
+    if (switchLook === undefined) return configured;
+    const off = await Promise.all((['ask', 'summary', 'assistant'] as const).map(async (feature) => (configured[feature].available && (await switchLook([feature])) !== undefined ? feature : undefined)));
+    return { ...configured, ...Object.fromEntries(off.filter((feature) => feature !== undefined).map((feature) => [feature, { available: false as const }])) };
+  };
   mountSettingsRoutes(app, {
-    signIn: identity !== undefined && identityModeOf(mapping) !== 'none',
+    signIn: signInHere,
     seams: options.seams ?? communitySeams(),
     logger: options.logger,
     store: options.store,
@@ -1178,9 +1192,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const principal = principalOf(request);
         const stored = await options.store.readInvestigation(params.data.id, principal.id);
         if (stored === undefined) throw new AppError('NOT_FOUND');
+        const summaryLook = body.data.kind !== 'table-csv' && body.data.summaryToken !== undefined ? switchLook : undefined;
+        let switchedOff = false;
+        const summaryStillOn = summaryLook === undefined ? undefined : async (): Promise<boolean> => {
+          const on = (await summaryLook(['summary'])) === undefined;
+          switchedOff ||= !on;
+          return on;
+        };
+        const create = (look = summaryStillOn) => exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request), beforeWrite: beforeWriteOf(request), ...(look === undefined ? {} : { summaryStillOn: look }) });
+        // with the summary switched off the request is refused as it arrives: no stored answer is given again for it, and nothing is kept under its key
+        if (summaryStillOn !== undefined && !(await summaryStillOn())) {
+          // held to the answer just given, so a second look cannot make the file of a request that is refused
+          await create(() => Promise.resolve(false));
+          throw new AppError('ACCESS_DENIED', { reason: 'summary-refused' });
+        }
         const answer = await keepingDecisions(() => runOnce(
           { store: options.store, policy: seams.policy, declaredTypesOf: options.declaredTypesOf },
-          { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, stored.investigation.sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), ...keyedLooksOf(request), commits: true, shownUnderRestriction: async (response, under) => {
+          { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, stored.investigation.sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), ...keyedLooksOf(request), lookRefused: () => release.of(request).refused() || switchedOff, commits: true, shownUnderRestriction: async (response, under) => {
             const made = createExportResponseSchema.safeParse(response);
             // the header of a picture states how many items are shown; a file's record is told again only while everything the file names still comes back
             if (!made.success || made.data.format === 'png') return false;
@@ -1191,7 +1219,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             return (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined;
           }, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }), onRefused: replayRefusal({ sink: seams.audit, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
           async () => {
-            const made = await exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request), beforeWrite: beforeWriteOf(request) });
+            const made = await create();
             return { statusCode: 201, body: { ...createExportResponseSchema.parse(made), ...answerTagsFor(principal, stored.investigation.sourceId) }, replayed: false };
           },
           (error) => (error instanceof AppError ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),

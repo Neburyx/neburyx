@@ -51,4 +51,26 @@ describe('the settings of the console', () => {
     expect(body.items[0]).toMatchObject({ version: 13, saved: true, origin: 'console' });
   });
 
+  it.each(MODES)('hold on the server from the next request after they are saved, in %s', async (mode) => {
+    const site = await install(mode);
+    const person = await site.signIn(site.people.first);
+    await site.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [person.userId]);
+    const threads = { method: 'GET', url: '/v1/assistant/threads' } as const;
+    const assistantStatus = async () => (await site.call(person, { method: 'GET', url: '/v1/ai/status' })).json().assistant.available as boolean;
+    const save = (version: number, value: boolean) => site.sql("INSERT INTO settings (key, version, value, updated_by, updated_at) VALUES ('features.assistant', $1::integer, $2::jsonb, $3, now())", [version, String(value), person.userId]);
+    const before = await site.call(person, threads);
+    expect(before.statusCode, before.body).toBe(200);
+    const availableBefore = await assistantStatus();
+
+    await save(2, false);
+    const refused = await site.call(person, threads);
+    expect([refused.statusCode, refused.json().error.details]).toEqual([403, { reason: 'ai-off' }]);
+    expect(await assistantStatus()).toBe(false);
+    const events = await site.sql("SELECT detail FROM audit_events WHERE actor_id = $1 AND action = 'ai.route_refused'", [person.userId]);
+    expect(events).toHaveLength(1);
+
+    await save(3, true);
+    expect((await site.call(person, threads)).statusCode).toBe(200);
+    expect(await assistantStatus()).toBe(availableBefore);
+  });
 });
