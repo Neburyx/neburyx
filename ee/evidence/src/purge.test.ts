@@ -70,7 +70,8 @@ async function rig(options: { rows: Row[]; claimError?: { code: string; message?
   return { directory, calls, events, transactions, released, candidates, logs, deps: { pool, audit, directory, logger, now: () => NOW }, client };
 }
 
-const row = (packId: string, overrides: Partial<Row> = {}): Row => ({ pack_id: packId, source_id: 'alpha', investigation_id: 'investigation-1', storage_key: `${packId}.zip`, size_bytes: 4, created_at: new Date('2026-01-01T00:00:00Z'), ...overrides });
+const INVESTIGATION = '6f1c2a4e-9b3d-4c5e-8f70-1a2b3c4d5e6f';
+const row = (packId: string, overrides: Partial<Row> = {}): Row => ({ pack_id: packId, source_id: 'alpha', investigation_id: INVESTIGATION, storage_key: `${packId}.zip`, size_bytes: 4, created_at: new Date('2026-01-01T00:00:00Z'), ...overrides });
 const exists = async (directory: string, name: string): Promise<boolean> => readFile(join(directory, name)).then(() => true, () => false);
 
 describe('purgeExpiredPacks', () => {
@@ -156,10 +157,17 @@ describe('purgeExpiredPacks', () => {
     expect(held.logs).toContain('evidence_pack.purge_unmatched');
   });
 
+  it('removes a pack whose investigation is no UUID, with an event that names none', async () => {
+    const held = await rig({ rows: [row('pack-1', { investigation_id: 'inv-1' })], files: { 'pack-1.zip': 'abcd' } });
+    expect(await purgeExpiredPacks(held.deps, 30)).toEqual({ purged: 1, unmatched: 0 });
+    expect(held.events).toHaveLength(1);
+    expect(held.events[0]).not.toHaveProperty('investigationId');
+  });
+
   it('writes the event through the transaction, deletes, commits, then removes the file, with the cutoff of the run', async () => {
     const held = await rig({ rows: [row('pack-1')], files: { 'pack-1.zip': 'abcd' } });
     expect(await purgeExpiredPacks(held.deps, 30)).toEqual({ purged: 1, unmatched: 0 });
-    expect(held.events).toEqual([{ actorId: 'system', actorRole: 'system', action: 'evidence.pack.purge', traceId: 'purge', result: 'success', sourceId: 'alpha', investigationId: 'investigation-1', resourceType: 'evidence_pack', resourceRef: 'pack-1' }]);
+    expect(held.events).toEqual([{ actorId: 'system', actorRole: 'system', action: 'evidence.pack.purge', traceId: 'purge', result: 'success', sourceId: 'alpha', investigationId: INVESTIGATION, resourceType: 'evidence_pack', resourceRef: 'pack-1' }]);
     expect(held.transactions).toEqual([held.client]);
     expect(held.calls.filter((call) => call !== 'release')).toEqual(['BEGIN', 'SELECT * FROM public.evidence_packs_claim', 'audit', 'SELECT * FROM public.evidence_packs_purge', 'COMMIT']);
     expect(held.candidates[0]?.[0]).toEqual(new Date(NOW.getTime() - 30 * DAY_MS));

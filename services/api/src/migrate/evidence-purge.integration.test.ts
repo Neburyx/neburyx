@@ -51,11 +51,11 @@ async function fresh(): Promise<{ database: TestDatabase; directory: string }> {
   return { database, directory };
 }
 
-async function store(database: TestDatabase, directory: string, packId: string, createdAtUtc: string, sourceId = 'alpha') {
+async function store(database: TestDatabase, directory: string, packId: string, createdAtUtc: string, sourceId = 'alpha', investigationId = 'inv-1') {
   const sample = await createSamplePack();
   const pool = testPool(database.appUrl);
   try {
-    await createLocalEvidencePackStore({ directory, db: pool }).append({ packId, investigationId: 'inv-1', sourceId, createdBy: 'person-1', createdAtUtc, sha256: sample.sha256, sourceIdentityHash: 'c'.repeat(64), policyVersion: '7' }, [sample.bytes]);
+    await createLocalEvidencePackStore({ directory, db: pool }).append({ packId, investigationId, sourceId, createdBy: 'person-1', createdAtUtc, sha256: sample.sha256, sourceIdentityHash: 'c'.repeat(64), policyVersion: '7' }, [sample.bytes]);
   } finally {
     await pool.end();
   }
@@ -563,6 +563,25 @@ describe('the purge task through the job runner', () => {
       expect(await eventCount(database)).toBe(1);
       expect(await rows(database.ownerUrl, 'SELECT pack_id FROM evidence_packs')).toEqual([{ pack_id: 'pack-new' }]);
       expect(await exists(join(directory, 'pack-new.zip'))).toBe(true);
+    } finally {
+      await stopApi(result);
+    }
+  });
+
+  it('names the investigation on the event where its ID is a UUID, and removes the pack whose ID is not', async () => {
+    const { database, directory } = await fresh();
+    const investigation = randomUUID();
+    const old = new Date(Date.now() - 400 * DAY_MS).toISOString();
+    await store(database, directory, 'pack-uuid', old, 'alpha', investigation);
+    await store(database, directory, 'pack-text', old);
+    const { result } = await launch(database, directory, { retention: 30 });
+    try {
+      await rows(database.ownerUrl, 'SELECT graphile_worker.add_job($1, $2::json)', ['purge-expired-evidence-packs', '{}']);
+      await vi.waitFor(async () => expect(await count(database)).toBe(0), WAIT);
+      expect(await rows(database.ownerUrl, `SELECT resource_ref, investigation_id FROM audit_events WHERE action = 'evidence.pack.purge' ORDER BY resource_ref`)).toEqual([
+        { resource_ref: 'pack-text', investigation_id: null },
+        { resource_ref: 'pack-uuid', investigation_id: investigation },
+      ]);
     } finally {
       await stopApi(result);
     }
