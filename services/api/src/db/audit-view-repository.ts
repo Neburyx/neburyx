@@ -1,0 +1,110 @@
+import type pg from 'pg';
+import { ANONYMOUS_ACTOR_ID, type AuditResult } from '@neburyx/contracts';
+
+/** What decides which events a person may see. It is applied in the query, so an event left out is never counted or paged over. */
+interface AuditViewScope {
+  /** The sources the person may see events of. */
+  readonly sourceIds: readonly string[];
+  /** The actions whose successful and partial events name only an investigation that was checked for the person who acted. */
+  readonly checkedActions: readonly string[];
+  /** The actions whose events are shown although they name no source and no investigation. */
+  readonly sourcelessActions: readonly string[];
+}
+
+/** Where an event stands in the newest-first order. `at` keeps the microseconds the database stores. */
+export interface AuditViewPosition {
+  readonly at: string;
+  readonly id: string;
+}
+
+export interface AuditViewQuery extends AuditViewScope {
+  /** The start of the range, included, and its end, not included. */
+  readonly since: string;
+  readonly before: string;
+  readonly after: AuditViewPosition | undefined;
+  readonly limit: number;
+}
+
+export interface StoredAuditView {
+  readonly id: string;
+  readonly at: string;
+  readonly actorId: string;
+  /** None where no account has the actor's id. */
+  readonly actorName: string | null;
+  readonly actorRole: string | null;
+  readonly action: string;
+  readonly result: AuditResult;
+  readonly sourceId: string | null;
+  readonly resourceType: string | null;
+  readonly resourceRef: string | null;
+  /** The case reference of the event's investigation, only while it is live on the event's source. */
+  readonly caseRef: string | null;
+  /** Whether the resource is an investigation that is live on the event's source. */
+  readonly resourceIsLive: boolean;
+}
+
+export interface AuditViewStore {
+  listTrailEvents(query: AuditViewQuery): Promise<readonly StoredAuditView[]>;
+}
+
+// an investigation is named by its own column or as the resource of the event
+const NAMES_RESOURCE = `(e.resource_type IS NOT DISTINCT FROM 'investigation' AND e.resource_ref IS NOT NULL)`;
+
+const VISIBLE = `
+  (
+    (e.source_id = ANY($3::text[])
+      AND (i.id IS NULL OR i.deleted_at IS NOT NULL OR i.source_id = ANY($3::text[]))
+      AND (r.id IS NULL OR r.deleted_at IS NOT NULL OR r.source_id = ANY($3::text[]))
+      AND ((e.action = ANY($4::text[]) AND e.result IN ('success', 'partial'))
+        OR ((e.investigation_id IS NULL OR (i.id IS NOT NULL AND i.deleted_at IS NULL AND i.source_id = e.source_id))
+          AND (NOT ${NAMES_RESOURCE} OR (r.id IS NOT NULL AND r.deleted_at IS NULL AND r.source_id = e.source_id)))))
+    OR (e.source_id IS NULL AND e.investigation_id IS NULL AND NOT ${NAMES_RESOURCE} AND e.action = ANY($5::text[])
+      -- a viewer, and a person with no role, can be refused in a way that tells a configured source from another
+      AND (e.action <> 'access.denied' OR e.actor_id = $6::uuid OR e.actor_role IN ('administrator', 'investigator', 'system')))
+  )`;
+
+const READ = `
+  SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.result, e.source_id, e.resource_type, e.resource_ref,
+    CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
+    COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live
+  FROM audit_events e
+  LEFT JOIN users u ON u.id = e.actor_id
+  LEFT JOIN investigations i ON i.id = e.investigation_id
+  LEFT JOIN investigations r ON e.resource_type = 'investigation' AND r.id::text = e.resource_ref
+  WHERE e.at >= $1::timestamptz AND e.at < $2::timestamptz AND ${VISIBLE}
+    AND ($7::timestamptz IS NULL OR (e.at, e.id) < ($7::timestamptz, $8::uuid))
+  ORDER BY e.at DESC, e.id DESC
+  LIMIT $9`;
+
+interface Row {
+  readonly id: string;
+  readonly at: string;
+  readonly actor_id: string;
+  readonly display_name: string | null;
+  readonly actor_role: string | null;
+  readonly action: string;
+  readonly result: AuditResult;
+  readonly source_id: string | null;
+  readonly resource_type: string | null;
+  readonly resource_ref: string | null;
+  readonly case_ref: string | null;
+  readonly resource_is_live: boolean;
+}
+
+export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Promise<readonly StoredAuditView[]> {
+  const { rows } = await pool.query<Row>(READ, [query.since, query.before, query.sourceIds, query.checkedActions, query.sourcelessActions, ANONYMOUS_ACTOR_ID, query.after?.at ?? null, query.after?.id ?? null, query.limit]);
+  return rows.map((row) => ({
+    id: row.id,
+    at: row.at,
+    actorId: row.actor_id,
+    actorName: row.display_name,
+    actorRole: row.actor_role,
+    action: row.action,
+    result: row.result,
+    sourceId: row.source_id,
+    resourceType: row.resource_type,
+    resourceRef: row.resource_ref,
+    caseRef: row.case_ref,
+    resourceIsLive: row.resource_is_live,
+  }));
+}

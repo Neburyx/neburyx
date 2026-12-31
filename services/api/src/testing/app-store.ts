@@ -275,6 +275,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
     readInvestigationSourceId: (id, ownerId) => Promise.resolve(investigations.find((candidate) => candidate.id === id && candidate.ownerId === ownerId)?.sourceId),
     readInvestigation: (id, ownerId, alikeFor) => storedOf(id, liveOf(id, ownerId), alikeFor),
+    // the projection is SQL, so it is tested over a real database; here a test sets the rows
+    listTrailEvents: () => Promise.resolve([]),
     readOversightTarget: (id) => {
       const row = investigations.find((candidate) => candidate.id === id && !deletedAt.has(id));
       return Promise.resolve(row === undefined ? undefined : { ownerId: row.ownerId, sourceId: row.sourceId });

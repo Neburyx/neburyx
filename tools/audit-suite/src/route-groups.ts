@@ -35,6 +35,7 @@ export const ROUTE_GROUPS = {
   'source reads': {
     calls: 'source-routes.integration.test.ts',
     rows: [
+      'GET /v1/admin/audit',
       'GET /v1/admin/sources',
       'GET /v1/sources',
       'GET /v1/sources/:id/profile',

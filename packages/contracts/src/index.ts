@@ -45,6 +45,7 @@ export { ICON_KEYS, MAX_STYLE_LABEL, PII_CLASSES, PRESET_TEMPLATES, STYLE_EFFECT
 export type { IconKey, PiiClass, PresetTemplate, StyleEffectKind, StyleOperator, StyleTone } from './mapping.js';
 export { addressable, addressableTextOfAtMost } from './addressable-text.js';
 export { ADMIN_SOURCES_LIMIT, adminSourcesQuerySchema, adminSourceSchema, adminSourcesResponseSchema, type AdminSource, type AdminSourcesResponse } from './admin-sources.js';
+export { ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, adminAuditEventSchema, adminAuditQuerySchema, adminAuditResponseSchema, type AdminAuditEvent, type AdminAuditResponse } from './admin-audit.js';
 export { SOURCE_STATES, demoCaseSchema, lastTestSchema, mappingSummarySchema, sourceStateSchema, sourceSummaryFieldsSchema, sourceSummarySchema, sourcesResponseSchema } from './sources.js';
 export type { DemoCase, LastTest, SourceState, SourceSummary, SourcesResponse } from './sources.js';
 export { BIND_KEYS, MAX_PROPERTY_LABEL, MAX_PROPERTY_UNIT, derivedRuleProfileSchema, entityTypeProfileSchema, presetProfileSchema, relationshipTypeProfileSchema, sourceProfileSchema, styleEffectSchema, styleRuleProfileSchema } from './profile.js';

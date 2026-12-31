@@ -68,8 +68,9 @@ import { asksForJsonOnly, REFUSAL_PAGE_CSP, refusalPage } from './source-links/r
 import { createSourceLinkService } from './source-links/source-link-service.js';
 import { createSearchService } from './search/search-service.js';
 import { createInvestigationService } from './investigations/investigation-service.js';
-import { adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
+import { adminAuditQuerySchema, adminAuditResponseSchema, adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
 import { adminRow } from './registry/admin-projection.js';
+import { createAuditView } from './audit/admin-view.js';
 import { adminPage } from './registry/admin-page.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
@@ -418,7 +419,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources') reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -748,6 +749,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
     const page = items.map((item) => adminRow(item, mapping.sources.find(({ id }) => id === item.id), counts?.get(item.id)));
     return adminSourcesResponseSchema.parse({ items: page, nextCursor });
+  });
+
+  app.get('/v1/admin/audit', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const principal = principalOf(request);
+    const seams = options.seams ?? communitySeams();
+    const action = 'access.denied';
+    // The local workspace principal has the Administrator role too, but it has no signed-in person.
+    if (identity === undefined || identityModeOf(mapping) === 'none' || principal.grantsVersion === undefined) {
+      await seams.audit.record({ actorId: principal.id, actorRole: principal.role, action, result: 'denied', traceId: request.id }).catch(() => undefined);
+      throw new AppError('ACCESS_DENIED');
+    }
+    await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
+    const query = adminAuditQuerySchema.safeParse(request.query);
+    if (!query.success) throw new AppError('INVALID_REQUEST');
+    const read = createAuditView({ cursors: listCursors, store: options.store, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: readAuditOf(seams), logger: options.logger, clock: Date.now });
+    return adminAuditResponseSchema.parse(await read({ principal, traceId: request.id, ...query.data, confirm: beforeWriteOf(request) }));
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

@@ -1,5 +1,6 @@
 import { createPatternStore, type PatternStore } from './db/patterns-repository.js';
 import { createPreferenceStore, type PreferenceStore } from './db/preferences-repository.js';
+import { listTrailEvents, type AuditViewStore } from './db/audit-view-repository.js';
 import { createLookupApprovalStore, type LookupApprovalStore } from './db/lookup-approvals-repository.js';
 import type { AuditRetention, IdentityMode, ReadyChecks } from '@neburyx/contracts';
 import { createPool } from './db/pool.js';
@@ -27,7 +28,7 @@ import type { EffectiveRules } from './mapping/type-rules.js';
 import type { Deployment } from './identity/identity.js';
 import type { Principal } from './seams/seams.js';
 
-export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore {
+export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore, AuditViewStore {
   /**
    * Writes the first rows with this identity mode, and refuses a database that stores another one. This write and the ones below that take a `condition` ask it of the recorded type rules
    * in their own transaction, and write nothing where it throws.
@@ -168,6 +169,7 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     ...createPatternStore(pool),
     ...createPreferenceStore(pool),
     ...createLookupApprovalStore(pool),
+    listTrailEvents: (query) => listTrailEvents(pool, query),
     readInvestigation: (id, ownerId, alikeFor) => readInvestigation(pool, id, ownerId, alikeFor),
     readOversightTarget: (id) => readOversightTarget(pool, id),
     readForOversight: (id) => readForOversight(pool, id),

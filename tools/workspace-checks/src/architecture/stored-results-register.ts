@@ -24,8 +24,8 @@ const TABLES: Readonly<Record<string, TableRow>> = {
   evidence_packs: stores('evidence packs', 'pack list'),
   evidence_pack_findings: stores('pack list'),
 
-  // records for diagnosis and audit: no route answers from them, but for the one list rebuilt from audit events
-  audit_events: only(`${ASK}/agent-run/audit-reader.ts`, 'ee/audit/src/event-lines.ts', 'ee/audit/src/sealer.ts', 'ee/audit/src/verify-audit.ts'),
+  // records for diagnosis and audit: no route answers from them, but for the one list rebuilt from audit events and the Administrator's view of the trail, filtered by their access in its query
+  audit_events: only(`${ASK}/agent-run/audit-reader.ts`, `${API}/db/audit-view-repository.ts`, 'ee/audit/src/event-lines.ts', 'ee/audit/src/sealer.ts', 'ee/audit/src/verify-audit.ts'),
   ask_runs: only(),
   summary_runs: only(),
   summary_run_calls: only(),
@@ -359,6 +359,7 @@ const STORES: Readonly<Record<string, StoreRow>> = {
       [`${API}/investigations/investigation-service.ts`]: { checks: ['verify'] },
       [`${API}/investigations/oversight-list.ts`]: { checks: ['verify'] },
       [`${API}/registry/admin-page.ts`]: { checks: ['verify'] },
+      [`${API}/audit/admin-view.ts`]: { checks: ['verify'] },
       [`${API}/investigations/owned-view-service.ts`]: { checks: ['verify'] },
       [`${API}/investigations/view-service.ts`]: { checks: ['verify'] },
       [`${API}/patterns/saved-pattern-service.ts`]: { checks: ['verify'] },
