@@ -172,12 +172,18 @@ describe('which events an Administrator sees', () => {
       await seed({ action: 'ai.case-summary', result: 'denied', investigation });
       await seed({ action: 'investigation.open', result: 'failed', investigation });
       // an action that records no investigation is not trusted with one, whatever its result
-      await seed({ action: 'export.create', investigation });
+      await seed({ action: 'graph.expand', investigation });
       await seed({ action: 'evidence.pack.read', result: 'refused', resourceType: 'investigation', resourceRef: investigation });
     }
     const page = await viewOf()();
     expect(page.items).toMatchObject([{ id: live, caseRef: 'CASE-LIVE' }]);
     expect(page.items).toHaveLength(1);
+  });
+
+  it('keeps an export of an investigation that is gone, without its reference', async () => {
+    await clear();
+    const made = await seed({ action: 'export.create', investigation: DELETED });
+    expect((await viewOf()()).items).toMatchObject([{ id: made, caseRef: null }]);
   });
 
   it('shows nothing of an investigation on a source without a grant, even where the event names a granted source', async () => {
