@@ -61,7 +61,7 @@ function Model({ policy, turnedOff }: { readonly policy: AdminAiDataResponse['po
       ) : null}
       {tracing === null ? null : (
         <div>
-          <dt>Tracing of the assistant’s tool steps</dt>
+          <dt>Tracing of tool steps</dt>
           <dd>
             <span>{tracingText(tracing)}</span>
             {tracing.state === 'on' ? <span className="ai-privacy-state">Router, view and overview answers are not traced.</span> : null}

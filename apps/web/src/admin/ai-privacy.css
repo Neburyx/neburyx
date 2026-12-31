@@ -188,7 +188,7 @@
 }
 
 .ai-privacy-model .ai-privacy-facts > div {
-  grid-template-columns: 5.875rem minmax(0, 1fr);
+  grid-template-columns: 11rem minmax(0, 1fr);
   align-items: baseline;
   padding: var(--space-4) 0;
   border-top: 0;

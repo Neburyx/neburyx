@@ -49,7 +49,7 @@ describe('the Model card of the AI and privacy page', () => {
       ['Investigation assistant', 'Turned off in the deployment settings'],
       ['Set in', 'deployment settings · read-only here'],
       ['Sends', 'See “Data sent to the model” below'],
-      ['Tracing of the assistant’s tool steps', 'Off'],
+      ['Tracing of tool steps', 'Off'],
     ]);
   });
 
@@ -71,7 +71,7 @@ describe('the Model card of the AI and privacy page', () => {
   it('has no tracing line while the assistant is turned off by the deployment', async () => {
     show(ok(policy({ tracing: null })));
     await screen.findByText('Set in');
-    expect(screen.queryByText('Tracing of the assistant’s tool steps')).toBeNull();
+    expect(screen.queryByText('Tracing of tool steps')).toBeNull();
   });
 
   it('names no provider where none is configured', async () => {
