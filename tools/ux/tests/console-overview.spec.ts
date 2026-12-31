@@ -199,3 +199,27 @@ test('reaches the users by keyboard, views one person’s access and changes pag
   await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await expect(view).toBeFocused();
 });
+
+test('changes a person’s sources by keyboard and reads the stored grants back', async ({ context, page }) => {
+  await signedInForAdminUsers(context);
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: /View access of Taylor Reed/ }).press('Enter');
+  const drawer = page.getByRole('complementary', { name: 'View access' });
+  const source = drawer.getByRole('checkbox', { name: 'risk-investigations-sandbox-2' });
+  await expect(source).not.toBeChecked();
+  const save = drawer.getByRole('button', { name: 'Save changes' });
+  await expect(save).toBeDisabled();
+  await source.focus();
+  await expectFocusVisible(page);
+  await page.keyboard.press('Space');
+  await save.focus();
+  await page.keyboard.press('Enter');
+  await expect(drawer.getByRole('status')).toBeVisible();
+  await expect(source).toBeChecked();
+  await expect(save).toBeDisabled();
+  await expect(drawer.getByRole('region', { name: 'Restricted viewer preview' })).toContainText('+1 ••••••42');
+  // the panel scrolls within the window; the page never scrolls sideways
+  await drawer.getByRole('button', { name: 'Cancel' }).scrollIntoViewIfNeeded();
+  await expect(drawer.getByRole('button', { name: 'Cancel' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});

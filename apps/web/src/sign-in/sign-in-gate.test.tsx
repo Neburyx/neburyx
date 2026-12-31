@@ -215,6 +215,38 @@ describe('a person with a role and no source', () => {
     expect(screen.queryByRole('heading', { name: 'Signed in · no source access' })).toBeNull();
   });
 
+  it('keeps an admin page of an Administrator without grants up while who they are is read again', async () => {
+    let next: Promise<void> = Promise.resolve();
+    const getMe = vi.fn(async () => {
+      await next;
+      return { ok: true as const, value: administrator };
+    });
+    const client = fakeClient({ getMe, openSignIn: ssoFacts, getSignInFacts: ssoFacts });
+    const store = createShellData(client);
+    render(
+      <ApiClientProvider client={client}>
+        <ShellDataProvider store={store}>
+          <MemoryRouter initialEntries={['/admin/users']}>
+            <SignInGate>
+              <p>the application</p>
+            </SignInGate>
+          </MemoryRouter>
+        </ShellDataProvider>
+      </ApiClientProvider>,
+    );
+    await screen.findByText('the application');
+    await waitFor(() => expect(store.getState().me.phase).toBe('ready'));
+    let answer = (): void => undefined;
+    next = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    act(() => store.getState().reloadMe());
+    await waitFor(() => expect(store.getState().me.phase).toBe('loading'));
+    expect(screen.getByText('the application')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Signed in · no source access' })).toBeNull();
+    await act(async () => answer());
+  });
+
   it.each([
     ['one source', none({ sources: readable })],
     ['nobody signs in', none({ identityMode: 'none' })],

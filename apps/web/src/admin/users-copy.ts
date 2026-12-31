@@ -1,4 +1,4 @@
-import type { DirectorySource, DirectoryUser } from '@neburyx/contracts';
+import type { DirectoryUser } from '@neburyx/contracts';
 
 export const USERS_COPY = {
   title: 'Users and source access',
@@ -40,7 +40,7 @@ export const PAGE_LINES = {
 
 export const IDENTITY_LINES = {
   sso: 'Identity and role from SSO · read-only',
-  user_based: 'User-based sign-in · read-only',
+  user_based: 'User-based sign-in',
 } as const;
 
 const ROLES = { administrator: 'Administrator', investigator: 'Investigator', viewer: 'Viewer' } as const;
@@ -53,11 +53,3 @@ export type ShownStatus = keyof typeof STATUSES;
 /** A lock is not a stored status: an active account that is locked reads Locked, and a disabled one Disabled. */
 export const shownStatus = (user: Pick<DirectoryUser, 'status' | 'locked'>): ShownStatus => (user.status === 'active' && user.locked ? 'locked' : user.status);
 export const statusName = (status: ShownStatus): string => STATUSES[status];
-
-/** Whether the person is shown sensitive properties of a source: the role decides before the grant does. */
-export function sensitiveLine(role: DirectoryUser['role'], source: DirectorySource): string {
-  if (role === 'administrator') return 'On · Administrator role';
-  if (role === 'viewer') return 'Off · Restricted for Viewer role.';
-  if (role === null) return 'Off · no role';
-  return source.viewSensitive ? 'On · granted' : 'Off · not granted';
-}

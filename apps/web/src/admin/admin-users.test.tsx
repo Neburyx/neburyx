@@ -12,10 +12,13 @@ const user = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => (
 const sso = (...items: DirectoryUser[]): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'sso', items: items.map((item) => ({ ...item, signInName: null })), total: { value: items.length, quality: 'exact', scope: 'users' }, nextCursor: null } });
 const reply = (...items: DirectoryUser[]): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'user_based', items, total: { value: items.length, quality: 'exact', scope: 'users' }, nextCursor: null } });
 
+const grants: ApiClient['getAdminUserGrants'] = async (userId) => ({ ok: true, value: { userId, role: 'investigator', disabled: false, version: 1, sources: [{ sourceId: 'a', name: 'fincrime', held: true, sensitive: false }], keptElsewhere: false } });
+
 function open(person: MeResponse, answer: ApiResult<AdminUsersResponse> = reply(user('1'))) {
   const reads: (string | undefined)[] = [];
   const client: ApiClient = {
     ...clientWith({ me: person, sources: person.sources.length === 0 ? [] : [source('demo')] }),
+    getAdminUserGrants: grants,
     getAdminUsers: async (cursor) => {
       reads.push(cursor);
       return answer;
@@ -77,21 +80,6 @@ describe('the Users and access page', () => {
     expect(await screen.findByText('Roles and source grants. Identity and roles come from SSO.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'View access of Person 1' }));
     expect(screen.getByRole('complementary', { name: 'View access' }).textContent).toContain('Identity and role from SSO · read-only');
-  });
-
-  it.each([
-    ['administrator', false, 'On · Administrator role'],
-    ['investigator', true, 'On · granted'],
-    ['investigator', false, 'Off · not granted'],
-    ['viewer', true, 'Off · Restricted for Viewer role.'],
-    [null, true, 'Off · no role'],
-  ] as const)('shows whether a %s is shown sensitive properties when the grant says %s', async (role, granted, line) => {
-    open(admin, reply(user('1', { role, sources: [{ sourceId: 'a', name: 'fincrime', viewSensitive: granted }] })));
-    await userEvent.click(await screen.findByRole('button', { name: 'View access of Person 1' }));
-    const drawer = screen.getByRole('complementary', { name: 'View access' });
-    expect(drawer.textContent).toContain(`View sensitive properties: ${line}`);
-    expect(within(drawer).queryByRole('checkbox')).toBeNull();
-    expect(within(drawer).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Close']);
   });
 
   it('puts the panel beside the page, focuses its heading and returns to the button on Escape or Close', async () => {
@@ -169,6 +157,7 @@ describe('the Users and access page', () => {
     const reads: (string | undefined)[] = [];
     const client: ApiClient = {
       ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUserGrants: grants,
       getAdminUsers: async (cursor) => {
         reads.push(cursor);
         return await (answers.shift() ?? page([], null, 0));
@@ -262,6 +251,7 @@ describe('the Users and access page', () => {
     const answers = [page([held], 'two'), failed('CURSOR_INVALIDATED'), page([user('3')], null, 1)];
     const client: ApiClient = {
       ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUserGrants: grants,
       getMe: async () => ({ ok: true, value: person }),
       getAdminUsers: async () => answers.shift() ?? page([user('3')], null, 1),
     };

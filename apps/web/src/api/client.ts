@@ -48,7 +48,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchMoreAnswerSchema,
   searchResultSchema,
   sourceProfileSchema,
-  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema,
+  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema,
   adminLimitsResponseSchema,
   adminLimitsWriteResponseSchema,
   type AdminLimitsWriteRequest,
@@ -169,7 +169,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminUsersResponse,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved,
   type AdminLimitsResponse,
   type AdminSettingsResponse,
   type SourcesResponse,
@@ -301,6 +301,8 @@ export interface ApiClient {
   putAdminLimits(body: AdminLimitsWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminLimitsWriteResponse>>;
   getAdminSettings(signal?: AbortSignal): Promise<ApiResult<AdminSettingsResponse>>;
   putAdminSetting(key: SettingKey, body: SettingWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminSetting>>;
+  getAdminUserGrants(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsResponse>>;
+  putAdminUserGrants(userId: string, body: AdminUserGrantsRequest, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsSaved>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -637,6 +639,9 @@ function waitingRoom() {
   };
 }
 
+/** The directory of accounts and the grants of one of them: administration, not a read of any source. */
+const ADMIN_USERS_REQUEST = /^\/v1\/admin\/users(?:\/[^/]+\/grants)?$/u;
+
 /**
  * When sign-in is required, a current role and source normally release requests held during sign-in. A confirmed Administrator with no grants can also read the empty Administrator source list and the settings.
  * The ordinary routes wait for a role and a source:
@@ -664,7 +669,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || path.split('?')[0] === '/v1/admin/users' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || ADMIN_USERS_REQUEST.test(path.split('?')[0] ?? '') || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -848,6 +853,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),
     getAdminSources: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/sources' : `/v1/admin/sources?cursor=${encodeURIComponent(cursor)}`, adminSourcesResponseSchema, signal),
     getAdminUsers: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/users' : `/v1/admin/users?cursor=${encodeURIComponent(cursor)}`, adminUsersResponseSchema, signal),
+    getAdminUserGrants: (userId, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsResponseSchema, signal, undefined, undefined, { noStore: true }),
+    putAdminUserGrants: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsSavedSchema, signal, 'PUT', body),
     getAdminAudit: (filters, signal) => {
       const asked = Object.entries(filters).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
       return request(fetcher, asked.length === 0 ? '/v1/admin/audit' : `/v1/admin/audit?${asked.join('&')}`, adminAuditResponseSchema, signal);

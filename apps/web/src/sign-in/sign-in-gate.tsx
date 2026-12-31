@@ -49,7 +49,7 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   const { me, organization } = useShellData();
   const location = useLocation();
   const navigate = useNavigate();
-  const administrator = useAdministrationWhenProvided();
+  const confirmedAdministrator = useAdministrationWhenProvided();
   const onOverview = useMatch(ADMIN_PATH) !== null;
   const onAdminSources = useMatch(ADMIN_SOURCES_PATH) !== null;
   const onAdminAudit = useMatch(ADMIN_AUDIT_PATH) !== null;
@@ -58,6 +58,8 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   const onAiPrivacy = useMatch(ADMIN_AI_PRIVACY_PATH) !== null;
   const answered = answeredData(me);
   const failure = retainedFailure(me);
+  // while who they are is read again the last answer stands, or an admin page would be unmounted and lose what it says
+  const administrator = confirmedAdministrator || (me.phase === 'loading' && answered?.principal.role === 'administrator');
   const emergency = location.pathname === LOCAL_SIGN_IN_PATH;
   const onSignInPage = emergency || location.pathname === SIGN_IN_PATH;
   // a sign-in at the provider comes back to the page itself, so what was kept for afterwards is forgotten once the person is there

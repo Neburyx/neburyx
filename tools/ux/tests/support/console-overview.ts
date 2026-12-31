@@ -78,9 +78,30 @@ export async function signedInForAuditExport(context: BrowserContext, outcome: '
   );
 }
 
+/** The grants of whichever account is opened, as a Viewer's with a source of a long name, kept in memory so that a save is read back. */
+async function grantsOfAccounts(context: BrowserContext) {
+  let version = 1;
+  const held = new Set(['source-0', 'source-1']);
+  await context.route((url) => /^\/v1\/admin\/users\/[^/]+\/grants$/.test(url.pathname), (route) => {
+    const userId = new URL(route.request().url()).pathname.split('/')[4] ?? '';
+    if (route.request().method() === 'PUT') {
+      const { changes } = route.request().postDataJSON() as { changes: { sourceId: string; held: boolean }[] };
+      for (const change of changes) {
+        if (change.held) held.add(change.sourceId);
+        else held.delete(change.sourceId);
+      }
+      version += changes.length;
+      return route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { version } });
+    }
+    const sources = Array.from({ length: 3 }, (_, at) => ({ sourceId: `source-${at}`, name: `risk-investigations-sandbox-${at}`, held: held.has(`source-${at}`), sensitive: false }));
+    return route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { userId, role: 'viewer', disabled: false, version, sources, keptElsewhere: true, preview: { email: 'j•••@•••', phone: '+1 ••••••42' } } });
+  });
+}
+
 /** Two pages of accounts with long names and many sources, so that the page is tried at its widest. */
 export async function signedInForAdminUsers(context: BrowserContext) {
   await signedInForOverview(context);
+  await grantsOfAccounts(context);
   const source = (index: number) => ({ sourceId: `source-${index}`, name: `risk-investigations-sandbox-${index}`, viewSensitive: index === 0 });
   const account = (index: number, over: object = {}) => ({ id: `0192f000-0000-7000-8000-${String(index).padStart(12, '0')}`, name: 'Maximiliana Featherstonehaugh-Vanterpool of the Regional Investigations Unit', email: 'maximiliana.featherstonehaugh-vanterpool@investigations.example.test', role: 'investigator', status: 'active', lastActiveAt: '2026-10-30T10:18:00.000Z', signInName: 'maximiliana.featherstonehaugh', locked: false, breakGlass: false, sources: Array.from({ length: 6 }, (_, at) => source(at)), ...over });
   await context.route((url) => url.pathname === '/v1/admin/users', (route) => {

@@ -9,7 +9,8 @@ import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
-import { AccessDrawer } from './access-drawer.js';
+import { AccessDrawer, type OwnAccess } from './access-drawer.js';
+import { GRANTS_COPY } from './grants-copy.js';
 import { PAGE_LINES, USERS_COPY, roleName, shownStatus, statusName } from './users-copy.js';
 import { RolePermissions } from './role-permissions.js';
 import './admin-users.css';
@@ -61,9 +62,10 @@ interface PageProps {
   readonly previous: (() => void) | undefined;
   readonly advance: (cursor: string) => void;
   readonly restart: () => void;
+  readonly onOwnAccess: (kind: OwnAccess | undefined) => void;
 }
 
-function Page({ cursor, paged, previous, advance, restart }: PageProps) {
+function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PageProps) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminUsers(cursor, own), signal), [client, cursor]);
   const { state, reload } = useRequest(load);
@@ -157,6 +159,7 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
                 viewed={user === person}
                 onView={(button) => {
                   opener.current = button;
+                  onOwnAccess(undefined);
                   setViewed(user.id);
                 }}
               />
@@ -179,12 +182,12 @@ function Page({ cursor, paged, previous, advance, restart }: PageProps) {
         </nav>
       )}
       <RolePermissions />
-      {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} />}
+      {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} onSaved={reload} onOwnAccess={onOwnAccess} />}
     </div>
   );
 }
 
-function Directory() {
+function Directory({ onOwnAccess }: { readonly onOwnAccess: PageProps['onOwnAccess'] }) {
   const [{ pages, moved }, setStack] = useState<{ readonly pages: readonly string[]; readonly moved: boolean }>({ pages: [], moved: false });
   const cursor = pages.at(-1);
   return (
@@ -195,6 +198,7 @@ function Directory() {
       previous={cursor === undefined ? undefined : () => setStack((held) => ({ pages: held.pages.slice(0, -1), moved: true }))}
       advance={(token) => setStack((held) => ({ pages: [...held.pages, token], moved: true }))}
       restart={() => setStack({ pages: [], moved: true })}
+      onOwnAccess={onOwnAccess}
     />
   );
 }
@@ -202,6 +206,8 @@ function Directory() {
 export function AdminUsers() {
   const { me, reloadMe, adminRefusal } = useShellData();
   const allowed = useAdministrationWhenProvided();
+  // held here: a change of the caller's own access starts everything below again
+  const [ownAccess, setOwnAccess] = useState<OwnAccess>();
   if (adminRefusal !== undefined) return <FailureBox failure={adminRefusal} retry={{ name: RETRY_NAMES.users, run: reloadMe }} />;
   if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
@@ -210,7 +216,8 @@ export function AdminUsers() {
   return (
     <div className="admin-users">
       <PageHeading title={USERS_COPY.title} source={null} focused {...(me.data.identityMode === 'none' ? {} : { description: PAGE_LINES[me.data.identityMode] })} {...(me.data.identityMode === 'user_based' ? { tag: USERS_COPY.userBased } : {})} />
-      <Directory key={version} />
+      {ownAccess === undefined ? null : <p role="status">{GRANTS_COPY[ownAccess]}</p>}
+      <Directory key={version} onOwnAccess={setOwnAccess} />
     </div>
   );
 }
