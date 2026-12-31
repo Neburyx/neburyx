@@ -51,7 +51,7 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
       ATTACHED,
       'An overview, drawn beside the refusal of a request for a verdict, sends a request the product writes in place of the message, with the titles, IDs, properties and relationships of the elements in view.',
       'Tool steps also send the names and descriptions of the reads and what they return, including element titles and properties, the mapping’s type descriptions, stored AI notes and a drafted summary. Where a typology is set, it is in the instructions of every tool step, and can also be read.',
-      'Tool steps are given the earlier questions and answers of the thread only while that is set to be sent, below.',
+      'Tool steps are given the earlier questions and answers of the thread only while that is set to be sent (see above).',
       'Where the operator’s other instructions name something hidden from the person, the shipped ones are sent instead, and a typology or type description that does is left out.',
       'For the routing call, an answer from the view, an overview and a drafted summary, a reply that cannot be used can lead to another call with the same content and a fixed note.',
       'Each further tool step sends the conversation so far again, with the model’s own replies and what the reads returned; some of it may be left out to keep within the input limit. An answer that is not accepted also gets back what was removed from it and why.',
