@@ -74,3 +74,176 @@ describe('the settings of the console', () => {
     expect(await assistantStatus()).toBe(availableBefore);
   });
 });
+
+const put = (key: string, payload: object) => ({ method: 'PUT', url: `/v1/admin/settings/${key}`, payload }) as const;
+const off = (expectedVersion: number) => put('features.ask', { value: false, expectedVersion });
+
+type Site = Awaited<ReturnType<typeof install>>;
+
+async function administrator(site: Site) {
+  const session = await site.signIn(site.people.first);
+  await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [session.userId]);
+  return session;
+}
+
+const rows = (site: Site) => site.sql('SELECT key, version, value, updated_by FROM settings ORDER BY key, version');
+const changeEvents = (site: Site) => site.sql("SELECT actor_id, resource_type, resource_ref, detail FROM audit_events WHERE action = 'admin.settings.update' ORDER BY detail->'setting'->>'version'");
+
+/** A trigger of the test's own on a table, to fail or hold what the application writes to it. */
+async function trigger(site: Site, when: string, table: string, body: string, options = '') {
+  await site.sql(`CREATE FUNCTION test_${table}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${body} RETURN NEW; END $$`);
+  await site.sql(`CREATE ${options === '' ? '' : 'CONSTRAINT '}TRIGGER test_${table} ${when} INSERT ON ${table} ${options} FOR EACH ROW EXECUTE FUNCTION test_${table}()`);
+  return () => site.sql(`DROP TRIGGER test_${table} ON ${table}`).then(() => site.sql(`DROP FUNCTION test_${table}()`));
+}
+
+describe('a change of a setting of the console', () => {
+  it.each(MODES)('commits one version and one event, and the value in force asked again writes nothing, in %s', async (mode) => {
+    const site = await install(mode);
+    const admin = await administrator(site);
+    await site.sql('DELETE FROM source_grants WHERE user_id = $1', [admin.userId]);
+    const same = await site.call(admin, put('features.ask', { value: true, expectedVersion: 1 }));
+    expect([same.statusCode, same.json()], same.body).toEqual([200, expect.objectContaining({ version: 1, saved: null, on: true })]);
+    expect(await rows(site)).toEqual([]);
+
+    const saved = await site.call(admin, off(1));
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({ key: 'features.ask', on: false, available: false, reason: 'console', origin: 'console', changeable: true, version: 2, saved: false });
+    expect(await rows(site)).toEqual([{ key: 'features.ask', version: 2, value: false, updated_by: admin.userId }]);
+    expect(await changeEvents(site)).toEqual([{ actor_id: admin.userId, resource_type: 'setting', resource_ref: 'features.ask', detail: { setting: { key: 'features.ask', from: true, to: false, version: 2 } } }]);
+
+    expect((await site.call(admin, off(2))).json()).toMatchObject({ version: 2 });
+    for (const stale of [off(1), put('features.ask', { value: true, expectedVersion: 1 }), off(7)]) {
+      const conflict = await site.call(admin, stale);
+      expect([conflict.statusCode, conflict.json().error.code, conflict.json().error.details]).toEqual([409, 'CONFLICT', undefined]);
+    }
+    expect(await rows(site)).toHaveLength(1);
+    expect((await site.call(admin, put('features.ask', { value: true, expectedVersion: 2 }))).json()).toMatchObject({ on: true, version: 3, saved: true, reason: null });
+    expect(await changeEvents(site)).toHaveLength(2);
+  });
+
+  it.each(MODES)('is refused to everyone but an Administrator with the request proof, in %s', async (mode) => {
+    const site = await install(mode);
+    expect((await site.call(undefined, off(1))).statusCode).toBe(401);
+    const person = await site.signIn(site.people.first);
+    for (const role of ['viewer', 'investigator', null]) {
+      await site.sql('UPDATE users SET role = $2 WHERE id = $1', [person.userId, role]);
+      expect((await site.call(person, off(1))).statusCode, String(role)).toBe(403);
+    }
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    for (const proof of [{ 'x-neburyx-proof': '' }, { 'x-neburyx-proof': 'wrong' }]) {
+      expect((await site.call(person, { ...off(1), headers: proof })).statusCode).toBe(403);
+    }
+    const events = await site.sql("SELECT result FROM audit_events WHERE action = 'access.denied' AND result = 'denied'");
+    expect(events.length).toBeGreaterThanOrEqual(5);
+    expect(await rows(site)).toEqual([]);
+    expect(await changeEvents(site)).toEqual([]);
+  });
+
+  it('is made by the emergency Administrator', async () => {
+    const site = await install('sso', { breakGlass: true });
+    const account = await site.makeBreakGlass('emergency.change');
+    const session = await account.signIn();
+    const saved = await site.call(session, off(1));
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(await changeEvents(site)).toEqual([expect.objectContaining({ actor_id: session.userId })]);
+  });
+
+  it('is refused for a key that does not exist and for a body that is not the two fields', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    expect((await site.call(admin, put('retention.auditDays', { value: true, expectedVersion: 1 }))).statusCode).toBe(404);
+    for (const payload of [{}, { value: false }, { value: 'off', expectedVersion: 1 }, { value: false, expectedVersion: 0 }, { value: false, expectedVersion: 2147483647 }, { value: false, expectedVersion: 1, note: 'x' }]) {
+      const answer = await site.call(admin, put('features.ask', payload));
+      expect([answer.statusCode, answer.json().error.code], JSON.stringify(payload)).toEqual([400, 'INVALID_REQUEST']);
+    }
+    expect((await site.call(admin, { ...off(1), url: '/v1/admin/settings/features.ask?force=1' })).statusCode).toBe(400);
+    expect(await rows(site)).toEqual([]);
+  });
+
+  it.each<{ held: string; env: Readonly<Record<string, string>>; reason: string }>([
+    { held: 'the environment turns it off', env: { NEBURYX_ASK_ENABLED: 'off' }, reason: 'setting-pinned' },
+    { held: 'no provider is configured', env: { NEBURYX_ASK_API_KEY: '' }, reason: 'setting-no-provider' },
+  ])('is refused where $held', async ({ env, reason }) => {
+    const site = await install('user_based', { env });
+    const admin = await administrator(site);
+    const answer = await site.call(admin, off(1));
+    expect([answer.statusCode, answer.json().error.details], answer.body).toEqual([409, { reason }]);
+    expect(await rows(site)).toEqual([]);
+    expect(await changeEvents(site)).toEqual([]);
+  });
+
+  it('is not made when its event cannot be written or the commit fails', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    const allow = await trigger(site, 'BEFORE', 'audit_events', "IF NEW.action = 'admin.settings.update' THEN RAISE EXCEPTION 'refused by the test'; END IF;");
+    const unrecorded = await site.call(admin, off(1));
+    expect([unrecorded.statusCode, unrecorded.json().error.code]).toEqual([503, 'AUDIT_UNAVAILABLE']);
+    expect(await rows(site)).toEqual([]);
+    await allow();
+
+    const release = await trigger(site, 'AFTER', 'settings', "RAISE EXCEPTION 'refused by the test at commit';", 'DEFERRABLE INITIALLY DEFERRED');
+    expect((await site.call(admin, off(1))).statusCode).toBe(500);
+    expect(await rows(site)).toEqual([]);
+    expect(await changeEvents(site)).toEqual([]);
+    await release();
+    expect((await site.call(admin, off(1))).statusCode).toBe(200);
+  });
+
+  it.each(MODES)('holds on every application over the database, and still holds once the environment no longer pins it, in %s', async (mode) => {
+    const site = await install(mode);
+    const admin = await administrator(site);
+    const second = await site.startBeside();
+    const status = async (send: typeof site.call) => (await send(admin, { method: 'GET', url: '/v1/ai/status' })).json().ask.available as boolean;
+    expect(await status(second)).toBe(true);
+    expect((await site.call(admin, off(1))).statusCode).toBe(200);
+    expect(await status(second)).toBe(false);
+
+    const pinned = await site.startBeside({ NEBURYX_ASK_ENABLED: 'off' });
+    const read = async (send: typeof site.call) => adminSettingsResponseSchema.parse((await send(admin, page)).json()).items[0];
+    expect(await read(pinned)).toMatchObject({ on: false, reason: 'deployment', changeable: false, saved: false });
+    const refused = await pinned(admin, put('features.ask', { value: true, expectedVersion: 2 }));
+    expect([refused.statusCode, refused.json().error.details]).toEqual([409, { reason: 'setting-pinned' }]);
+
+    const unpinned = await site.startBeside();
+    expect(await read(unpinned)).toMatchObject({ on: false, reason: 'console', saved: false, version: 2 });
+    expect(await status(unpinned)).toBe(false);
+  });
+
+  /** Holds every insert of a setting for a while, and waits until one is held: the lock is how another role sees it. */
+  async function held(site: Site) {
+    const release = await trigger(site, 'BEFORE', 'settings', 'PERFORM pg_advisory_xact_lock_shared(7); PERFORM pg_sleep(1.5);');
+    return {
+      release,
+      async reached(): Promise<void> {
+        await expect.poll(async () => (await site.sql("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 7")).length, { timeout: 5000, interval: 20 }).toBeGreaterThan(0);
+      },
+    };
+  }
+
+  it.each(MODES)('is refused when the person changed while it was being made, in %s', async (mode) => {
+    const site = await install(mode);
+    const admin = await administrator(site);
+    const hold = await held(site);
+    for (const changed of ["UPDATE users SET role = 'investigator' WHERE id = $1", 'DELETE FROM sessions WHERE user_id = $1']) {
+      const answered = site.call(admin, off(1)).then((answer) => answer);
+      await hold.reached();
+      await site.sql(changed, [admin.userId]);
+      expect([401, 403, 409], changed).toContain((await answered).statusCode);
+      expect(await rows(site)).toEqual([]);
+      expect(await changeEvents(site)).toEqual([]);
+      await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [admin.userId]);
+    }
+  });
+
+  it('keeps one of two changes of the same version', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    const hold = await held(site);
+    const first = site.call(admin, off(1)).then((answer) => answer);
+    await hold.reached();
+    const second = await site.call(admin, off(1));
+    expect([(await first).statusCode, second.statusCode].sort()).toEqual([200, 409]);
+    expect(await rows(site)).toHaveLength(1);
+    expect(await changeEvents(site)).toHaveLength(1);
+  });
+});

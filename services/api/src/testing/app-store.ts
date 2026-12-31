@@ -174,6 +174,9 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     async readSettingChanges() {
       return [];
     },
+    async writeSetting() {
+      return 'stale';
+    },
     async readPreferences(userId) {
       return preferences.get(userId) ?? {};
     },

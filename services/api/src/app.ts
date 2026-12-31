@@ -828,6 +828,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     seams: options.seams ?? communitySeams(),
     logger: options.logger,
     store: options.store,
+    changeAudit: privilegedAuditOf(options.seams ?? communitySeams()),
+    beforeWriteOf,
     enablement: options.aiEnablement ?? { providerConfigured: options.extension !== undefined && options.agentOnly !== true, ask: true, summary: true, assistant: true },
     configured: configuredAi,
   });

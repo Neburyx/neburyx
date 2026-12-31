@@ -1,5 +1,5 @@
 import { matchPath } from 'react-router';
-import { ADMIN_BUDGETS_PATH, ADMIN_AUDIT_PATH, ADMIN_PATH, ADMIN_SOURCES_PATH, ADMIN_USERS_PATH } from '../shell/navigation.js';
+import { ADMIN_AI_PRIVACY_PATH, ADMIN_BUDGETS_PATH, ADMIN_AUDIT_PATH, ADMIN_PATH, ADMIN_SOURCES_PATH, ADMIN_USERS_PATH } from '../shell/navigation.js';
 import { DEEP_LINK_ROUTE } from '../investigations/deep-link.js';
 
 const RETURN_KEY = 'neburyx-return';
@@ -9,7 +9,7 @@ const REFERRAL_PARAMETER = 'referral';
 const STAYS = 'stays';
 
 /** The pages a person can be sent back to. An address of the server, or of a page that takes a one-time link, is not among them. */
-const PAGES = ['/', ADMIN_PATH, ADMIN_SOURCES_PATH, ADMIN_AUDIT_PATH, ADMIN_USERS_PATH, ADMIN_BUDGETS_PATH, '/investigations', '/search', '/patterns', '/sources', `/${DEEP_LINK_ROUTE}`, '/assistant', '/assistant/:investigationId', '/explore', '/explore/:investigationId', '/explore/oversight/:investigationId'];
+const PAGES = ['/', ADMIN_PATH, ADMIN_SOURCES_PATH, ADMIN_AUDIT_PATH, ADMIN_USERS_PATH, ADMIN_BUDGETS_PATH, ADMIN_AI_PRIVACY_PATH, '/investigations', '/search', '/patterns', '/sources', `/${DEEP_LINK_ROUTE}`, '/assistant', '/assistant/:investigationId', '/explore', '/explore/:investigationId', '/explore/oversight/:investigationId'];
 
 /** The address when it is a page of this application other than sign-in; anything else is not followed. */
 export function ownPath(address: string | null | undefined, origin: string = window.location.origin): string | undefined {

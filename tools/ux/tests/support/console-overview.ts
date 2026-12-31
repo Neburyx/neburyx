@@ -1,4 +1,4 @@
-import type { AdminAuditEvent, AdminAuditResponse, SourceSummary } from '@neburyx/contracts';
+import type { AdminAuditEvent, AdminAuditResponse, AdminSettingsResponse, SourceSummary } from '@neburyx/contracts';
 import type { BrowserContext } from '@playwright/test';
 import { withAccess } from './access.ts';
 
@@ -87,4 +87,18 @@ export async function signedInForQueryBudgets(context: BrowserContext) {
     const history = url.searchParams.has('cursor') ? { items: [saved(1, null, 6000)], nextCursor: null } : { items: [saved(3, 5000, 8000), saved(2, 6000, 5000)], nextCursor: 'older' };
     return route.fulfill({ json: { sourceId: url.searchParams.get('sourceId'), version: 3, limits, history } });
   });
+}
+
+/** The AI and privacy page with a switch that can be changed, a pinned one and one change in the history. */
+export async function signedInForAiPrivacy(context: BrowserContext) {
+  await signedInForOverview(context);
+  const settings: AdminSettingsResponse = {
+    items: [
+      { key: 'features.ask', on: true, available: true, changeable: true, reason: null, origin: 'default', saved: null, version: 1 },
+      { key: 'features.summary', on: false, available: false, changeable: true, reason: 'console', origin: 'console', saved: false, version: 2 },
+      { key: 'features.assistant', on: false, available: false, changeable: false, reason: 'deployment', origin: 'deployment', saved: null, version: 1 },
+    ],
+    changes: [{ key: 'features.summary', version: 2, from: true, to: false, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }],
+  };
+  await context.route((url) => url.pathname === '/v1/admin/settings', (route) => route.fulfill({ json: settings }));
 }

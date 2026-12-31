@@ -114,6 +114,7 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'GET /v1/admin/users': 'answers the accounts of the deployment and the names of sources, not an element of the source',
   'GET /v1/admin/sources': 'answers the configuration, stored check and limits of each source, not an element of the source',
   'GET /v1/admin/settings': 'answers the feature switches of the console, not an element of the source',
+  'PUT /v1/admin/settings/:key': 'changes a feature switch of the console, not an element of the source',
   'GET /v1/me/preferences': 'answers the person\'s display settings, not an element of the source',
   'PUT /v1/me/preferences': 'stores the person\'s display settings, not an element of the source',
   'GET /v1/ai/status': 'answers which AI features are available, not an element of the source',

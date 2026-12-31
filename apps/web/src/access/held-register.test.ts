@@ -121,6 +121,8 @@ const APP = [
   'getPreferences',
   'putPreferences',
   'getAiStatus',
+  'getAdminSettings',
+  'putAdminSetting',
   'getSources',
   'getProfile',
   'listTemplates',

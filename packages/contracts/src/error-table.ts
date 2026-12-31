@@ -44,6 +44,9 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'pack-binding-changed': { message: 'The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again.', retryable: false },
   'pack-id-taken': { message: 'That evidence pack could not be stored. Try again.', retryable: true },
   'read-access-changed': { message: 'Your access changed while this was being read. Try again.', retryable: true },
+  'setting-pinned': { message: 'This setting is set by the deployment and cannot be changed here.', retryable: false },
+  'setting-no-provider': { message: 'No AI provider is configured, so this setting cannot be changed.', retryable: false },
+  'setting-not-configured': { message: 'This feature is not configured, so this setting cannot be changed.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

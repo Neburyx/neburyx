@@ -51,6 +51,10 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema,
   adminLimitsResponseSchema,
   adminSettingsResponseSchema,
+  adminSettingSchema,
+  type AdminSetting,
+  type SettingKey,
+  type SettingWriteRequest,
   sourcesResponseSchema,
   sourceTestReportSchema,
   templateListResponseSchema,
@@ -286,6 +290,7 @@ export interface ApiClient {
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
   getAdminSettings(signal?: AbortSignal): Promise<ApiResult<AdminSettingsResponse>>;
+  putAdminSetting(key: SettingKey, body: SettingWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminSetting>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -649,7 +654,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path.split('?')[0] === '/v1/admin/users' || path === '/v1/admin/settings')) return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path.split('?')[0] === '/v1/admin/users' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -843,6 +848,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       return result.ok && result.value.sourceId !== sourceId ? failed('SCHEMA_MISMATCH') : result;
     },
     getAdminSettings: (signal) => request(fetcher, '/v1/admin/settings', adminSettingsResponseSchema, signal),
+    putAdminSetting: (key, body, signal) => request(fetcher, `/v1/admin/settings/${encodeURIComponent(key)}`, adminSettingSchema, signal, 'PUT', body),
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),
     getProfile: (sourceId, signal) => request(fetcher, `/v1/sources/${encodeURIComponent(sourceId)}/profile`, sourceProfileSchema, signal),
     listTemplates: async (sourceId, signal) => {

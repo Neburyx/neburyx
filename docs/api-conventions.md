@@ -164,6 +164,9 @@ A read that needs several indexes that are not online names the least recoverabl
 | `pack-binding-changed` | none | The source or its policy changed while this pack was being made, so no pack was kept. Make the pack again. | `false` |
 | `pack-id-taken` | none | That evidence pack could not be stored. Try again. | `true` |
 | `read-access-changed` | none | Your access changed while this was being read. Try again. | `true` |
+| `setting-pinned` | none | This setting is set by the deployment and cannot be changed here. | `false` |
+| `setting-no-provider` | none | No AI provider is configured, so this setting cannot be changed. | `false` |
+| `setting-not-configured` | none | This feature is not configured, so this setting cannot be changed. | `false` |
 
 The lookup reasons are described in [external-lookup.md](external-lookup.md) and the pack reasons in [evidence-packs.md](evidence-packs.md). `read-access-changed` answers a request during which what the person may see on the source changed: a search or its next page, an expansion, a degree preview, the derived neighbors, a read of references, an export, the opening of an investigation, the evidence of an aggregate relationship, a path search, a run of a template or a pattern, or a question of Ask and its continuation. For all of these but a path search and a run of a template or a pattern, a change in whether the person's values are masked counts too, and for a question of Ask a change of any part of the person's access. No result, note or partial answer comes with it. An export is read under one view, one masking and one policy version from its first read to its last, the file says which masking and is kept under that version; an evidence capture that finds them changed answers `pack-binding-changed`.
 
@@ -231,6 +234,22 @@ Where a route of an AI feature is mounted, a person whose role may not use AI fe
 `GET /v1/admin/settings` answers the feature switches of the console and who changed them. It is for a signed-in Administrator, with or without a source grant; anyone else, and a deployment where nobody signs in, gets `ACCESS_DENIED` or `UNAUTHENTICATED` and no setting. It takes no query and is `no-store`. It reads no source.
 
 `items` has one entry for each of `features.ask`, `features.summary` and `features.assistant`: whether it is `on`, whether it is `available` and, if not, the `reason` (`deployment` when the environment switches it off, `no-provider`, `not-configured` when something else it needs is missing, `console`), its `origin` (`default`, `console` or `deployment`), whether it is `changeable`, its `version` (1 while nothing is saved) and the `saved` value. `changes` holds the 10 latest saved changes: key, version, old and new value, the name of the person, and the time. The page **AI and privacy** (`/admin/ai-privacy`) shows both.
+
+The case summary switched off stops drafting, reading and copying summary notes; the assistant can still read notes already stored in an investigation.
+
+`PUT /v1/admin/settings/{key}` switches one of the three features on or off. The body is `{ value, expectedVersion }`: `value` is `true` or `false` and `expectedVersion` is the `version` last read. It takes no query and answers the setting as the read gives it. A saved value goes up one version; a `value` the setting already has saves and records nothing. It is for the same people as the read.
+
+| Refusal | When |
+|---|---|
+| `NOT_FOUND` | no setting has the key |
+| `INVALID_REQUEST` | the body is not `{ value, expectedVersion }`, or there is a query |
+| `CONFLICT`, no reason | the setting has another version by now; read it again |
+| `CONFLICT`, `setting-pinned` | the environment switches the feature off, so the console cannot change it |
+| `CONFLICT`, `setting-no-provider` | no model provider is set |
+| `CONFLICT`, `setting-not-configured` | the feature needs something else that is not configured |
+| `AUDIT_UNAVAILABLE` | the event could not be written; nothing is changed |
+
+The person is checked again at the write, so a role or a session that ended meanwhile changes nothing. The change and its event `admin.settings.update` ([audit-events.md](audit-events.md)) are written in one transaction.
 
 ## An assistant turn
 

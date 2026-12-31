@@ -61,6 +61,7 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'GET /v1/investigations/{id}/oversight': { url: '/v1/investigations/0192f000-0000-7000-8000-000000000001/oversight' },
   'PUT /v1/investigations/{id}': { url: '/v1/investigations/0192f000-0000-7000-8000-000000000001', payload: '{}', headers: { 'content-type': 'application/json' } },
   'DELETE /v1/investigations/{id}': { url: '/v1/investigations/0192f000-0000-7000-8000-000000000001', headers: { 'if-match': '"1"' } },
+  'PUT /v1/admin/settings/{key}': { url: '/v1/admin/settings/features.ask', payload: JSON.stringify({ value: false, expectedVersion: 1 }), headers: { 'content-type': 'application/json' } },
   'PUT /v1/patterns/{id}': { url: '/v1/patterns/0192f000-0000-7000-8000-000000000001', payload: '{}', headers: { 'content-type': 'application/json' } },
   'POST /v1/patterns/{id}/copy': { url: '/v1/patterns/0192f000-0000-7000-8000-000000000001/copy', payload: '{}', headers: { 'content-type': 'application/json' } },
   'DELETE /v1/patterns/{id}': { url: '/v1/patterns/0192f000-0000-7000-8000-000000000001', headers: { 'if-match': '"1"' } },

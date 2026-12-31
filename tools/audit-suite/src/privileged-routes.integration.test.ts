@@ -198,6 +198,13 @@ const CASES: Readonly<Record<keyof typeof ROUTE_CASES | (typeof MODEL_CALL_READS
     },
   },
 
+  'PUT /v1/admin/settings/:key': {
+    steps: async (world) => {
+      await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+      return [{ events: ['admin.settings.update'], send: () => world.app.call(world.session, { method: 'PUT', url: '/v1/admin/settings/features.ask', payload: { value: false, expectedVersion: 1 } }), done: (answer) => expect(answer.json()).toMatchObject({ on: false, version: 2 }) }];
+    },
+  },
+
   'DELETE /v1/investigations/:id': {
     steps: async (world) => {
       const id = await openInvestigation(world);

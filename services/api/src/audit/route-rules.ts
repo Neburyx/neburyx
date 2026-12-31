@@ -51,6 +51,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
 
   'GET /v1/admin/audit': { releases: 'application', events: durable('audit.list'), note: 'for every page, before release' },
   'GET /v1/admin/settings': { releases: 'application', none: 'the console’s own settings and who changed them: no source is read' },
+  'PUT /v1/admin/settings/:key': { releases: 'application', events: privileged('admin.settings.update'), note: 'the event is written in the change’s own transaction: no source is read' },
   'GET /v1/admin/sources': { releases: 'source', events: durable('source.list'), note: 'for every non-empty page, before release' },
   'GET /v1/admin/users': { releases: 'application', events: durable('user.list'), note: 'for every page, before release' },
   'GET /v1/sources': { releases: 'source', storedAnswer: 'sources.stored-check' },

@@ -221,8 +221,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       return signedIn(pairOf(answer, 'nbx_session'), account.id);
     };
 
-    const call = (session: Session | undefined, sent: Sent) =>
-      live().inject({
+    const callOn = (app: ReturnType<typeof live>, session: Session | undefined, sent: Sent) =>
+      app.inject({
         method: sent.method,
         url: sent.url,
         headers: {
@@ -235,6 +235,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         },
         ...(sent.payload === undefined ? {} : { payload: sent.payload }),
       });
+    const call = (session: Session | undefined, sent: Sent) => callOn(live(), session, sent);
 
     /** The account the operator makes at the host with the command that asks for a name, a password and a code of the key it shows. */
     const makeBreakGlass = async (login: string, password = PASSWORD, args: readonly string[] = ['create']) => {
@@ -291,6 +292,11 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         await running.restart(next);
       },
       call,
+      /** A second application over the same database, with these variables beside the installation's own; the answer sends a request to it. */
+      startBeside: async (more: Readonly<Record<string, string>> = {}) => {
+        const app = await running.beside(more);
+        return (session: Session | undefined, sent: Sent) => callOn(app, session, sent);
+      },
       issuer: provider?.issuer ?? '',
       stopProvider,
       makeBreakGlass,

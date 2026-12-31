@@ -353,6 +353,7 @@ Final shapes, after every `ALTER` and `DROP` of both histories. "Ext" marks a ta
 |---|---|---|
 | `deployment` | one row for the installation | `id boolean` primary key `CHECK (id)`; `edition` in `community`, `enterprise`; `identity_mode` in `none`, `sso`, `user_based`; `initialized_at`; `reference_key bytea` (32 bytes, see "Identifier encoding") |
 | `users` | people and the local account | `issuer` + `subject` unique; `login_name`; `break_glass`; `display_name`; `email`; `role` in `administrator`, `investigator`, `viewer`; `status` in `active`, `disabled`; `grants_version`; `last_active_at`. Partial unique indexes: one active local login name, one break-glass account |
+| `settings` | the installation's saved console settings, one row per change | primary key (`key`, `version`); `value jsonb`; `updated_by`, `updated_at`. The newest version of a key is in force |
 | `user_preferences` | a person's saved settings | primary key (`user_id`, `key`); `value jsonb` |
 
 The first start inserts a `local` administrator (issuer `local`, subject `local`) and fixes the identity mode. A start whose mode differs from the stored one is refused (`IdentityModeMismatchError`). `deployment.edition` is inserted as `community`. `GET /v1/me` reports `enterprise` only when the older switch is on. The value does not gate any feature.
@@ -2466,11 +2467,11 @@ How the routes are put together:
 | Stubs | `services/api/src/app.ts` | Where an extension is not loaded or not configured, the application registers the same path itself and answers one fixed refusal: evidence routes answer `503 EVIDENCE_UNAVAILABLE` with a reason; `POST /v1/assistant/turns`, `GET /v1/assistant/investigations/:id/thread` and `POST .../thread/clear` answer `403 ACCESS_DENIED` with reason `ai-off` (`role-not-allowed` for a person whose role may not use AI features). |
 | Web files and fallback | `services/api/src/app.ts` | `@fastify/static` always serves the build (the root is `NEBURYX_WEB_ROOT`; the start refuses a root with no readable `index.html`); any other GET or HEAD outside `/v1` answers `index.html` (or the sign-in entry page of the sign-in mode) with 200. An unknown path under `/v1` answers `404 NOT_FOUND` as JSON. |
 
-There are 92 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, the three `/v1/auth/oidc/*` routes and the three `/v1/auth/local/*` sign-in routes are `public`; every other route is `principal`.
+There are 94 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, the three `/v1/auth/oidc/*` routes and the three `/v1/auth/local/*` sign-in routes are `public`; every other route is `principal`.
 
 ### Route table
 
-The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 92 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
+The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 94 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
 
 Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Where people sign in, a source is read only with a grant for it ([grants](grants.md)), its `pii` values are masked unless a permitted person turns masking off ([masking](#masking)), and a role hides the types a `hidden_types` rule names for it ([restricted types](#restricted-types)). The role checks are the table under [What each role may do](#what-each-role-may-do).
 
@@ -2484,6 +2485,13 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 | GET | `/v1/me` | The caller, the edition, the identity mode and the sources the caller may use | `principal` | callable with no role |
 | GET | `/v1/me/preferences` | The caller's stored preferences | `principal` |  |
 | PUT | `/v1/me/preferences` | Replace the caller's stored preferences | `principal` |  |
+
+#### Console settings
+
+| Method | Path | Purpose | Caller | Guards and notes |
+|---|---|---|---|---|
+| GET | `/v1/admin/settings` | The switches of the AI features, why each stands as it does and the latest changes | `principal` | Administrators only (`ACCESS_DENIED`); mounted where people sign in |
+| PUT | `/v1/admin/settings/{key}` | Turn one AI feature on or off | `principal` | Administrators only; `expectedVersion`; `CONFLICT` for a stale version or a switch the console cannot change |
 
 #### Sign-in and accounts
 
@@ -2730,7 +2738,7 @@ All are 503 with `details.reason`, and `details.retryAfterMs` when the wait is k
 
 | Code | Reasons (each has its own fixed sentence in `error-table.ts`, except `RATE_LIMITED` `busy`, `locked` and `throttled`, which answer the generic sentence) |
 |---|---|
-| `CONFLICT` (17) | `status-change-not-allowed`, `investigation-read-only` (adds `details.status`), `source-changed` (adds `details.sourceState`: `repointed` or `removed`), `pattern-name-taken`, `pattern-changed`, `pattern-unavailable`, `lookup-running` (retryable), `lookup-approval-expired` (adds `approvalMinutes`), `lookup-approval-used`, `lookup-changed`, `run-in-progress` (adds `runId`), `record-no-longer-valid`, `run-not-ended` (retryable), `already-saved` (adds `savedListId`, `savedAt`), `pack-id-taken` (retryable), `pack-binding-changed`, `read-access-changed` (retryable) |
+| `CONFLICT` (20) | `status-change-not-allowed`, `investigation-read-only` (adds `details.status`), `source-changed` (adds `details.sourceState`: `repointed` or `removed`), `pattern-name-taken`, `pattern-changed`, `pattern-unavailable`, `lookup-running` (retryable), `lookup-approval-expired` (adds `approvalMinutes`), `lookup-approval-used`, `lookup-changed`, `run-in-progress` (adds `runId`), `record-no-longer-valid`, `run-not-ended` (retryable), `already-saved` (adds `savedListId`, `savedAt`), `pack-id-taken` (retryable), `pack-binding-changed`, `read-access-changed` (retryable), `setting-pinned`, `setting-no-provider`, `setting-not-configured` |
 | `ACCESS_DENIED` (11) | `access-changed`, `export-source-changed`, `ai-off`, `role-not-allowed`, `summary-refused`, `export-not-allowed`, `lookup-not-allowed`, `pack-access-changed`, `pack-source-changed`, `lookup-result-withheld`, `pattern-not-allowed` |
 | `CONFLICTED_VIEW_VERSION` (1) | `read-showed-nothing`: the draft being saved was made from a read that showed nothing of the source, which shows something now |
 | `QUERY_BUDGET_EXCEEDED` (1) | `ranked-read-too-costly`, with `details.offer`: `narrow-relationship-types` or `unranked-expand`. A page size above a maximum answers this code with `details.maxPage` and no reason. Path reads add `maxHops` and `pathResultsCap`. |
@@ -3213,7 +3221,7 @@ The list below is the whole of it. None of these exists in the code, the migrati
 
 - SAML, bearer tokens, API keys and service accounts: single sign-on is OpenID Connect only, and every API call is made under a browser session.
 - Per-team access to a source, and shares of investigations, views, exports or packs. An Administrator can open another person's investigation [read-only](#the-administrators-view); only its owner can change, export or capture it.
-- An admin console and any `/v1/admin/*` route, alert rules and alert routes, and a command that changes a role.
+- Alert rules and alert routes, and a command that changes a role.
 - Rules that hide single records or single properties from a person: a `hidden_types` rule hides whole entity and relationship types from a role ([restricted types](#restricted-types)), and `pii` values are masked for every signed-in person who has not turned masking off, which only a person whose grant allows it can do.
 
 **Audit**

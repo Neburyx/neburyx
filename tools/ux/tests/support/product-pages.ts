@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { buildTwoSteps, openPatternList, patternBuilder, patternsPanel, previewTwoSteps, setNumber } from './pattern-editor.ts';
-import { signedInForOverview, signedInForAdminSources, signedInForAudit, signedInForAdminUsers, signedInForQueryBudgets } from './console-overview.ts';
+import { signedInForOverview, signedInForAdminSources, signedInForAudit, signedInForAdminUsers, signedInForQueryBudgets, signedInForAiPrivacy } from './console-overview.ts';
 import { modifier } from './workspace.ts';
 
 export interface ProductPage {
@@ -289,6 +289,11 @@ export const REACH: Readonly<Record<string, (page: Page) => Promise<void>>> = {
     await signedInForQueryBudgets(page.context());
     await page.goto('/admin/query-budgets');
     await expect(page.getByRole('region', { name: 'Limits for' })).toContainText('Request timeout');
+  },
+  'Administration AI and privacy': async (page) => {
+    await signedInForAiPrivacy(page.context());
+    await page.goto('/admin/ai-privacy');
+    await expect(page.getByRole('switch', { name: 'Ask' })).toBeVisible();
   },
   'Administrator with no source grant': async (page) => {
     await signedInForOverview(page.context(), 'administrator', false);

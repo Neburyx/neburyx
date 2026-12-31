@@ -147,6 +147,13 @@ describe('a person with a role and no source', () => {
     expect(seen).toEqual([]);
   });
 
+  it('lets an Administrator without grants open the AI and privacy page', async () => {
+    const administrator = none({ principal: { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'administrator' } });
+    const { router } = renderApp('/admin/ai-privacy', with_(administrator));
+    expect(await screen.findByRole('heading', { name: 'AI and privacy' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/admin/ai-privacy');
+  });
+
   it.each(['/admin/other', '/sources', '/investigations'])('keeps an Administrator without grants out of %s', async (address) => {
     renderApp(address, with_(administrator));
     await title();

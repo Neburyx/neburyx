@@ -12,4 +12,5 @@ export const RETRY_NAMES = {
   sourceSearch: 'Try again to search the source',
   savedPatterns: 'Try again to read the saved patterns',
   settings: 'Try again to read the settings',
+  saveSetting: 'Try again to save the setting',
 } as const;

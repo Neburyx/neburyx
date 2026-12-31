@@ -118,6 +118,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_SIGN_IN_TABLES, 'GET /v1/auth/oidc/callback', 'auth.signin', 'user.role.changed', 'team.membership.changed'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/auth/logout', 'auth.signout'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/me/password', 'user.password.change'),
+  ...because('its event is written in the transaction that changes the setting, which needs Postgres; identity/admin-settings.integration.test.ts pins the event', 'PUT /v1/admin/settings/:key', 'admin.settings.update'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin invite', 'user.invite'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin recovery-link', 'user.password_reset', 'user.authenticator_reset'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin disable', 'user.disable', 'user.invite.revoke'),
@@ -247,6 +248,7 @@ async function sweepGraph(): Promise<void> {
     await send(app, 'PUT', '/v1/me/preferences', { preferences: { [MARKER]: marked('preference') } });
   });
   await scenario('GET /v1/admin/settings', () => get(`/v1/admin/settings?${MARKER}=${MARKER}`));
+  await scenario('PUT /v1/admin/settings/:key', () => send(app, 'PUT', `/v1/admin/settings/features.ask?${MARKER}=${MARKER}`, { value: false, expectedVersion: 1, [MARKER]: MARKER }));
   await scenario('GET /v1/ai/status', async () => ok(await get('/v1/ai/status')));
   await scenario('GET /v1/evidence-packs/status', () => get('/v1/evidence-packs/status'));
   await scenario('GET /v1/sources', async () => ok(await get('/v1/sources')));

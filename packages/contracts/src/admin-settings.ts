@@ -14,6 +14,13 @@ export type SettingKey = keyof typeof SETTING_VALUE_SCHEMAS;
 export const SETTING_KEYS = Object.keys(SETTING_VALUE_SCHEMAS) as readonly SettingKey[];
 export const settingKeySchema = z.enum(SETTING_KEYS as readonly [SettingKey, ...SettingKey[]]);
 
+export const settingWriteRequestSchema = z.strictObject({
+  value: z.boolean(),
+  /** The version the change was made from: 1 while nothing is saved. */
+  expectedVersion: z.number().int().positive().max(2147483646),
+});
+export type SettingWriteRequest = z.infer<typeof settingWriteRequestSchema>;
+
 export const SETTING_CHANGES_LIMIT = 10;
 
 /** Why a setting cannot be used now, the first that applies in this order. */

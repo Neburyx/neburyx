@@ -1,3 +1,4 @@
+import { SETTING_KEYS } from './admin-settings.js';
 import { linkOutcomeSchema, type LinkOutcome } from './links.js';
 import type { Socket } from 'node:net';
 import { z } from 'zod';
@@ -428,9 +429,13 @@ const typeRulesAuditDetailSchema = z
   .refine((roles) => Object.keys(roles).length > 0, { message: 'a change names a role' });
 type TypeRulesAuditDetail = z.infer<typeof typeRulesAuditDetailSchema>;
 
+/** A saved change of one of the console's settings: its key, the value before and after, and the version the change made. */
+const settingChangeAuditDetailSchema = z.strictObject({ key: z.enum(SETTING_KEYS as readonly [string, ...string[]]), from: z.boolean(), to: z.boolean(), version: wholeCount });
+
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts, codes and names from the mapping only. */
 export const auditDetailSchema = z.union([
   z.strictObject({ rebind: rebindAuditDetailSchema }),
+  z.strictObject({ setting: settingChangeAuditDetailSchema }),
   z.strictObject({ typeRules: typeRulesAuditDetailSchema }),
   z.strictObject({ retention: retentionAuditDetailSchema }),
   z.strictObject({ roleChange: roleChangeAuditDetailSchema }),
@@ -500,6 +505,8 @@ export type AuditDetail =
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly target: 'entity' | 'evidence'; readonly type?: string; readonly reason?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How many items a stored answer that was handed out held: a count only. */
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly delivered: { readonly items: number }; readonly counts?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never; readonly oversightList?: never }
+  /** A console setting before and after. */
+  | { readonly setting: z.infer<typeof settingChangeAuditDetailSchema>; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A page of the oversight list: the status asked for and how many rows it held; never a title, a name or search text. */
   | { readonly oversightList: { readonly status: 'open' | 'closed' | 'archived'; readonly rows: number }; readonly grantChange?: never; readonly roleChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; readonly summary?: never; readonly evidencePack?: never; readonly evidencePackAccess?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly lookup?: never; readonly run?: never; readonly savedList?: never; readonly membershipChange?: never; readonly delivered?: never }
   /** How many items a read by references returned and could not find: counts only, never a value or an ID. */

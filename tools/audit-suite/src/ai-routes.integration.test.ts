@@ -417,6 +417,16 @@ const AGENT_RUN = '/v1/agent/investigations/:id/runs/:runId';
 const READ_AGAIN = [durable('entity.load'), durable('graph.read_refs'), durable('entity.degree_preview')];
 const FIRST_READ = [durable('source.schema_indexes'), ...READ_AGAIN];
 
+const SWITCH_URL = '/v1/admin/settings/features.ask';
+const SWITCH_OFF = { value: false, expectedVersion: 1 };
+
+const changingASwitch =
+  (administrator: boolean): Arrange =>
+  async ({ app, session }) => {
+    if (administrator) await app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [session.userId]);
+    return () => app.call(session, { method: 'PUT', url: SWITCH_URL, payload: SWITCH_OFF });
+  };
+
 const CALLS: Calls = {
   'POST /v1/ask': {
     success: [signed('a question that is answered', 200, [durable('ask.classify'), ...FIRST_READ, durable('entity.load'), durable('ask.question')], reaching(askQuestion, modelGiven(QUESTION)), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } })),
@@ -629,6 +639,10 @@ const CALLS: Calls = {
       unsigned('POST', notesUrl(NO_ID), { summaryToken: 'not-a-token', version: 1 }),
       off('summary off', async (world) => copyOf(await openInvestigation(world), 'not-a-token')),
     ],
+  },
+  'PUT /v1/admin/settings/:key': {
+    success: [signed('by an Administrator', 200, [privileged('admin.settings.update')], changingASwitch(true))],
+    refusal: [unsigned('PUT', SWITCH_URL, SWITCH_OFF), signed('without the Administrator role', 403, [DENIED], changingASwitch(false))],
   },
   'GET /v1/agent/plan': {
     success: [signed('of a signed-in person', 200, [], sending(async () => get('/v1/agent/plan')))],
