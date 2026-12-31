@@ -1,5 +1,4 @@
-.view-field input[type='email'],
-.invite-dialog select {
+.view-field input[type='email'] {
   box-sizing: border-box;
   width: 100%;
   height: var(--view-input-height);
@@ -12,6 +11,43 @@
   font-size: var(--font-size-body);
 }
 
+.invite-dialog select {
+  width: 100%;
+  height: var(--view-input-height);
+  font-size: var(--font-size-body);
+}
+
+.view-dialog.invite-form-dialog {
+  width: min(var(--invite-form-width), calc(var(--viewport-width) - 2 * var(--sheet-margin)));
+}
+
+/* these dialogs stand in the middle of the window */
+.view-dialog.invite-dialog,
+.sheet.invite-revoke-dialog {
+  top: 50%;
+  max-height: calc(var(--viewport-height) - 2 * var(--sheet-margin));
+  transform: translate(-50%, -50%);
+}
+
+.sheet.invite-revoke-dialog {
+  width: min(var(--invite-revoke-width), calc(var(--viewport-width) - 2 * var(--sheet-margin)));
+}
+
+.invite-recorded {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius);
+  background: var(--color-accent-surface);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-sheet-text);
+}
+
+/* a role or a date is never broken in the middle: the address gives way instead */
+.admin-invite-list td:nth-child(2),
+.admin-invite-list td:nth-child(4),
+.admin-invite-list td:nth-child(5) {
+  white-space: nowrap;
+}
+
 .invite-link {
   display: flex;
   align-items: center;
@@ -19,7 +55,29 @@
   padding: var(--space-8) var(--space-10);
   border: var(--border-width) solid var(--color-control-border);
   border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+/* one box: the link's own focus is shown on the box that holds it */
+.invite-link:has(input:focus-visible) {
+  outline: var(--focus-width) solid var(--color-focus);
+}
+
+.invite-link input:focus-visible {
+  outline: none;
+}
+
+.invite-link .copy-button {
+  height: var(--button-height);
+  padding: 0 var(--space-12);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius);
   background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.invite-link .copy-button .icon {
+  display: none;
 }
 
 .invite-link input {

@@ -28,8 +28,12 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
   const done = page.getByRole('dialog', { name: 'Invite created' });
   await expect(done.getByLabel('One-time link')).toBeVisible();
   await expectInsideViewport(page, { done });
+  // the pending list stands behind the link
+  await expect(page.getByRole('table', { name: 'Pending invites' })).toContainText('morgan.example@example.test');
   await shot('48-created');
   await expect(done.getByLabel('One-time link')).toBeFocused();
+  // the ring is drawn on the box that holds the link
+  expect(await done.locator('.invite-link').evaluate((box) => getComputedStyle(box).outlineStyle)).toBe('solid');
   await page.keyboard.press('Escape');
   await expect(done).toBeVisible();
   // the link, its copy button, then Done: the focus never leaves the dialog
@@ -47,12 +51,9 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
   await expect(done).toBeVisible();
   await done.getByRole('button', { name: 'Done' }).focus();
   await page.keyboard.press('Enter');
-  await expect(open).toBeFocused();
-
-  const tab = page.getByRole('button', { name: 'Pending invites · 2' });
-  await tab.focus();
+  const tab = page.getByRole('button', { name: 'Pending invites · 3' });
+  await expect(tab).toBeFocused();
   await expectFocusVisible(page);
-  await page.keyboard.press('Enter');
   const table = page.getByRole('table', { name: 'Pending invites' });
   await expect(table).toContainText('Host command');
   await expectInsideViewport(page, { table });
@@ -61,7 +62,7 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
   const revoke = table.getByRole('button', { name: 'Revoke the invite for leah.novak@example.test' });
   await revoke.focus();
   await page.keyboard.press('Enter');
-  const confirm = page.getByRole('dialog', { name: 'Revoke invite' });
+  const confirm = page.getByRole('dialog', { name: 'Revoke this invite?' });
   await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await shot('50-revoke');
   await page.keyboard.press('Escape');

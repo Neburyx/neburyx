@@ -11,8 +11,9 @@ import { FailureBox } from '../failure-box.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { AdminTabs, type AdminViews } from './admin-tabs.js';
-import { InviteUserDialog } from './invite-user.js';
+import { useReadAgain } from './use-read-again.js';
 import { INVITE_COPY, PENDING_COPY } from './invites-copy.js';
+import './invite-user.css';
 import { USERS_COPY, roleName } from './users-copy.js';
 
 function When({ at, prefix }: { readonly at: string; readonly prefix?: string }) {
@@ -53,8 +54,9 @@ function RevokeDialog({ invite, onClose, onSettled }: { readonly invite: AdminIn
   };
   return (
     <ConfirmDialog
-      title={PENDING_COPY.revokeTitle}
+      title={PENDING_COPY.revokeAsk}
       confirmLabel={PENDING_COPY.revokeTitle}
+      dialogClassName="sheet rename-dialog confirm-dialog invite-revoke-dialog"
       busyLabel={PENDING_COPY.revoking}
       busy={busy}
       canConfirm
@@ -64,7 +66,8 @@ function RevokeDialog({ invite, onClose, onSettled }: { readonly invite: AdminIn
       onClose={onClose}
       {...(problem === undefined ? {} : { message: problem })}
     >
-      <p>{PENDING_COPY.revokeQuestion(nameOf(invite))}</p>
+      <p>{PENDING_COPY.revokeEffect(nameOf(invite))}</p>
+      <p className="invite-recorded">{PENDING_COPY.revokeRecorded}</p>
     </ConfirmDialog>
   );
 }
@@ -81,7 +84,7 @@ function Row({ invite, onRevoke }: { readonly invite: AdminInviteRow; readonly o
         {invite.usedAt !== null ? (
           <span className="admin-user-email">{PENDING_COPY.used}</span>
         ) : invite.expired ? null : (
-          <button type="button" className="admin-user-view" aria-label={`${PENDING_COPY.revoke} the invite for ${nameOf(invite)}`} onClick={(event) => onRevoke(event.currentTarget)}>
+          <button type="button" className="secondary" aria-label={`${PENDING_COPY.revoke} the invite for ${nameOf(invite)}`} onClick={(event) => onRevoke(event.currentTarget)}>
             {PENDING_COPY.revoke}
           </button>
         )}
@@ -99,17 +102,18 @@ interface PageProps {
   readonly restart: () => void;
   readonly views: AdminViews;
   readonly onOpen: (count: number) => void;
+  readonly onInvite: () => void;
+  readonly after: number;
   /** What the last revoke came to; held above, since the list may begin again under it. */
   readonly said: string | undefined;
   readonly setSaid: (said: string | undefined) => void;
 }
 
-function Page({ cursor, paged, previous, advance, restart, views, onOpen, said, setSaid }: PageProps) {
+function Page({ cursor, paged, previous, advance, restart, views, onOpen, onInvite, after, said, setSaid }: PageProps) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminInvites(cursor, own), signal), [client, cursor]);
   const { state, reload } = useRequest(load);
   const { reloadMe, refuseAdminRead } = useShellData();
-  const [inviting, setInviting] = useState(false);
   const [revoking, setRevoking] = useState<AdminInviteRow>();
   const opener = useRef<HTMLButtonElement | null>(null);
   const inviteButton = useRef<HTMLButtonElement>(null);
@@ -135,6 +139,11 @@ function Page({ cursor, paged, previous, advance, restart, views, onOpen, said, 
   useEffect(() => {
     if (emptied) restart();
   }, [emptied, restart]);
+  // nothing of an earlier answer stays once the person is refused or their access has changed
+  // where the deployment no longer keeps invites the route is not there, and the rows go too
+  const changed = failure?.code === 'NOT_FOUND' || (failure?.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'read-access-changed');
+  // after a change of access a plain read would draw the old rows again while it runs
+  useReadAgain(after, changed ? reloadMe : reload);
   if (failure?.code === 'CURSOR_INVALIDATED') {
     return (
       <>
@@ -146,9 +155,6 @@ function Page({ cursor, paged, previous, advance, restart, views, onOpen, said, 
       </>
     );
   }
-  // nothing of an earlier answer stays once the person is refused or their access has changed
-  // where the deployment no longer keeps invites the route is not there, and the rows go too
-  const changed = failure?.code === 'NOT_FOUND' || (failure?.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'read-access-changed');
   if (failure !== undefined && (refused || changed || answer === undefined)) {
     return (
       <>
@@ -165,7 +171,7 @@ function Page({ cursor, paged, previous, advance, restart, views, onOpen, said, 
         <button type="button" className="secondary" onClick={reload}>
           {PENDING_COPY.refresh}
         </button>
-        <button ref={inviteButton} type="button" className="primary" onClick={() => setInviting(true)}>
+        <button ref={inviteButton} type="button" className="primary" onClick={onInvite}>
           {INVITE_COPY.open}
         </button>
       </div>
@@ -175,7 +181,7 @@ function Page({ cursor, paged, previous, advance, restart, views, onOpen, said, 
       {answer === undefined ? null : answer.items.length === 0 ? (
         <p>{PENDING_COPY.none}</p>
       ) : (
-        <section className="admin-user-list">
+        <section className="admin-user-list admin-invite-list">
           <table aria-label={PENDING_COPY.tab}>
             <thead>
               <tr>
@@ -231,12 +237,11 @@ function Page({ cursor, paged, previous, advance, restart, views, onOpen, said, 
           }}
         />
       )}
-      {inviting ? <InviteUserDialog onClose={() => { setInviting(false); reload(); }} /> : null}
     </div>
   );
 }
 
-export function PendingInvites({ views, onOpen }: { readonly views: AdminViews; readonly onOpen: (count: number) => void }) {
+export function PendingInvites({ views, onOpen, onInvite, after }: Pick<PageProps, 'views' | 'onOpen' | 'onInvite' | 'after'>) {
   const [{ pages, moved }, setStack] = useState<{ readonly pages: readonly string[]; readonly moved: boolean }>({ pages: [], moved: false });
   const cursor = pages.at(-1);
   const [said, setSaid] = useState<string>();
@@ -251,6 +256,8 @@ export function PendingInvites({ views, onOpen }: { readonly views: AdminViews; 
       restart={restart}
       views={views}
       onOpen={onOpen}
+      onInvite={onInvite}
+      after={after}
       said={said}
       setSaid={setSaid}
     />

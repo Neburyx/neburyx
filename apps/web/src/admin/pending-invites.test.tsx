@@ -122,8 +122,9 @@ describe('pending invites', () => {
     await tab();
     const opener = await screen.findByRole('button', { name: 'Revoke the invite for leah.novak@example.test' });
     await userEvent.click(opener);
-    const dialog = screen.getByRole('dialog', { name: 'Revoke invite' });
-    expect(dialog.textContent).toContain('Revoke the invite for leah.novak@example.test? The link stops working.');
+    const dialog = screen.getByRole('dialog', { name: 'Revoke this invite?' });
+    expect(dialog.textContent).toContain('The invite link for leah.novak@example.test stops working.');
+    expect(dialog.textContent).toContain('This action is recorded in the audit log.');
     return { sent, opener, dialog };
   };
 

@@ -12,6 +12,7 @@ import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellD
 import type { AdminView, AdminViews } from './admin-tabs.js';
 import { AdminTabs } from './admin-tabs.js';
 import { PendingInvites } from './pending-invites.js';
+import { useReadAgain } from './use-read-again.js';
 import { AccessDrawer, type OwnAccess } from './access-drawer.js';
 import { InviteUserDialog } from './invite-user.js';
 import { INVITE_COPY } from './invites-copy.js';
@@ -70,21 +71,25 @@ interface PageProps {
   readonly onOwnAccess: (kind: OwnAccess | undefined) => void;
   readonly views: AdminViews;
   readonly onCounts: (users: number, invites: number | undefined) => void;
+  readonly onInvite: () => void;
+  /** Goes up when the invite dialog closed with nothing made: the list is read again, since an unanswered create may have stored one. */
+  readonly after: number;
 }
 
-function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, onCounts }: PageProps) {
+function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, onCounts, onInvite, after }: PageProps) {
   const client = useApiClient();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminUsers(cursor, own), signal), [client, cursor]);
   const { state, reload } = useRequest(load);
   const { reloadMe, refuseAdminRead } = useShellData();
   const [viewed, setViewed] = useState<string>();
-  const [inviting, setInviting] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   const controls = useRef<HTMLDivElement>(null);
   const answer = answeredData(state);
   const failure = retainedFailure(state);
   const refused = failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED';
   const accessChanged = failure?.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'read-access-changed';
+  // after a change of access a plain read would draw the old rows again while it runs
+  useReadAgain(after, accessChanged ? reloadMe : reload);
   useLayoutEffect(() => {
     if (failure !== undefined && refused) refuseAdminRead?.(failure);
   }, [failure, refused, refuseAdminRead]);
@@ -156,7 +161,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
             className="primary"
             onClick={() => {
               setViewed(undefined);
-              setInviting(true);
+              onInvite();
             }}
           >
             {INVITE_COPY.open}
@@ -211,13 +216,12 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
         </nav>
       )}
       <RolePermissions />
-      {inviting && userBased ? <InviteUserDialog onClose={() => { setInviting(false); reload(); }} /> : null}
       {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} onSaved={reload} onOwnAccess={onOwnAccess} />}
     </div>
   );
 }
 
-function Directory({ onOwnAccess, views, onCounts }: Pick<PageProps, 'onOwnAccess' | 'views' | 'onCounts'>) {
+function Directory({ onOwnAccess, views, onCounts, onInvite, after }: Pick<PageProps, 'onOwnAccess' | 'views' | 'onCounts' | 'onInvite' | 'after'>) {
   const [{ pages, moved }, setStack] = useState<{ readonly pages: readonly string[]; readonly moved: boolean }>({ pages: [], moved: false });
   const cursor = pages.at(-1);
   return (
@@ -231,6 +235,8 @@ function Directory({ onOwnAccess, views, onCounts }: Pick<PageProps, 'onOwnAcces
       onOwnAccess={onOwnAccess}
       views={views}
       onCounts={onCounts}
+      onInvite={onInvite}
+      after={after}
     />
   );
 }
@@ -246,7 +252,42 @@ function Views({ userBased, onOwnAccess }: { readonly userBased: boolean; readon
   }, []);
   const switched = useRef(false);
   const views: AdminViews = { view, show, users, invites, switched };
-  return view === 'invites' && userBased ? <PendingInvites views={views} onOpen={setInvites} /> : <Directory onOwnAccess={onOwnAccess} views={views} onCounts={counted} />;
+  // the invite dialog is held here, since the list it was opened from gives way to the pending one behind it
+  const [inviting, setInviting] = useState(false);
+  const made = useRef(false);
+  const [list, setList] = useState(0);
+  const [after, setAfter] = useState(0);
+  const [done, setDone] = useState(0);
+  useEffect(() => {
+    if (done > 0) document.querySelector<HTMLElement>('.admin-tabs [aria-current="page"]')?.focus();
+  }, [done]);
+  const invite = () => {
+    made.current = false;
+    setInviting(true);
+  };
+  return (
+    <>
+      {view === 'invites' && userBased ? (
+        <PendingInvites key={list} views={views} onOpen={setInvites} onInvite={invite} after={after} />
+      ) : (
+        <Directory onOwnAccess={onOwnAccess} views={views} onCounts={counted} onInvite={invite} after={after} />
+      )}
+      {inviting && userBased ? (
+        <InviteUserDialog
+          onCreated={() => {
+            made.current = true;
+            // a new list from its first page, where the new invite stands
+            setList((count) => count + 1);
+            show('invites');
+          }}
+          onClose={() => {
+            setInviting(false);
+            (made.current ? setDone : setAfter)((count) => count + 1);
+          }}
+        />
+      ) : null}
+    </>
+  );
 }
 
 export function AdminUsers() {

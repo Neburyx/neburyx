@@ -37,7 +37,11 @@ function Created({ name, invite, onDone }: { readonly name: string; readonly inv
     <div className="view-form">
       <p className="view-scope">{sendIt(name)}</p>
       <div className="invite-link">
-        <input ref={link} type="text" readOnly aria-label={INVITE_COPY.link} value={invite.link} onFocus={(event) => event.target.select()} />
+        <input ref={link} type="text" readOnly aria-label={INVITE_COPY.link} value={invite.link} onFocus={(event) => {
+          // selected from the end to the start, so that the box shows where the link begins
+          event.target.setSelectionRange(0, event.target.value.length, 'backward');
+          event.target.scrollLeft = 0;
+        }} />
         <CopyButton label={INVITE_COPY.copyLabel} text={invite.link} caption={INVITE_COPY.copy} onRefused={() => setByHand(true)} />
       </div>
       {byHand ? <p className="view-hint">{COPY_BY_HAND}</p> : null}
@@ -53,7 +57,7 @@ function Created({ name, invite, onDone }: { readonly name: string; readonly inv
 }
 
 /** The dialog that makes one invite and shows its link: the answer is held here alone, so closing it is the end of the link. */
-export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) {
+export function InviteUserDialog({ onClose, onCreated }: { readonly onClose: () => void; readonly onCreated: () => void }) {
   const client = useApiClient();
   const { refuseAdminRead } = useShellData();
   const [fields, setFields] = useState(EMPTY);
@@ -78,6 +82,7 @@ export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) 
     setSending(false);
     if (result.ok) {
       setCreated({ name: parsed.data.name, invite: result.value });
+      onCreated();
       return;
     }
     if (result.failure.code === 'ACCESS_DENIED' || result.failure.code === 'UNAUTHENTICATED') refuseAdminRead?.(result.failure);
@@ -107,7 +112,7 @@ export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) 
   );
 
   return (
-    <Dialog title={created === undefined ? INVITE_COPY.title : INVITE_COPY.createdTitle} onClose={sending ? undefined : onClose} closeOnEscape={created === undefined} className="invite-dialog">
+    <Dialog title={created === undefined ? INVITE_COPY.title : INVITE_COPY.createdTitle} onClose={sending ? undefined : onClose} closeOnEscape={created === undefined} className={created === undefined ? 'invite-dialog invite-form-dialog' : 'invite-dialog'}>
       {() =>
         created === undefined ? (
           <form className="view-form" noValidate onSubmit={(event) => void send(event)}>
@@ -117,7 +122,7 @@ export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) 
             {field('signInName', 'text')}
             <div className="view-field">
               <label htmlFor={`${id}-role`}>{INVITE_COPY.role}</label>
-              <select id={`${id}-role`} value={fields.role} disabled={sending} onChange={(event) => setFields({ ...fields, role: event.target.value })}>
+              <select className="select-control" id={`${id}-role`} value={fields.role} disabled={sending} onChange={(event) => setFields({ ...fields, role: event.target.value })}>
                 {ROLES.map((role) => (
                   <option key={role} value={role}>
                     {roleName(role)}
