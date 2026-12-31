@@ -84,7 +84,7 @@ describe('the Administration entry', () => {
     expect(await overview()).toBeTruthy();
     expect(entry()?.getAttribute('aria-current')).toBe('page');
     expect(await screen.findByText('1 of 1')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'View sources' }).getAttribute('href')).toBe('/admin/sources');
+    expect(screen.getByText('All connected')).toBeTruthy();
   });
 
   it('keeps the other links and puts Sources once, after Overview in Administration', async () => {
@@ -99,7 +99,7 @@ describe('the Administration entry', () => {
     expect(document.activeElement).toBe(entry());
     await user.keyboard('{Enter}');
     expect(document.activeElement).toBe(await overview());
-    await user.click(screen.getByRole('link', { name: 'View sources' }));
+    await user.click(within(screen.getByRole('complementary')).getByRole('link', { name: 'Sources' }));
     expect(await screen.findByRole('heading', { name: 'Sources', level: 1 })).toBeTruthy();
   });
 });
@@ -169,7 +169,7 @@ describe('Sources refresh', () => {
         return list(wanted);
       },
     });
-    await userEvent.setup().click(await screen.findByRole('link', { name: /View source · Source target/ }));
+    await userEvent.setup().click(await screen.findByRole('link', { name: /(View source|Test connection) · Source target/ }));
     expect(await screen.findByText(/target.demo.test/)).toBeTruthy();
     expect(pages).toEqual([undefined, 'second']);
     const chosen = screen.getByRole('button', { name: 'Source target' });
@@ -575,7 +575,8 @@ describe('Sources in Administration', () => {
     const user = userEvent.setup();
     const client = { ...clientWith({ me: one, sources: [source('demo')] }), getAdminSources: async () => ({ ok: true as const, value: { items: ['demo', 'revoked'].map((id) => ({ ...source(id), identity: 'service-principal' as const, limits: null, users: null, connection: null, secretReference: null, lastCheck: null })), nextCursor: null } }) };
     renderApp('/admin', client);
-    await user.click(await screen.findByRole('link', { name: 'View sources' }));
+    await screen.findByText('All connected');
+    await user.click(within(screen.getByRole('complementary')).getByRole('link', { name: 'Sources' }));
     const list = await screen.findByRole('table');
     expect(within(list).getByText('Source demo')).toBeTruthy();
     expect(within(list).getByText('Connected')).toBeTruthy();
@@ -656,7 +657,7 @@ describe('the health of the sources this person can use', () => {
     expect(notices.getByText('The source did not answer.')).toBeTruthy();
     expect(notices.queryByText('Source another')).toBeNull();
     expect(card().getByText('1 of 2')).toBeTruthy();
-    const go = notices.getByRole('link', { name: 'View source · Source demo' });
+    const go = notices.getByRole('link', { name: 'Test connection · Source demo' });
     expect(go.getAttribute('href')).toBe('/admin/sources');
     await userEvent.setup().click(go);
     expect(await screen.findByRole('heading', { name: 'Sources', level: 1 })).toBeTruthy();
@@ -667,11 +668,43 @@ describe('the health of the sources this person can use', () => {
     const degraded = source('another', { state: 'degraded', stateReason: 'The read took too long.' });
     renderApp('/admin', clientWith({ me: two, sources: [hidden, degraded] }));
     const notices = within(await attention());
-    expect(card().getByText('0 of 2')).toBeTruthy();
+    expect(card().getByText('1 of 2')).toBeTruthy();
+    expect(card().getByText('Source another degraded')).toBeTruthy();
+    expect(notices.getByRole('link', { name: 'View source · Source another' })).toBeTruthy();
+    expect(notices.getByRole('link', { name: 'View source · Source demo' })).toBeTruthy();
     expect(notices.getByText('Unknown')).toBeTruthy();
     expect(notices.getByText('Degraded')).toBeTruthy();
     expect(notices.getByText('The read took too long.')).toBeTruthy();
     expect(screen.queryByText('Do not name the mapping')).toBeNull();
+  });
+
+  const inState = (id: string, state: 'connected' | 'degraded' | 'unavailable' | 'unknown') => source(id, { state, stateReason: state === 'connected' ? null : 'A stored reason.' });
+
+  it.each([
+    ['every source connected', ['connected', 'connected'], '2 of 2', 'All connected'],
+    ['one unavailable', ['unavailable', 'connected'], '1 of 2', 'Source demo unavailable'],
+    ['both unavailable', ['unavailable', 'unavailable'], '0 of 2', 'Source demo and 1 more unavailable'],
+    ['one unavailable beside a degraded one', ['degraded', 'unavailable'], '1 of 2', 'Source another unavailable'],
+    ['one degraded', ['degraded', 'connected'], '2 of 2', 'Source demo degraded'],
+    ['both degraded', ['degraded', 'degraded'], '2 of 2', 'Source demo and 1 more degraded'],
+    ['one not checked', ['connected', 'unknown'], '1 of 2', 'Source another not checked'],
+  ] as const)('counts the sources that answer and names the worst one: %s', async (_name, [demo, another], number, line) => {
+    renderApp('/admin', clientWith({ me: two, sources: [inState('demo', demo), inState('another', another)] }));
+    await attention();
+    expect(card().getByText(number)).toBeTruthy();
+    expect(card().getByText(line)).toBeTruthy();
+    expect(card().queryByRole('link')).toBeNull();
+  });
+
+  it('lists what is unavailable before what is degraded and what was not checked', async () => {
+    renderApp('/admin', clientWith({ me: two, sources: [inState('another', 'unknown'), inState('demo', 'unavailable')] }));
+    expect(within(await attention()).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Source demo', 'Source another']);
+  });
+
+  it('draws the panel for an Administrator with no grant', async () => {
+    renderApp('/admin', clientWith({ me: me({ ...one, sources: [] }) }));
+    expect(within(await attention()).getByText('No sources to watch.')).toBeTruthy();
+    expect(card().getByText('0')).toBeTruthy();
   });
 
   it('keeps an unreturned source unknown and shows no issue for a connected source', async () => {

@@ -22,7 +22,17 @@ test('opens Overview by keyboard, reads source health and shows a retry if that 
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
   const sources = page.getByRole('region', { name: 'Sources' });
   await expect(sources).toContainText('1 of 1');
-  await expectInsideViewport(page, { navigation, sources, overview });
+  await expect(sources).toContainText('All connected');
+  const users = page.getByRole('region', { name: 'Users' });
+  await expect(users).toContainText('12 active in the last 30 days');
+  const attention = page.getByRole('region', { name: 'Needs attention' });
+  const boxes = await Promise.all([sources.boundingBox(), users.boundingBox(), attention.boundingBox()]);
+  const [first, second, panel] = boxes.map((box) => box ?? { x: 0, y: 0, width: 0, height: 0 });
+  expect(second?.y).toBe(first?.y);
+  expect(panel?.width ?? 0).toBeGreaterThan((first?.width ?? 0) * 1.8);
+  expect(panel?.width ?? Infinity).toBeLessThan((first?.width ?? 0) * 2.2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await expectInsideViewport(page, { navigation, sources, users, attention, overview });
   offline = true;
   await page.reload();
   const retry = sources.getByRole('button');

@@ -15,34 +15,60 @@ import { COPY } from '../sources/copy.js';
 import { StatePill } from '../sources/state-pill.js';
 import './overview.css';
 
-function Health({ total, connected }: { readonly total: number; readonly connected: number }) {
-  if (total === 0) return <p>No sources listed</p>;
+const count = (value: number) => value.toLocaleString('en-US');
+
+/** A source answers when it is connected or degraded: a degraded one is slower or less precise, not away. */
+const answers = (source: SourceSummary) => source.state === 'connected' || source.state === 'degraded';
+
+const NEEDS_ATTENTION = [
+  { state: 'unavailable', words: 'unavailable' },
+  { state: 'degraded', words: 'degraded' },
+  { state: 'unknown', words: 'not checked' },
+] as const;
+
+/** The one line under the number: the worst state among the sources, by name. */
+function healthLine(items: readonly SourceSummary[]): { readonly text: string; readonly failing: boolean } {
+  for (const { state, words } of NEEDS_ATTENTION) {
+    const [first, ...others] = items.filter((source) => source.state === state);
+    if (first === undefined) continue;
+    const more = others.length === 0 ? '' : ` and ${count(others.length)} more`;
+    return { text: `${first.alias}${more} ${words}`, failing: state === 'unavailable' };
+  }
+  return { text: 'All connected', failing: false };
+}
+
+function Health({ items }: { readonly items: readonly SourceSummary[] }) {
+  if (items.length === 0) return <p>No sources listed</p>;
+  const line = healthLine(items);
   return (
     <>
-      <strong>{connected} of {total}</strong>
-      <p>Connected</p>
-      {connected === total ? <Link to={ADMIN_SOURCES_PATH}>View sources</Link> : null}
+      <strong>{count(items.filter(answers).length)} of {count(items.length)}</strong>
+      <p className={line.failing ? 'overview-failing' : undefined}>{line.text}</p>
     </>
   );
 }
 
-function Attention({ attention }: { readonly attention: readonly SourceSummary[] }) {
+function Attention({ items }: { readonly items: readonly SourceSummary[] }) {
+  const rows = NEEDS_ATTENTION.flatMap(({ state }) => items.filter((source) => source.state === state));
   return (
-    <section className="overview-attention" aria-labelledby="attention-title">
+    <section className="overview-panel" aria-labelledby="attention-title">
       <h2 id="attention-title">Needs attention</h2>
-      {attention.length === 0 ? (
-        <p>All listed sources are connected.</p>
+      {rows.length === 0 ? (
+        <p className="overview-quiet">{items.length === 0 ? 'No sources to watch.' : 'All listed sources are connected.'}</p>
       ) : (
-        <ul className="source-health-blocks">
-          {attention.map((item) => {
+        <ul className="overview-rows">
+          {rows.map((item) => {
             const reason = reasonBesideState(item);
+            const action = item.state === 'unavailable' ? 'Test connection' : 'View source';
             return (
-              <li key={item.id} className="overview-notice">
+              <li key={item.id} className="overview-row">
                 <StatePill state={item.state} />
-                <h3>{item.alias}</h3>
-                {reason === null ? null : <span className="state-reason">{reason}</span>}
-                <Link to={ADMIN_SOURCES_PATH} state={{ sourceId: item.id }} aria-label={`View source · ${item.alias}`}>
-                  View source
+                <div>
+                  <h3>{item.alias}</h3>
+                  {reason === null ? null : <p className="overview-quiet">{reason}</p>}
+                </div>
+                <Link to={ADMIN_SOURCES_PATH} state={{ sourceId: item.id }} aria-label={`${action} · ${item.alias}`}>
+                  {action} <span aria-hidden="true">→</span>
                 </Link>
               </li>
             );
@@ -61,8 +87,6 @@ function Card({ id, title, children }: { readonly id: string; readonly title: st
     </section>
   );
 }
-
-const count = (value: number) => value.toLocaleString('en-US');
 
 /** A part of the overview that was not read says so: it is never drawn as a zero. */
 function Unread({ waiting }: { readonly waiting: boolean }) {
@@ -112,6 +136,8 @@ function Numbers() {
   );
 }
 
+const DESCRIPTION = 'State of this installation, read through the same paths as the API. They cover what you can access; some refused and denied requests are not counted.';
+
 export function Overview() {
   const shell = useShellData();
   const { me, sources, reloadSources } = shell;
@@ -122,11 +148,10 @@ export function Overview() {
   const none = me.data.sources.length === 0;
   const failure = retainedFailure(sources);
   const items = overviewSources(shell);
-  const attention = items?.filter((source) => source.state !== 'connected') ?? [];
   const waiting = sources.phase === 'loading' || sources.phase === 'idle';
   return (
     <>
-      <PageHeading title="Overview" source={null} focused description="Source health reflects the sources you can access." />
+      <PageHeading title="Overview" source={null} focused description={DESCRIPTION} />
       <div className="overview-cards">
         <Card id="overview-sources-title" title="Sources">
           {none ? (
@@ -139,13 +164,15 @@ export function Overview() {
               {waiting ? <p role="status">{COPY.loadingSources}</p> : null}
               {failure === undefined ? null : <FailureBox failure={failure} retry={{ name: RETRY_NAMES.sources, run: reloadSources }} />}
               {items !== undefined && (waiting || failure !== undefined) ? <p>Last known status</p> : null}
-              {items === undefined ? null : <Health total={items.length} connected={items.length - attention.length} />}
+              {items === undefined ? null : <Health items={items} />}
             </>
           )}
         </Card>
         <Numbers />
       </div>
-      {none || items === undefined || items.length === 0 ? null : <Attention attention={attention} />}
+      <div className="overview-panels">
+        {none ? <Attention items={[]} /> : items === undefined ? null : <Attention items={items} />}
+      </div>
     </>
   );
 }

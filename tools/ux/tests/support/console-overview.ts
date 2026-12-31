@@ -10,6 +10,7 @@ export async function signedInForOverview(context: BrowserContext, role: 'admini
     const capabilities = role === 'viewer' ? ['explore'] : ['explore', 'save', 'export'];
     return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal, capabilities, sources: granted ? withAccess(body.sources) : [], edition: 'enterprise', identityMode: 'user_based' }) });
   });
+  await context.route((url) => url.pathname === '/v1/admin/overview', (route) => route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { users: { total: 14, active: 12 } } }));
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
 }
 
