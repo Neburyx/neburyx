@@ -43,6 +43,7 @@
 .overview-card p {
   margin: 0;
   color: var(--color-text-muted);
+  font-size: var(--font-size-small);
 }
 
 .overview-card p.overview-failing {
@@ -93,7 +94,8 @@
   color: var(--color-text-muted);
 }
 
-.overview-panel .overview-notice-pill {
+.overview-panel .overview-notice-pill,
+.overview-panel .pill-degraded {
   background: var(--color-warning-surface);
   color: var(--color-warning-text);
 }
@@ -134,6 +136,11 @@
 
 .overview-change p {
   margin: 0;
+}
+
+.overview-row p,
+.overview-row time {
+  font-size: var(--font-size-small);
 }
 
 .overview-more {
