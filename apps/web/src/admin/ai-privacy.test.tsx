@@ -432,6 +432,7 @@ describe('the assistant thread row of the retention card', () => {
   const keeping = () => threads({ rule: 'keep', origin: 'console', saved: 'keep', version: 2 });
   const cleared = () => threads({ origin: 'console', saved: 'clear', version: 3 });
   const list = () => screen.findByRole<HTMLSelectElement>('combobox', { name: 'Assistant threads' });
+  const APPLIES = 'Chats are kept only for investigations closed while this is chosen.';
 
   async function open(read: AdminSettingsResponse['threadRetention'], answer = read, put = vi.fn(() => Promise.resolve({ ok: true as const, value: answer as NonNullable<typeof answer> }))) {
     const { client } = reading([ok(settings({ threadRetention: read })), ok(settings({ threadRetention: answer }))]);
@@ -445,15 +446,28 @@ describe('the assistant thread row of the retention card', () => {
     expect(screen.queryByRole('combobox', { name: 'Assistant threads' })).toBeNull();
   });
 
+  it.each([
+    ['saved', 'clear', 'clear', false],
+    ['unsaved', 'clear', 'keep', true],
+    ['saved', 'keep', 'keep', true],
+    ['unsaved', 'keep', 'clear', false],
+  ] as const)('says which closes keeping applies to whenever keep is in the list and never with clear: %s, from %s to %s', async (_state, saved, picked, said) => {
+    await open(saved === 'keep' ? keeping() : threads());
+    if (picked !== saved) await userEvent.selectOptions(await list(), picked);
+    expect((await list()).value).toBe(picked);
+    expect(screen.queryByText(APPLIES) !== null).toBe(said);
+    expect((await list()).hasAttribute('aria-describedby')).toBe(said);
+  });
+
   it('saves keep without asking twice, and then says which closes it applies to', async () => {
     const put = await open(threads(), keeping());
     expect((await list()).value).toBe('clear');
-    expect(screen.queryByText('Only closes made while this is chosen keep their chats.')).toBeNull();
+    expect(screen.queryByText(APPLIES)).toBeNull();
     await userEvent.selectOptions(await list(), 'keep');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(put).toHaveBeenCalledWith({ value: 'keep', expectedVersion: 1 });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await screen.findByText('Only closes made while this is chosen keep their chats.')).toBeTruthy();
+    expect(await screen.findByText(APPLIES)).toBeTruthy();
   });
 
   it('asks before clearing, sends nothing when cancelled, and sends the version it asked against', async () => {

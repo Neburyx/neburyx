@@ -64,12 +64,15 @@ test('keeping chats is saved at once, and going back to clearing them is confirm
   const list = page.getByRole('combobox', { name: 'Assistant threads' });
   const save = page.getByRole('button', { name: 'Save changes' });
   await expect(list).toHaveValue('clear');
+  const applies = page.getByText('Chats are kept only for investigations closed while this is chosen.');
   await list.selectOption('keep');
+  await expect(applies).toBeVisible();
   await save.click();
-  await expect(page.getByText('Only closes made while this is chosen keep their chats.')).toBeVisible();
+  await expect(applies).toBeVisible();
   await expect(save).toBeHidden();
 
   await list.selectOption('clear');
+  await expect(applies).toBeHidden();
   await save.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Clear assistant chats at a close?' });

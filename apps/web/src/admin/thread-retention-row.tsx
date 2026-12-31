@@ -56,7 +56,7 @@ export function ThreadRetentionRow({ setting: read, reload }: Props) {
         <>
           <div className="ai-privacy-retention">
             <label htmlFor="ai-retention-threads">Assistant threads</label>
-            <select id="ai-retention-threads" ref={list} value={shown} disabled={!changeable} aria-busy={saving} aria-describedby={rule === 'keep' ? 'ai-retention-threads-applies' : undefined} data-unsaved={unsaved === undefined ? undefined : true} onChange={(event) => choose(event.target.value as ThreadRetention)}>
+            <select id="ai-retention-threads" ref={list} value={shown} disabled={!changeable} aria-busy={saving} aria-describedby={shown === 'keep' ? 'ai-retention-threads-applies' : undefined} data-unsaved={unsaved === undefined ? undefined : true} onChange={(event) => choose(event.target.value as ThreadRetention)}>
               {(Object.keys(THREAD_RULE_NAMES) as ThreadRetention[]).map((value) => (
                 <option key={value} value={value}>
                   {THREAD_RULE_NAMES[value]}
@@ -65,9 +65,9 @@ export function ThreadRetentionRow({ setting: read, reload }: Props) {
             </select>
             <span role="status">{saving ? 'Saving…' : ''}</span>
           </div>
-          {rule === 'keep' ? (
+          {shown === 'keep' ? (
             <p id="ai-retention-threads-applies" className="ai-privacy-reason">
-              Only closes made while this is chosen keep their chats.
+              Chats are kept only for investigations closed while this is chosen.
             </p>
           ) : null}
           {unsaved === undefined ? null : (
