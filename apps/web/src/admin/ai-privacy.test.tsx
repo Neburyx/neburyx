@@ -448,12 +448,12 @@ describe('the assistant thread row of the retention card', () => {
   it('saves keep without asking twice, and then says which closes it applies to', async () => {
     const put = await open(threads(), keeping());
     expect((await list()).value).toBe('clear');
-    expect(screen.queryByText('Only investigations closed from now on keep their chats.')).toBeNull();
+    expect(screen.queryByText('Only closes made while this is chosen keep their chats.')).toBeNull();
     await userEvent.selectOptions(await list(), 'keep');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(put).toHaveBeenCalledWith({ value: 'keep', expectedVersion: 1 });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await screen.findByText('Only investigations closed from now on keep their chats.')).toBeTruthy();
+    expect(await screen.findByText('Only closes made while this is chosen keep their chats.')).toBeTruthy();
   });
 
   it('asks before clearing, sends nothing when cancelled, and sends the version it asked against', async () => {

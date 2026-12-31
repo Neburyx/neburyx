@@ -441,7 +441,7 @@ Tables that do hold values, titles or text:
 | `investigations` | `title` and `case_ref` (typed by the person, or a generated title with the type's name and, for an ordinary type, the stable ID; for a personal-data type the display name, never the value), `starting_stable_id` |
 | `saved_views` | `notes` (typed), `name`, `layout` (references, positions, pinned and hidden flags, group labels; no property values), `query_context` (loaded references, expansions and the filters the person chose, including filter values; no filter on a personal-data property), `ai_notes` (sentences in placeholder form, resolved when read) |
 | `saved_patterns` | `params`, `definition`, `anchor_stable_id`: values the person chose, as parameters and structure, never query text |
-| `assistant_turns` | `question_text` and `answer`, cleared when the investigation closes, is archived or deleted |
+| `assistant_turns` | `question_text` and `answer`, cleared when the investigation is deleted, and when it closes or is archived unless the rule keeps chats |
 | `summary_run_calls`, `assistant_run_calls`, `summary_run_removals` | real names and values and the model's text. This is the one place raw graph values persist. No route reads it, and the default retention is 30 days. |
 | `export_idempotency.response` | the answer as sent, kept 24 hours. For a pattern or template run the answer holds its nodes and edges with their properties as the gate returned them. |
 | `audit_events` | references, trace IDs and a `detail` object. The one raw personal datum is the client address in a break-glass sign-in. |
@@ -1780,7 +1780,7 @@ No tool writes. Limits: `NEBURYX_ASSISTANT_MAX_CALLS` (default 7, at most 10 mod
 
 **Checks on replies.** The same grounded-answer checks as the summary (citation, number and count, verdict, key, name), plus the rules of scope and comparison the summary does not apply, and the table checks (`label`, `cell`, `row`). The assistant's tests that these checks fail when removed are in `tools/summary-suite` and `tools/ask-safety-suite`.
 
-**Thread and retention.** A thread is one per person per investigation. It is cleared when the investigation is closed, archived or deleted (a trigger in the same transaction, `ee/migrations/0008-assistant-threads.sql`), and when the person calls clear. `NEBURYX_ASSISTANT_THREAD_RETENTION` accepts only `close`. Run records are removed after `NEBURYX_ASSISTANT_RUN_RETENTION_DAYS` (default 30); the same applies to summary run records with `NEBURYX_SUMMARY_RUN_RETENTION_DAYS`. Removal runs at start and hourly, whatever the AI settings and with or without a provider key ([Maintenance tasks](#maintenance-tasks)).
+**Thread and retention.** A thread is one per person per investigation. It is cleared when the investigation is deleted, when the person calls clear, and when the investigation is closed or archived unless the rule keeps chats (a trigger in the same transaction, `ee/migrations/0054-assistant-thread-retention.sql`). `NEBURYX_ASSISTANT_THREAD_RETENTION` accepts `close` or `keep`, and unset leaves the choice to the console ([AI preview](ai-preview.md)). Run records are removed after `NEBURYX_ASSISTANT_RUN_RETENTION_DAYS` (default 30); the same applies to summary run records with `NEBURYX_SUMMARY_RUN_RETENTION_DAYS`. Removal runs at start and hourly, whatever the AI settings and with or without a provider key ([Maintenance tasks](#maintenance-tasks)).
 
 ### What a model call carries
 

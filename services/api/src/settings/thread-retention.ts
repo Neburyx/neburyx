@@ -42,7 +42,8 @@ export function chatsAtClose({ pinned, store, logger }: ThreadRetentionDeps): Ch
         const found = (await on.query(HAS_CHATS, [])) as { rows: { present: boolean }[] };
         if (found.rows[0]?.present !== true) return;
         const rule = pinned ?? (await store.readSavedThreadRetention(on))?.rule ?? 'clear';
-        if (rule === 'keep') await on.query(KEEP, [investigationId]);
+        // the trigger compares with the database's own text of the id, which is lower case, and a request may send either
+        if (rule === 'keep') await on.query(KEEP, [investigationId.toLowerCase()]);
       } catch {
         logger.error({ event: 'settings.retention_unreadable', code: FAILURE_CODE, setting: 'retention.assistant_threads' }, 'the chat retention could not be read, so the change is refused');
         throw new AppError('RETENTION_UNAVAILABLE');

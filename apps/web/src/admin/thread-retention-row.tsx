@@ -67,7 +67,7 @@ export function ThreadRetentionRow({ setting: read, reload }: Props) {
           </div>
           {rule === 'keep' ? (
             <p id="ai-retention-threads-applies" className="ai-privacy-reason">
-              Only investigations closed from now on keep their chats.
+              Only closes made while this is chosen keep their chats.
             </p>
           ) : null}
           {unsaved === undefined ? null : (

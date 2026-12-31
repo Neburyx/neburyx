@@ -155,7 +155,7 @@ export const ASSISTANT_COPY = {
   /** What a close does with the thread, by the rule the server says is in force; where it says none, nothing is claimed. */
   standing: { clear: 'The thread is cleared when the investigation closes.', keep: 'The thread is kept when the investigation closes.' },
   newThreadTitle: 'New thread',
-  newThreadBody: 'This is a new thread. The previous thread was cleared when the investigation closed.',
+  newThreadBody: 'This is a new thread. The previous thread was cleared after the investigation closed.',
   newThreadNote: 'Your graph, notes and saved views are unchanged.',
   storedHeading: 'Earlier in this thread',
   storedNotice: {

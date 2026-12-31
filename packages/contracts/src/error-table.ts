@@ -148,7 +148,7 @@ export const ERROR_TABLE: Readonly<Record<ErrorCode, ErrorEntry>> = {
   NOT_FOUND: { message: 'Not found.', status: 404, retryable: false },
   INTERNAL_ERROR: { message: 'Something went wrong. Quote the trace ID if you contact support.', status: 500, retryable: false },
   SOURCE_MISMATCH: { message: 'The request mixes more than one source.', status: 400, retryable: false },
-  RETENTION_UNAVAILABLE: { message: 'The retention setting could not be read, so nothing was made or deleted. You can try again.', status: 503, retryable: true },
+  RETENTION_UNAVAILABLE: { message: 'The retention setting could not be read, so nothing was changed, made or deleted. You can try again.', status: 503, retryable: true },
   AUDIT_UNAVAILABLE: { message: 'The action could not be recorded, so nothing was returned.', status: 503, retryable: true },
   EVIDENCE_PACK_DAMAGED: { message: 'This evidence pack no longer matches what was stored, so it was not returned.', status: 500, retryable: false },
   CONTINUATION_UNAVAILABLE: { message: 'This step is no longer waiting for your decision.', status: 409, retryable: false },

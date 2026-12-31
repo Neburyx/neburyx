@@ -66,7 +66,7 @@ test('keeping chats is saved at once, and going back to clearing them is confirm
   await expect(list).toHaveValue('clear');
   await list.selectOption('keep');
   await save.click();
-  await expect(page.getByText('Only investigations closed from now on keep their chats.')).toBeVisible();
+  await expect(page.getByText('Only closes made while this is chosen keep their chats.')).toBeVisible();
   await expect(save).toBeHidden();
 
   await list.selectOption('clear');

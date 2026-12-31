@@ -437,7 +437,7 @@ describe('the chat retention of the console', () => {
       if (status === 'closed') await site.sql('INSERT INTO assistant_kept_investigations (investigation_id) VALUES ($1)', [investigation]);
       made.push(investigation);
     }
-    return { closed: made[0], open: made[1], left: async () => (await site.sql('SELECT investigation_id FROM assistant_threads')).map((row) => row['investigation_id']).sort(), both: [...made].sort() };
+    return { owner, closed: made[0], open: made[1], left: async () => (await site.sql('SELECT investigation_id FROM assistant_threads')).map((row) => row['investigation_id']).sort(), both: [...made].sort() };
   }
 
   it.each(MODES)('is shown, saved as keep without touching a chat, and back to clear with the kept ones, in %s', async (mode) => {
@@ -494,6 +494,17 @@ describe('the chat retention of the console', () => {
     await site.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [admin.userId]);
     expect((await site.call(admin, rule('clear', 1))).statusCode).toBe(403);
     expect(await savedRules(site)).toEqual([]);
+    expect(await chat.left()).toEqual(chat.both);
+  });
+
+  it.each([['saved', {}], ['pinned', { NEBURYX_ASSISTANT_THREAD_RETENTION: 'keep' }]] as const)('keeps the chat of a close through the status route under a %s keep, whatever the case of the id', async (kind, env) => {
+    const site = await install('user_based', { env });
+    const admin = await administrator(site);
+    if (kind === 'saved') expect((await site.call(admin, rule('keep', 1))).statusCode).toBe(200);
+    const chat = await chats(site);
+    const closed = await site.call(chat.owner, { method: 'POST', url: `/v1/investigations/${String(chat.open).toUpperCase()}/status`, payload: { status: 'closed', expectedVersion: 1 } });
+    expect(closed.statusCode, closed.body).toBe(200);
+    expect(await site.sql('SELECT status FROM investigations WHERE id = $1', [chat.open])).toEqual([{ status: 'closed' }]);
     expect(await chat.left()).toEqual(chat.both);
   });
 

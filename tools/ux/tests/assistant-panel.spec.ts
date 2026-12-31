@@ -142,7 +142,7 @@ test.describe('the Assistant panel', () => {
   test('shows the new-thread card of an investigation that was closed and reopened', async ({ page }) => {
     await openWorkspace(page, { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, { turns: [], earlierTurns: 0, previousThreadClearedAt: '2026-11-18T12:00:00.000Z' });
     await open(page);
-    await expect(panel(page).getByText('This is a new thread. The previous thread was cleared when the investigation closed.')).toBeVisible();
+    await expect(panel(page).getByText('This is a new thread. The previous thread was cleared after the investigation closed.')).toBeVisible();
     await expect(panel(page).getByText('Your graph, notes and saved views are unchanged.')).toBeVisible();
   });
 

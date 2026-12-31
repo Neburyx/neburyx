@@ -28,7 +28,7 @@ const BATCH = 50;
 export async function warnOfKeptChats({ store, pinned, logger }: Pick<ThreadRemovalDeps, 'store' | 'pinned' | 'logger'>): Promise<void> {
   try {
     if ((await shownThreadRetention({ pinned, store })) !== 'clear' || !(await store.keptChatsExist())) return;
-    logger.warn({ event: 'assistant.kept_chats_to_be_removed' }, 'the rule for assistant chats is to clear them at a close; chats kept for closed and archived investigations are deleted by the next daily run');
+    logger.warn({ event: 'assistant.kept_chats_to_be_removed' }, 'the rule for assistant chats is to clear them at a close; chats kept for closed and archived investigations are deleted by the first daily run that comes an hour or more after a start');
   } catch {
     logger.warn({ event: 'assistant.kept_chats_unchecked' }, 'whether chats are kept for closed investigations could not be checked');
   }

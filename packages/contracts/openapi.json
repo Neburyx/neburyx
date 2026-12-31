@@ -37942,7 +37942,7 @@
                   },
                   "message": {
                     "type": "string",
-                    "const": "The retention setting could not be read, so nothing was made or deleted. You can try again."
+                    "const": "The retention setting could not be read, so nothing was changed, made or deleted. You can try again."
                   },
                   "retryable": {
                     "type": "boolean",

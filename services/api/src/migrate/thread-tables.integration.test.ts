@@ -296,6 +296,21 @@ describe('what a close does with the chats under the deployment’s rule', () =>
     }
   });
 
+  it('holds a removal of kept chats until a close that is reading the rule has committed', async () => {
+    const database = await withChat();
+    const closing = new pg.Client({ connectionString: database.ownerUrl });
+    await closing.connect();
+    try {
+      await closing.query("BEGIN; SELECT pg_advisory_xact_lock_shared(hashtextextended('retention.assistant_threads', 0))");
+      const removing = asApplication(database, (pool) => createThreadRemovalStore(pool).removeKeptChats({ pinned: undefined, batch: 50, beforeCommit: () => Promise.resolve() }));
+      await waitUntilBlocked(database);
+      await closing.query('COMMIT');
+      expect(await removing).toBe(0);
+    } finally {
+      await closing.end();
+    }
+  });
+
   it('refuses a turn that began before a close that kept the chat, also after the reopening', async () => {
     const database = await withChat();
     await save(database, 'keep');

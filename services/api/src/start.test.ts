@@ -116,6 +116,27 @@ describe('the maintenance tasks at start', () => {
     if ('app' in result) await result.app.close();
   });
 
+  it('hands the removal of kept chats the rule the deployment pins', async () => {
+    let tasks: readonly Task[] = [];
+    const removeKeptChats = vi.fn(() => Promise.resolve(0));
+    const run = io({
+      portOverride: 0,
+      openStore: () => ({ ...memoryAppStore(), removeKeptChats }),
+      startJobRunner: (_url, handed) => ((tasks = handed), Promise.resolve(undefined)),
+    });
+    delete (run.io as { tasks?: unknown }).tasks;
+    const result = await start({ ...DATABASE_ENV, NEBURYX_ASSISTANT_THREAD_RETENTION: 'keep' }, run.io);
+    expect(run.errors).toEqual([]);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60 * 1000);
+    try {
+      await tasks.find(({ name }) => name === 'remove-kept-assistant-chats')?.run(undefined);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(removeKeptChats).toHaveBeenCalledWith(expect.objectContaining({ pinned: 'keep' }));
+    if ('app' in result) await result.app.close();
+  });
+
   it('stops the audit queues without waiting for a removal of old run records under way, and ends once it has', async () => {
     let release: () => void = () => undefined;
     let record: () => Promise<void> = () => Promise.resolve();
