@@ -18,7 +18,7 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
       'Where the instructions name something hidden from the person, a list of the questions they may ask is sent in their place.',
       'A call that the provider could not be reached for, or could not serve, can be sent again unchanged.',
     ],
-    recorded: `${RECORDED}, and with saved patterns their number and a hash of the list. Neither the text sent nor the reply is in the audit log.`,
+    recorded: `${RECORDED}. Neither the text sent nor the reply is in the audit log.`,
   },
   summary: {
     sent: [
@@ -31,11 +31,11 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
   },
   assistant: {
     sent: [
-      'Every message: the message as typed; the keys, types, IDs and relationships of the elements in view; the titles of elements from earlier turns; the names and structure of the person’s saved patterns; and the operator’s list of questions and classification instructions.',
-      'An answer from the view also sends the titles and properties of the elements, what is selected, the mapping’s descriptions of their types, the typology and the sentences of an attached summary. An overview sends a request the product writes in place of the message.',
-      'Tool steps also send the names and descriptions of the reads and what they return, including stored AI notes, the typology and a drafted summary.',
+      'Every message: the message as typed; the keys, types, IDs and relationships of the elements in view; a short record of earlier turns, with the titles of their elements; the names and structure of the person’s saved patterns; and the operator’s classification instructions, or a list of the questions the person may ask where those name something hidden from them.',
+      'An answer made with an attached summary also sends the titles and properties of the elements, what is selected, the mapping’s descriptions of their types, the typology and the sentences of the summary. An overview sends a request the product writes in place of the message.',
+      'Tool steps also send the names and descriptions of the reads and what they return, including element titles and properties, the mapping’s type descriptions, stored AI notes, the typology and a drafted summary.',
       'Tool steps are given the earlier questions and answers of the thread only while that is set to be sent, below.',
-      'Where operator instructions name something hidden from the person, the shipped ones are sent instead, and a typology or type description that does is left out.',
+      'Where the operator’s other instructions name something hidden from the person, the shipped ones are sent instead, and a typology or type description that does is left out.',
       NEXT_CALL,
     ],
     recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log.`,

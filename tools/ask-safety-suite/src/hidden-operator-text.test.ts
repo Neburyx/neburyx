@@ -133,6 +133,35 @@ describe('a text of the operator that names a type hidden from the person', () =
     expect(restricted).not.toMatch(HIDDEN_WORDS);
   });
 
+  it('sends the operator’s files as written, to a person a type is hidden from, where they name nothing hidden', async () => {
+    const plain = (mark: string): string => file(`plain-${mark}.md`, `${mark}: answer briefly.`);
+    const over = {
+      classification: 'MARKPLAINCLASS questions of this source.',
+      descriptions: { widget: 'MARKPLAINDESCRIPTION: a widget.' },
+      settings: { NEBURYX_ASSISTANT_TYPOLOGY_FILE: plain('MARKPLAINTYPOLOGY'), NEBURYX_ASSISTANT_PROMPT_FILE: plain('MARKPLAINROUTER'), NEBURYX_ASSISTANT_VIEW_PROMPT_FILE: plain('MARKPLAINVIEW'), NEBURYX_ASSISTANT_OVERVIEW_PROMPT_FILE: plain('MARKPLAINOVERVIEW') },
+    };
+    const loop = await sentIn('investigator', over, 'What is in view?', [route({ route: 'view' }), JSON.stringify({ tool: 'typology', values: {} }), JSON.stringify({ tool: 'view', values: {} }), '{"done":true}', sentences]);
+    for (const mark of ['MARKPLAINCLASS', 'MARKPLAINDESCRIPTION', 'MARKPLAINTYPOLOGY', 'MARKPLAINROUTER', 'MARKPLAINVIEW']) expect(loop, mark).toContain(mark);
+    const overview = await sentIn('investigator', over, 'Is this owner laundering money?', [route({ route: 'refuse', cause: 'verdict' }), JSON.stringify({ sentences: [{ text: 'A widget is made from a gadget.', cites: ['e1'] }] })], VIEW);
+    expect(overview).toContain('MARKPLAINOVERVIEW');
+  });
+
+  it.each([
+    ['both name nothing hidden', 'MARKPLAINSUMMARY: answer briefly.', 'MARKPLAINTYPOLOGY ring.', ['MARKPLAINSUMMARY', 'MARKPLAINTYPOLOGY'], []],
+    ['the typology alone names something hidden', 'MARKPLAINSUMMARY: answer briefly.', TYPOLOGY, ['MARKPLAINSUMMARY'], ['MARKTYPOLOGY']],
+  ])('sends a case summary the operator’s texts that name nothing hidden, where %s', async (name, prompt, typology, sent, left) => {
+    const key = name.replaceAll(' ', '-');
+    const rig = await rigOf('investigator', { summary: true, stores: true, settings: { NEBURYX_SUMMARY_PROMPT_FILE: file(`${key}-prompt.md`, prompt), NEBURYX_SUMMARY_TYPOLOGY_FILE: file(`${key}-typology.md`, typology) } });
+    const before = stub.requests.length;
+    stub.replies.push(sentences);
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/summary', headers: { 'content-type': 'application/json', 'idempotency-key': `summary-key-${key}` }, payload: JSON.stringify({ investigationId: rig.investigationId, sourceId: 'demo', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], mask: false }) });
+    await rig.close();
+    expect(response.statusCode, response.body).toBe(200);
+    const body = stub.requests.slice(before).join('\n');
+    for (const mark of sent) expect(body, mark).toContain(mark);
+    for (const mark of left) expect(body, mark).not.toContain(mark);
+  });
+
   it('keeps the words of the person, whatever they name', async () => {
     const restricted = await sentIn('investigator', {}, 'Does W-1 turn a sprocket?', [route({ route: 'view' }), sentences]);
     expect(restricted).toContain('Does W-1 turn a sprocket?');
