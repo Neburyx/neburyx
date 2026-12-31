@@ -56,6 +56,8 @@ export interface ExtensionMount {
   readonly audit: AuditSink;
   readonly askClassifier: AskClassifier;
   readonly caseSummarizer: CaseSummarizer;
+  /** What a close does with the assistant's chats, for the routes that say it. */
+  readonly threadRetention?: ExtensionRequest['threadRetention'];
   /** Signs a text (the Continue token); absent, a route that needs it refuses. */
   readonly signText?: ExtensionRequest['signText'];
   /** `ExtensionRequest.revealValues` of one request; absent, no route that asks may show a value. */
@@ -285,6 +287,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               principalRole: principal.role,
               principalName: principal.displayName,
               previewOn: live,
+              ...(mount.threadRetention === undefined ? {} : { threadRetention: mount.threadRetention }),
               ...(switches?.entry === undefined ? {} : { featureOff: switches.entry }),
               ...(switches?.summaryOff === true ? { summaryOff: true as const } : {}),
               traceId: request.id,

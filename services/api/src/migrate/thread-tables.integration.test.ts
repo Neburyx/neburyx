@@ -318,6 +318,27 @@ describe('what a close does with the chats under the deployment’s rule', () =>
     expect(await count(database, 'assistant_turns')).toBe(0);
   });
 
+  it('gives a kept chat back after the reopening with what the read checks it by, unchanged', async () => {
+    const database = await seeded();
+    await withStore(database, (store) => store.append(turn({ question: 'SENTINEL-QUESTION', maskOn: true, sensitivityVersion: 's1', policyVersion: 'investigator.g1.s0.m1' }), 0));
+    await save(database, 'keep');
+    const readBoth = () => withStore(database, async (store) => ({ turns: (await store.read(FIRST, OWNER, 100)).turns, context: await store.readContext(FIRST, OWNER, 100) }));
+    const before = await readBoth();
+    await close(database);
+    await rows(database.ownerUrl, `UPDATE investigations SET status = 'open', closed_at = NULL WHERE id = '${FIRST}'`);
+    expect(await readBoth()).toEqual(before);
+    expect((await withStore(database, (store) => store.read(FIRST, OWNER, 100))).previousThreadClearedAt).toBeNull();
+  });
+
+  it('lets the owner clear a kept chat while the investigation is closed', async () => {
+    const database = await withChat();
+    await save(database, 'keep');
+    await close(database);
+    expect(await withStore(database, (store) => store.clearOwn(FIRST, OWNER))).toBe(true);
+    expect(await count(database, 'assistant_turns')).toBe(0);
+    expect((await callText(database))[0]).toMatchObject({ values_text: '', reply_text: null });
+  });
+
   it('clears on a delete whatever the rule says', async () => {
     const database = await withChat();
     await save(database, 'keep');

@@ -74,7 +74,7 @@ import { adminRow } from './registry/admin-projection.js';
 import { createAuditExport, createAuditFileCheck } from './audit/admin-export.js';
 import { createAuditView } from './audit/admin-view.js';
 import { dayRetentionOf, deletedRetentionOf } from './settings/day-retention.js';
-import { chatsAtClose } from './settings/thread-retention.js';
+import { chatsAtClose, shownThreadRetention } from './settings/thread-retention.js';
 import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
@@ -686,6 +686,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
       switchLook,
+      threadRetention: () => shownThreadRetention({ pinned: options.pinnedThreadRetention, store: options.store }),
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,
       askClassifier: (options.seams ?? communitySeams()).askClassifier ?? communityAskClassifier,
       caseSummarizer: (options.seams ?? communitySeams()).caseSummarizer ?? communityCaseSummarizer,
@@ -897,6 +898,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     testAudit: readAuditOf(options.seams ?? communitySeams()),
     signalOf,
     pinnedRetention: options.pinnedRetention,
+    pinnedThreadRetention: options.pinnedThreadRetention,
     mapping,
   });
 

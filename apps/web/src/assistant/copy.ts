@@ -152,12 +152,17 @@ export const ASSISTANT_COPY = {
   maskingBodyWithSummary: 'The summary and the text of this thread were cleared. Ask again, or generate the summary again.',
   maskingNoteWithSummary: 'Answers now follow the new masking. Earlier answers were removed from the screen.',
   maskingNote: 'Answers now follow the new masking. Also shown when policy or your access changes.',
-  standing: 'The thread is cleared when the investigation closes.',
+  /** What a close does with the thread, by the rule the server says is in force; where it says none, nothing is claimed. */
+  standing: { clear: 'The thread is cleared when the investigation closes.', keep: 'The thread is kept when the investigation closes.' },
   newThreadTitle: 'New thread',
   newThreadBody: 'This is a new thread. The previous thread was cleared when the investigation closed.',
   newThreadNote: 'Your graph, notes and saved views are unchanged.',
   storedHeading: 'Earlier in this thread',
-  storedNotice: 'Showing the earlier chat of this investigation. It is cleared when the investigation is closed.',
+  storedNotice: {
+    clear: 'Showing the earlier chat of this investigation. It is cleared when the investigation is closed.',
+    keep: 'Showing the earlier chat of this investigation. It is kept when the investigation is closed.',
+    unknown: 'Showing the earlier chat of this investigation.',
+  },
   storedWithheld: 'Masking is on, so this text is not shown.',
   /** Stands for the answer of a turn made under other access to the source (frames N7e and N7f). */
   storedAccessChanged: 'Your access changed since this answer was made, so it is not shown.',

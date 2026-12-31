@@ -1,7 +1,8 @@
+import type { ThreadRetention } from '@neburyx/contracts';
 import { ASSISTANT_COPY } from './copy.js';
 
-export function StandingNote() {
-  return <p id="assistant-standing" className="visually-hidden">{ASSISTANT_COPY.standing}</p>;
+export function StandingNote({ retention }: { readonly retention: ThreadRetention | undefined }) {
+  return <p id="assistant-standing" className="visually-hidden">{retention === undefined ? null : ASSISTANT_COPY.standing[retention]}</p>;
 }
 
 export function NewThreadCard() {

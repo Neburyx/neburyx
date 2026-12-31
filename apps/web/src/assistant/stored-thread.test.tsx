@@ -47,18 +47,33 @@ function bound(thread: ThreadCall, limit: number | null = 1000, turn: Parameters
 }
 
 describe('the notices of the thread (frame AS9)', () => {
-  it('says under the input when the thread is cleared, and nothing says that text is kept', async () => {
-    const h = harness(async () => ok(REFUSE));
+  it('says under the input what a close does under the rule that clears, and nothing says that text is kept', async () => {
+    const h = harness(async () => ok(REFUSE), 1000, async () => ok({ ...STORED, turns: [], retention: 'clear' }));
     render(h.tree());
-    expect(await screen.findByText(ASSISTANT_COPY.standing)).toBeTruthy();
+    expect(await screen.findByText(ASSISTANT_COPY.standing.clear)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/kept|keeps|stored|saved text/i);
+  });
+
+  it('says under the input and over the earlier chat that the chat is kept, under the rule that keeps', async () => {
+    const h = harness(async () => ok(REFUSE), 1000, async () => ok({ ...STORED, retention: 'keep' }));
+    render(h.tree());
+    expect(await screen.findByText(ASSISTANT_COPY.storedNotice.keep)).toBeTruthy();
+    expect(screen.getByText(ASSISTANT_COPY.standing.keep)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('cleared when the investigation');
+  });
+
+  it('claims nothing about a close when the server says no rule', async () => {
+    const h = harness(async () => ok(REFUSE), 1000, async () => ok(STORED));
+    render(h.tree());
+    expect(await screen.findByText(ASSISTANT_COPY.storedNotice.unknown)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/(cleared|kept) when/);
   });
 
   it('shows no standing note when the assistant is not available, where nothing can be sent', async () => {
     const h = harness(async () => ok(REFUSE), null);
     render(h.tree());
     await screen.findByText(ASSISTANT_COPY.unavailableTitle);
-    expect(screen.queryByText(ASSISTANT_COPY.standing)).toBeNull();
+    expect(screen.queryByText(ASSISTANT_COPY.standing.clear)).toBeNull();
   });
 
   it('shows the new-thread card of an investigation closed and reopened, as AS9 draws it, and removes it once a turn is sent', async () => {

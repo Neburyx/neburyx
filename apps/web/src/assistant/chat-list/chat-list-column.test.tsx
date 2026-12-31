@@ -77,7 +77,7 @@ describe('the chat list column', () => {
     expect(within(groups[1] as HTMLElement).getByText('Question 2')).toBeTruthy();
     const current = screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'true');
     expect(current.map((link) => link.textContent)).toEqual(['Chat title 2Question 2']);
-    expect(screen.getByText(CHAT_LIST_COPY.note)).toBeTruthy();
+    expect(screen.getByText(CHAT_LIST_COPY.note.unknown)).toBeTruthy();
   });
 
   it('opens the thread of a chat through its route by a click and by Enter, and by no other path', async () => {
@@ -133,11 +133,11 @@ describe('the chat list column', () => {
   it('shows the failure when the first read fails, and the empty line for a person with no chat, each with the footnote', async () => {
     setup(async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }));
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.getByText(CHAT_LIST_COPY.note)).toBeTruthy();
+    expect(screen.getByText(CHAT_LIST_COPY.note.unknown)).toBeTruthy();
     cleanup();
     setup(async () => page([]));
     expect(await screen.findByText(CHAT_LIST_COPY.empty)).toBeTruthy();
-    expect(screen.getByText(CHAT_LIST_COPY.note)).toBeTruthy();
+    expect(screen.getByText(CHAT_LIST_COPY.note.unknown)).toBeTruthy();
   });
 
   it('draws New chat, disabled with no handler and calling the handler when there is one', async () => {

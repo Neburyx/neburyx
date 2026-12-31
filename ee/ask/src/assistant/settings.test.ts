@@ -127,9 +127,10 @@ describe('the retention of the threads', () => {
     expect(settingsOf().threadRetention).toBe('close');
     expect(settingsOf({ [ASSISTANT_VARIABLES.threadRetention]: 'close' }).threadRetention).toBe('close');
     expect(settingsOf({ [ASSISTANT_VARIABLES.threadRetention]: '' }).threadRetention).toBe('close');
+    expect(settingsOf({ [ASSISTANT_VARIABLES.threadRetention]: 'keep' }).threadRetention).toBe('keep');
   });
 
-  it.each(['keep', 'forever', '30', 'Close', 'close '])('stops the start for %s and names the setting, not the value', (value) => {
+  it.each(['forever', '30', 'Close', 'close '])('stops the start for %s and names the setting, not the value', (value) => {
     expect(read({ [ASSISTANT_VARIABLES.threadRetention]: value })).toEqual({ ok: false, problems: [`${ASSISTANT_VARIABLES.threadRetention} must be close or keep`] });
   });
 });

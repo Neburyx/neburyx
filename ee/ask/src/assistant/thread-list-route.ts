@@ -168,7 +168,8 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
         throw new Error('the chats of a person could not be listed');
       }
       await storeThreadDelivery(options.durable, request, THREAD_LISTED_ACTION);
-      return page;
+      const retention = await request.threadRetention?.();
+      return retention === undefined ? page : { ...page, retention };
     },
   };
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { threadRetentionValueSchema } from './thread-retention.js';
 
 export const AI_DATA_STATES = ['configured', 'not-configured', 'no-provider', 'deployment'] as const;
 
@@ -44,6 +45,8 @@ export const adminAiDataResponseSchema = z.strictObject({
       assistantContext: assistantContextSchema.nullable(),
       /** For how many days the application database keeps the calls of a feature; null while its settings are not read. */
       keptDays: z.strictObject({ summary: z.number().int().positive().nullable(), assistant: z.number().int().positive().nullable() }),
+      /** What a close does with the assistant's chats; left out while that cannot be read. */
+      threadRetention: threadRetentionValueSchema.optional(),
       /** Made-up examples of the requests of the configured features; no text of a file of the operator's and nothing of any source. */
       examples: z.array(aiDataExampleSchema).max(10),
     })

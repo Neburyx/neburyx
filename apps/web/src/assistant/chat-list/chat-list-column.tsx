@@ -296,7 +296,7 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
           </div>
         ) : null}
       </div>
-      <p className="chat-list-note chat-list-foot">{CHAT_LIST_COPY.note}</p>
+      <p className="chat-list-note chat-list-foot">{CHAT_LIST_COPY.note[chats.retention ?? 'unknown']}</p>
       {tip === undefined
         ? null
         : createPortal(

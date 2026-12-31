@@ -220,7 +220,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
     setConfirming(undefined);
     if (isElsewhere(scope) || session.store.getState().epoch !== scope.epoch) return;
     session.clear({});
-    session.stored.setState({ kind: 'ready', thread: { turns: [], earlierTurns: 0, previousThreadClearedAt: null } });
+    const before = session.stored.getState();
+    session.stored.setState({ kind: 'ready', thread: { turns: [], earlierTurns: 0, previousThreadClearedAt: null, ...(before.kind === 'ready' && before.thread.retention !== undefined ? { retention: before.thread.retention } : {}) } });
     setClearedNote(true);
   };
   // access that is lost holds for the person and investigation whatever else cleared the thread meanwhile, so no epoch is compared
@@ -367,7 +368,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
           </p>
         ) : null}
         {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={shown.retry} /> : null}
-        {!unavailable && withheld === undefined && shownStored.length > 0 ? <StoredTurns turns={shownStored} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
+        {!unavailable && withheld === undefined && shownStored.length > 0 ? <StoredTurns turns={shownStored} retention={stored.kind === 'ready' ? stored.thread.retention : undefined} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
         {!unavailable && withheld === undefined && summary !== undefined ? <SummaryContext summary={summary} /> : null}
         {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged || holdsSend} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing || withheld !== undefined ? null : <Intro limit={limit} />}
         {!unavailable && withheld === undefined && turns.length > 0 ? (
@@ -445,7 +446,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
         <p id="assistant-keys" className={model.canCancel || unavailable || tooLongNotice !== undefined ? 'ask-keys' : 'ask-keys visually-hidden'}>
           {model.canCancel ? ASSISTANT_COPY.cancelHint : unavailable ? ASSISTANT_COPY.unavailableSend : tooLongNotice !== undefined ? TOO_LONG_NOTE : limit === undefined ? '' : hintText(limit)}
         </p>
-        {unavailable ? null : page ? <p className="assistant-page-note">{ASSISTANT_COPY.pageNote}</p> : <StandingNote />}
+        {unavailable ? null : page ? <p className="assistant-page-note">{ASSISTANT_COPY.pageNote}</p> : <StandingNote retention={stored.kind === 'ready' ? stored.thread.retention : undefined} />}
         {model.sourceChanged ? <p className="ask-note">{ASSISTANT_COPY.sourceChanged}</p> : null}
       </form>
     </div>

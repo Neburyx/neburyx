@@ -140,8 +140,23 @@ describe('the Data sent to the model card', () => {
     const region = await sent();
     for (const feature of ['Ask', 'AI case summary', 'Investigation assistant']) expect((within(region).getByLabelText(`Details of ${feature}`).closest('details') as HTMLDetailsElement).open).toBe(false);
     expect(within(region).getByText('Sent text and replies are kept in the application database for 30 days.')).toBeTruthy();
-    expect(within(region).getByText('Sent text and replies are kept in the application database for 14 days (drafted summaries for 30 days); each thread’s questions and answers until it is cleared or the investigation is closed, archived or deleted.')).toBeTruthy();
+    expect(within(region).getByText('Sent text and replies are kept in the application database for 14 days, or until their thread is cleared (drafted summaries for 30 days); each thread’s questions and answers until it is cleared.')).toBeTruthy();
     expect([...region.querySelectorAll('.ai-privacy-brief')].map((line) => /see Details\.$|Nothing read from the graph\.$/u.test(line.textContent ?? ''))).toEqual([true, true, true]);
+  });
+
+  it.each([
+    ['clear', 'until it is cleared or the investigation is closed, archived or deleted.', 'by them or when the investigation is closed, archived or deleted. Clearing it, themselves or at such a close, also blanks'],
+    ['keep', 'until it is cleared or the investigation is deleted.', 'by them or when the investigation is deleted; closing or archiving keeps it. Clearing it, themselves or at a deletion, also blanks'],
+  ] as const)('says when a thread is cleared under the rule %s, on the card and in its details', async (threadRetention, brief, details) => {
+    show(ok({ ...all, threadRetention }));
+    const region = await sent();
+    expect(within(region).getByText((line) => line.includes('each thread’s questions and answers') && line.endsWith(brief))).toBeTruthy();
+    expect(region.textContent).toContain(details);
+  });
+
+  it('claims nothing about a close while the rule cannot be read', async () => {
+    show(ok(all));
+    expect((await sent()).textContent).not.toMatch(/at such a close|closing or archiving|investigation is (closed|deleted)/u);
   });
 
   it('names the days of drafted summaries only where they differ', async () => {

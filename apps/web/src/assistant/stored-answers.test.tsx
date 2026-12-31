@@ -33,7 +33,7 @@ describe('the answers of the stored turns, in the card of a live answer (frame A
       ]),
     );
     expect(await screen.findByText('What is connected to this account?')).toBeTruthy();
-    expect(screen.getByText(ASSISTANT_COPY.storedNotice)).toBeTruthy();
+    expect(screen.getByText(ASSISTANT_COPY.storedNotice.unknown)).toBeTruthy();
     const first = screen.getByText(/Account A-1 is held at Bank 7\./).closest('p') as HTMLElement;
     expect(within(first).getAllByRole('button').map((button) => button.textContent)).toEqual(['[1]', '[2]']);
     const second = screen.getByText(/Account A-2 is in view\./).closest('p') as HTMLElement;

@@ -7,7 +7,11 @@ export const CHAT_LIST_COPY = {
   searchLabel: 'Search chats',
   searchPlaceholder: 'Search chats',
   groups: { today: 'Today', previous7: 'Previous 7 days', older: 'Older' } satisfies Record<ChatGroup, string>,
-  note: 'One chat per investigation. A chat is cleared when its investigation closes.',
+  note: {
+    clear: 'One chat per investigation. A chat is cleared when its investigation closes.',
+    keep: 'One chat per investigation. A chat is kept when its investigation closes.',
+    unknown: 'One chat per investigation.',
+  },
   noQuestions: 'No questions yet',
   loading: 'Loading chats…',
   empty: 'No chats yet.',

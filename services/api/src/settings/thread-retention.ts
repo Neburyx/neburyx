@@ -19,6 +19,16 @@ export interface ThreadRetentionDeps {
   readonly logger: Pick<FastifyBaseLogger, 'error'>;
 }
 
+/** The rule as the product says it: the same order of precedence, and nothing while the saved value cannot be read, so that no claim is made. */
+export async function shownThreadRetention({ pinned, store }: Pick<ThreadRetentionDeps, 'pinned' | 'store'>): Promise<ThreadRetention | undefined> {
+  if (pinned !== undefined) return pinned;
+  try {
+    return (await store.readSavedThreadRetention())?.rule ?? 'clear';
+  } catch {
+    return undefined;
+  }
+}
+
 export interface ChatsAtClose {
   /** Called on the transaction that closes or archives an investigation, before it does: says whether the chats stay. Every path that does not call it clears them. */
   apply(investigationId: string, on: AuditTransaction): Promise<void>;

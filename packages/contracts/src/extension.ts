@@ -1,3 +1,4 @@
+import type { ThreadRetention } from './thread-retention.js';
 import type { ReadRetention } from './audit-retention.js';
 import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
@@ -171,6 +172,8 @@ export interface ExtensionRequest {
   readonly featureOff?: 'ai-off' | 'settings-unavailable';
   /** Set where the console has the AI case summary off, so no drafted summary is taken or made. */
   readonly summaryOff?: true;
+  /** What a close does with the assistant's chats now, or `undefined` while that cannot be read. */
+  readonly threadRetention?: () => Promise<ThreadRetention | undefined>;
   readonly traceId: string;
   /** The application's queued audit member: recording returns at once and does not report a failed write, which the application counts and logs. */
   readonly audit: AuditSink;

@@ -102,14 +102,14 @@ function saidOnce(turns: AssistantThreadResponse['turns']): AssistantThreadRespo
 /** A turn with a question, an answer or a line saying why none is shown is drawn as a turn; any other as a row. */
 const drawnAsTurn = (turn: Turn): boolean => turn.question !== undefined || turn.answer !== undefined || turn.accessChanged === true || turn.unchecked === true || turn.leftOut === true;
 
-export function StoredTurns({ turns, earlier, reads, drawsValues, checkAgain }: { readonly turns: AssistantThreadResponse['turns']; readonly earlier: number; readonly reads: RefReads; /** Whether some answer shown holds a bound value, so that the reading of values has something to say. */ readonly drawsValues: boolean; readonly checkAgain: () => Promise<unknown> }) {
+export function StoredTurns({ turns, earlier, retention, reads, drawsValues, checkAgain }: { readonly turns: AssistantThreadResponse['turns']; readonly retention: AssistantThreadResponse['retention']; readonly earlier: number; readonly reads: RefReads; /** Whether some answer shown holds a bound value, so that the reading of values has something to say. */ readonly drawsValues: boolean; readonly checkAgain: () => Promise<unknown> }) {
   const valueFor = valueFromReads(reads);
   return (
     <section className="assistant-stored" aria-labelledby="assistant-stored-heading">
       <h3 id="assistant-stored-heading" className="visually-hidden">
         {ASSISTANT_COPY.storedHeading}
       </h3>
-      <p className="assistant-stored-notice">{ASSISTANT_COPY.storedNotice}</p>
+      <p className="assistant-stored-notice">{ASSISTANT_COPY.storedNotice[retention ?? 'unknown']}</p>
       {drawsValues && reads.loading ? <p className="ask-note" role="status">{ASSISTANT_COPY.valuesLoading}</p> : null}
       {drawsValues && reads.failed ? (
         <p className="ask-note" role="alert">

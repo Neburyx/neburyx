@@ -76,7 +76,7 @@ async function open(page: Page): Promise<void> {
 
 test.describe('the Assistant panel', () => {
   test('gives the input the keyboard hint and the standing note as its accessible description instead of visible lines, shows the turns the server kept as compact rows above the live thread, and the new-thread card for a cleared one', async ({ page }) => {
-    await openWorkspace(page, { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, { turns: [{ id: '0192f000-0000-7000-8000-000000000001', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'ask', outcome: 'answered', intent: 'shared-devices', citedElements: 2, steps: 1 }, { id: '0192f000-0000-7000-8000-000000000002', seq: 2, at: '2026-11-18T10:05:00.000Z', route: 'refuse', outcome: 'refused', cause: 'verdict', citedElements: 0, steps: 0 }], earlierTurns: 0, previousThreadClearedAt: null });
+    await openWorkspace(page, { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, { turns: [{ id: '0192f000-0000-7000-8000-000000000001', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'ask', outcome: 'answered', intent: 'shared-devices', citedElements: 2, steps: 1 }, { id: '0192f000-0000-7000-8000-000000000002', seq: 2, at: '2026-11-18T10:05:00.000Z', route: 'refuse', outcome: 'refused', cause: 'verdict', citedElements: 0, steps: 0 }], earlierTurns: 0, previousThreadClearedAt: null, retention: 'clear' });
     await open(page);
     await expect(page.getByLabel('Your message')).toHaveAccessibleDescription(/Your message goes to the model as typed\. .*Esc closes\..*The thread is cleared when the investigation closes\./);
     await expect(panel(page).getByText('Showing the earlier chat of this investigation. It is cleared when the investigation is closed.')).toBeVisible();

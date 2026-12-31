@@ -116,7 +116,8 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
       if (sourceVersion === undefined && (await request.sourceReadable?.(investigation.sourceId)) === false) presented = questionsOnly(presented);
       if (heldBack) await recordLostAccess(request, investigation.sourceId, { action: THREAD_READ_ACTION, investigationId: investigation.id }, { madeMasked: false, stillShown: true });
       await storeThreadDelivery(options.durable, request, THREAD_READ_ACTION, investigation);
-      return presented;
+      const retention = await request.threadRetention?.();
+      return retention === undefined ? presented : { ...presented, retention };
     },
   };
 }

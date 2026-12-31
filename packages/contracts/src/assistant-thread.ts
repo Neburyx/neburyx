@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { threadRetentionValueSchema } from './thread-retention.js';
 import { answerTagFields } from './answer-tags.js';
 import { ASK_FOLDER_LIMITS, isParameterName } from './ask-folder.js';
 import { ASK_SUMMARY_MAX_CITATIONS, ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID } from './ask.js';
@@ -210,10 +211,10 @@ export const THREAD_READ_TURNS_DEFAULT = 100;
 export const THREAD_READ_TURNS_CEILING = 500;
 
 /**
- * `GET /v1/assistant/investigations/{id}/thread`: the caller's own thread (its most recent turns, at most `THREAD_READ_TURNS_CEILING`, and how many older ones there are), and when the caller's previous thread was cleared (the investigation was closed),
- * if it was and no thread has been started since.
+ * `GET /v1/assistant/investigations/{id}/thread`: the caller's own thread (its most recent turns, at most `THREAD_READ_TURNS_CEILING`, and how many older ones there are), when the caller's previous thread was cleared,
+ * if it was and no thread has been started since, and what a close does with a thread (`retention`, left out while that cannot be read).
  */
-export const assistantThreadResponseSchema = z.strictObject({ ...answerTagFields, turns: z.array(assistantThreadTurnSchema).max(THREAD_READ_TURNS_CEILING), earlierTurns: wholeCount, previousThreadClearedAt: z.iso.datetime().nullable(), /** The count a turn of this person reads before it starts: it rises when the person clears their thread and when the investigation is closed, so a window can tell that its turns are from before. */ epoch: wholeCount.optional() });
+export const assistantThreadResponseSchema = z.strictObject({ ...answerTagFields, turns: z.array(assistantThreadTurnSchema).max(THREAD_READ_TURNS_CEILING), earlierTurns: wholeCount, previousThreadClearedAt: z.iso.datetime().nullable(), /** The count a turn of this person reads before it starts: it rises when the person clears their thread and when the investigation is closed, so a window can tell that its turns are from before. */ epoch: wholeCount.optional(), retention: threadRetentionValueSchema.optional() });
 
 /** `POST /v1/assistant/investigations/{id}/thread/clear`: no member in the body; the answer says whether a thread of the caller was deleted (false: they had none), and holds nothing else. */
 export const assistantThreadClearRequestSchema = z.strictObject({});
@@ -262,6 +263,6 @@ export const assistantThreadListItemSchema = chatInvestigationSchema.omit({ id: 
   lastQuestionCut: z.boolean(),
 });
 
-export const assistantThreadListResponseSchema = z.strictObject({ items: z.array(assistantThreadListItemSchema).max(MAX_INVESTIGATION_LIST_LIMIT), nextCursor: z.string().min(1).max(2048).nullable() });
+export const assistantThreadListResponseSchema = z.strictObject({ items: z.array(assistantThreadListItemSchema).max(MAX_INVESTIGATION_LIST_LIMIT), nextCursor: z.string().min(1).max(2048).nullable(), retention: threadRetentionValueSchema.optional() });
 export type AssistantThreadListResponse = z.infer<typeof assistantThreadListResponseSchema>;
 export { DEFAULT_INVESTIGATION_LIST_LIMIT as CHAT_LIST_DEFAULT_LIMIT, MAX_INVESTIGATION_LIST_LIMIT as CHAT_LIST_MAX_LIMIT };

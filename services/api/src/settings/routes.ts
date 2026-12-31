@@ -1,7 +1,8 @@
-import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse } from '@neburyx/contracts';
+import { adminAiConnectionTestResponseSchema, adminAiDataResponseSchema, adminSettingSchema, adminSettingsResponseSchema, auditRetentionSettingSchema, dayRetentionSettingSchema, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY, type AiConnectionProbe, type AiDataFacts, type AiFeature, type AiStatusResponse, type ThreadRetention } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { aiDataPolicyOf } from './ai-data.js';
+import { shownThreadRetention } from './thread-retention.js';
 import { changeSetting } from './change.js';
 import { ADMIN_AI_CONNECTION_TEST_URL, createConnectionTestSlot, testConnection } from './connection-test.js';
 import type { SettingsStore } from '../db/settings-repository.js';
@@ -39,6 +40,8 @@ export interface SettingsRoutesDeps {
   readonly signalOf: (request: FastifyRequest) => AbortSignal;
   /** The days of the retention variable when the deployment sets it. */
   readonly pinnedRetention: number | undefined;
+  /** The chat rule of the variable when the deployment sets it. */
+  readonly pinnedThreadRetention?: ThreadRetention | undefined;
   readonly mapping: MappingModel;
 }
 
@@ -65,7 +68,8 @@ export function mountSettingsRoutes(app: FastifyInstance, deps: SettingsRoutesDe
   app.get(ADMIN_AI_DATA_URL, { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     await requireConsole(deps, request);
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
-    return adminAiDataResponseSchema.parse({ policy: aiDataPolicyOf({ facts: deps.aiData?.(), enablement: deps.enablement, configured: deps.configured() }) });
+    const threadRetention = await shownThreadRetention({ pinned: deps.pinnedThreadRetention, store: deps.store });
+    return adminAiDataResponseSchema.parse({ policy: aiDataPolicyOf({ facts: deps.aiData?.(), enablement: deps.enablement, configured: deps.configured(), threadRetention }) });
   });
   const testSlot = createConnectionTestSlot();
   app.post(ADMIN_AI_CONNECTION_TEST_URL, { config: { permission: 'principal' } }, async (request) => {

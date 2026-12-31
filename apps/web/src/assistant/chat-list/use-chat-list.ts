@@ -17,6 +17,8 @@ export type ChatRow = AssistantThreadListResponse['items'][number];
 export interface ChatListState {
   readonly rows: readonly ChatRow[];
   readonly nextCursor: string | null;
+  /** What a close does with a chat, as the last read said. */
+  readonly retention?: AssistantThreadListResponse['retention'];
   readonly first: 'loading' | 'ready' | 'failed';
   readonly firstFailure: ApiFailure | undefined;
   readonly more: 'idle' | 'loading' | 'failed';
@@ -83,12 +85,12 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
         pages += 1;
         if (!next.ok) {
           // the first page was read: what could not be read again is left to Show more
-          result = { ok: true, value: { items: [...rows], nextCursor: result.value.nextCursor } };
+          result = { ok: true, value: { ...result.value, items: [...rows] } };
           break;
         }
         const seen = new Set(rows.map((row) => row.investigationId));
         rows = [...rows, ...next.value.items.filter((row) => !seen.has(row.investigationId))];
-        result = { ok: true, value: { items: [...rows], nextCursor: next.value.nextCursor } };
+        result = { ok: true, value: { ...next.value, items: [...rows] } };
       }
       return result;
     };
@@ -110,7 +112,7 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
           retry.current = window.setTimeout(() => setReloads((count) => count + 1), delay);
         }
       }
-      setState((current) => (result.ok ? { rows: result.value.items, nextCursor: result.value.nextCursor, first: 'ready', firstFailure: undefined, more: wantMore.current && result.value.nextCursor !== null ? 'loading' : 'idle', moreFailure: undefined } : { ...current, first: 'failed', firstFailure: result.failure, more: 'idle' }));
+      setState((current) => (result.ok ? { rows: result.value.items, nextCursor: result.value.nextCursor, retention: result.value.retention, first: 'ready', firstFailure: undefined, more: wantMore.current && result.value.nextCursor !== null ? 'loading' : 'idle', moreFailure: undefined } : { ...current, first: 'failed', firstFailure: result.failure, more: 'idle' }));
     });
     return () => {
       generation.current += 1;
@@ -150,7 +152,7 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
         setState((now) => {
           const seen = new Set(now.rows.map((row) => row.investigationId));
           if (query === undefined) plainCount.current = now.rows.length + result.value.items.filter((row) => !seen.has(row.investigationId)).length;
-          return { ...now, rows: [...now.rows, ...result.value.items.filter((row) => !seen.has(row.investigationId))], nextCursor: result.value.nextCursor, more: 'idle', moreFailure: undefined };
+          return { ...now, rows: [...now.rows, ...result.value.items.filter((row) => !seen.has(row.investigationId))], nextCursor: result.value.nextCursor, retention: result.value.retention, more: 'idle', moreFailure: undefined };
         });
       } else if ('code' in result.failure && result.failure.code === 'CURSOR_INVALIDATED') {
         setState((now) => ({ ...now, more: 'idle', moreFailure: undefined }));
