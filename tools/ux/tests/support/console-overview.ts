@@ -168,7 +168,7 @@ export async function signedInForAiPrivacy(context: BrowserContext) {
   await context.route((url) => url.pathname === '/v1/admin/ai-data', (route) => route.fulfill({ json: aiData }));
 }
 
-/** The accounts and three invites, one used; a created invite gives a link and a revoked one leaves the list. */
+/** The accounts and four invites, open, expired and used; a created invite gives a link and a revoked one leaves the list. */
 export async function signedInForInvites(context: BrowserContext) {
   await signedInForAdminUsers(context);
   const id = (number: number) => `0192f000-0000-7000-8000-0000000009${String(number).padStart(2, '0')}`;
@@ -176,11 +176,14 @@ export async function signedInForInvites(context: BrowserContext) {
   let items = [
     invite(1, { email: 'leah.novak@example.test' }),
     invite(2, { email: 'maximiliana.featherstonehaugh-vanterpool@investigations.example.test', role: 'viewer', issuer: { kind: 'host' } }),
+    invite(4, { email: 'sam.okafor@example.test', signInName: 'sam.okafor', expiresAt: '2026-02-27T09:00:00.000Z', expired: true }),
     invite(3, { email: 'dana.cho@example.test', expiresAt: '2026-03-01T11:12:00.000Z', expired: true, usedAt: '2026-02-28T11:12:00.000Z' }),
   ];
+  const account = (number: number, name: string, role: string) => ({ id: `0192f000-0000-7000-8000-${String(number).padStart(12, '0')}`, name, email: `${name.toLowerCase().replace(' ', '.')}@example.test`, role, status: 'active', lastActiveAt: '2026-03-01T10:18:00.000Z', signInName: name.toLowerCase().replace(' ', '.'), locked: false, breakGlass: false, sources: [{ sourceId: 'demo', name: 'demo', viewSensitive: false }] });
+  const accounts = [account(1, 'Avery Quinn', 'administrator'), account(2, 'Taylor Reed', 'investigator'), account(3, 'Jordan Pike', 'viewer')];
   await context.route((url) => url.pathname === '/v1/admin/users', (route) => route.request().method() === 'POST'
     ? route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { id: id(9), link: 'https://neburyx.example.test/invite#t=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG', expiresAt: '2026-03-03T10:30:00.000Z' } })
-    : route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items: [], total: { value: 3, quality: 'exact', scope: 'users' }, openInvites: 2, nextCursor: null } }));
+    : route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items: accounts, total: { value: 3, quality: 'exact', scope: 'users' }, openInvites: 2, nextCursor: null } }));
   await context.route((url) => url.pathname === '/v1/admin/invites', (route) => route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { items, open: { value: items.filter((row) => !row.expired && row.usedAt === null).length, quality: 'exact', scope: 'invites' }, olderNotShown: true, nextCursor: null } }));
   await context.route((url) => url.pathname.startsWith('/v1/admin/invites/'), (route) => {
     items = items.filter((row) => !route.request().url().endsWith(row.id));

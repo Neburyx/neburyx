@@ -12,6 +12,8 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${page.viewportSize()?.width}.png` });
   };
   const open = page.getByRole('button', { name: 'Invite user' });
+  await expect(page.getByRole('table', { name: 'Users' })).toBeVisible();
+  await shot('46-users');
   await open.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Invite user' });
@@ -32,6 +34,12 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
   await expect(done).toBeVisible();
   // the link, its copy button, then Done: the focus never leaves the dialog
   await page.keyboard.press('Tab');
+  // a browser that gives no clipboard: the dialog says to copy by hand
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+  await page.keyboard.press('Enter');
+  await expect(done.getByText('Select the link and copy it by hand.')).toBeVisible();
+  await expectInsideViewport(page, { done });
+  await shot('48-no-clipboard');
   await page.keyboard.press('Tab');
   await expect(done.getByRole('button', { name: 'Done' })).toBeFocused();
   // a press outside takes the focus to the dialog and closes nothing
