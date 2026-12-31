@@ -347,6 +347,10 @@
   font-size: var(--font-size-small);
 }
 
+.ai-privacy-test-wait {
+  display: block;
+}
+
 .ai-privacy .ai-privacy-test-result:not(:empty) {
   margin-top: var(--space-8);
   color: var(--color-text);

@@ -56853,8 +56853,7 @@
               "properties": {
                 "model": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 300
+                  "minLength": 1
                 },
                 "features": {
                   "minItems": 1,
@@ -56880,7 +56879,8 @@
                     "provider-error",
                     "unusable-reply",
                     "refused",
-                    "cancelled"
+                    "cancelled",
+                    "name-not-recordable"
                   ]
                 }
               },

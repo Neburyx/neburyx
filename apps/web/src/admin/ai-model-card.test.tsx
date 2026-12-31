@@ -365,15 +365,14 @@ describe('Test model connection', () => {
 
   it.each([
     [refusal('CONFLICT', { reason: 'connection-test-running' }), 'A model connection test is already running. Try again when it has finished.'],
-    [refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 20_000 }), 'A model connection test has just run. Try again in 20 seconds.'],
-    [refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 1_000 }), 'A model connection test has just run. Try again in 1 second.'],
+    [refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 20_000 }), expect.stringMatching(/^A model connection test has just run\. You can test again from \d\d:\d\d:\d\d UTC\.$/u)],
     [refusal('AUDIT_UNAVAILABLE'), 'The audit log could not record the test, so no outcome is shown. The models may have been called. Try again.'],
     [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } as Tested, 'No answer came. The audit log has what happened.'],
     [refusal('INTERNAL_ERROR'), 'The test did not finish. The audit log has what happened.'],
   ])('says so on the card and on no row (%#)', async (reply, text) => {
     showTest(async () => reply);
     await press();
-    expect((await status()).textContent).toBe(text);
+    expect((await status()).textContent).toEqual(text);
     expect((await rows())[2]).toEqual(['AI case summary', 'model-s · configured']);
     expect(screen.getByRole('button', { name: 'Test model connection again' })).toBeTruthy();
   });
@@ -395,6 +394,15 @@ describe('Test model connection', () => {
     expect(test).toHaveBeenCalledTimes(1);
     expect(test.mock.calls[0]?.[0]?.aborted).toBe(true);
     expect(CONNECTION_TEST_WAIT_MS).toBeGreaterThan(600_000);
+  });
+
+  it('keeps the earlier outcome when a press comes too soon, and says from when it can be pressed again', async () => {
+    const replies = [tested('ok'), refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 20_000 })];
+    showTest(async () => replies.shift() as Tested);
+    await press();
+    await press();
+    expect(screen.getByText('Connected')).toBeTruthy();
+    expect((await status()).textContent).toMatch(/^The models answered at 14:05 UTC\..*You can test again from \d\d:\d\d:\d\d UTC\.$/u);
   });
 
   it('aborts the request when the page is left', async () => {

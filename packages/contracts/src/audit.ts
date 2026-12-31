@@ -64,6 +64,8 @@ const tokensSchema = z.union([tokenCountSchema, z.literal('unknown')]);
 /** A model reference, a prompt id or a prompt version: a short code with no space, so a prompt or a summary cannot be carried in it. The length is a working limit, not taken from a source. */
 const MAX_LABEL_LENGTH = 200;
 const label = z.string().min(1).max(MAX_LABEL_LENGTH).regex(/^[A-Za-z0-9._:/-]+$/);
+/** Whether an audit event can carry this name. */
+export const isAuditLabel = (value: string): boolean => label.safeParse(value).success;
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const aiAuditDetailSchema = z.strictObject({

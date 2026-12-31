@@ -1,4 +1,4 @@
-import { isTokenCount, type AdminAiConnectionTestResponse, type AiConnectionProbe, type AiConnectionReply, type AuditEvent, type TokenCount } from '@neburyx/contracts';
+import { isAuditLabel, isTokenCount, type AdminAiConnectionTestResponse, type AiConnectionProbe, type AiConnectionReply, type AuditEvent, type TokenCount } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 
@@ -66,10 +66,12 @@ async function recorded({ probes, audit, beforeSend, principal, traceId, signal 
     audit.record(event).catch(() => {
       throw new AppError('AUDIT_UNAVAILABLE');
     });
-  for (const { modelRef } of probes) await store({ ...who, action: 'ai.connection.test_attempted', result: 'success', detail: { connectionTest: { modelRef } } });
+  // a name no event can carry is not called: the rest are tested, and its feature says why
+  const recordable = probes.filter(({ modelRef }) => isAuditLabel(modelRef));
+  for (const { modelRef } of recordable) await store({ ...who, action: 'ai.connection.test_attempted', result: 'success', detail: { connectionTest: { modelRef } } });
   await beforeSend();
   const called = await Promise.all(
-    probes.map(async (probe) => {
+    recordable.map(async (probe) => {
       const from = performance.now();
       // a probe that throws must not leave the others running behind a freed slot
       const reply = await probe.send(signal).catch((): AiConnectionReply => ({ outcome: 'provider-error', tokensIn: 'unknown', tokensOut: 'unknown', sent: true }));
@@ -83,5 +85,6 @@ async function recorded({ probes, audit, beforeSend, principal, traceId, signal 
     ),
   );
   if (stored.some(({ status }) => status === 'rejected')) throw new AppError('AUDIT_UNAVAILABLE');
-  return { testedAt: new Date().toISOString(), outcomes: called.map(({ probe, reply }) => ({ model: probe.modelRef, features: [...probe.features], outcome: reply.outcome })) };
+  const ended = new Map(called.map(({ probe, reply }) => [probe.modelRef, reply.outcome]));
+  return { testedAt: new Date().toISOString(), outcomes: probes.map(({ modelRef, features }) => ({ model: modelRef, features: [...features], outcome: ended.get(modelRef) ?? 'name-not-recordable' })) };
 }

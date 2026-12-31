@@ -223,6 +223,16 @@ describe('POST /v1/admin/ai-data/connection-test', () => {
     await app.close();
   });
 
+  it('calls no model whose name an event cannot carry, says so of its features, and tests the others', async () => {
+    const { app, test, events } = await started({ env: { NEBURYX_ASK_CLASSIFICATION_MODEL: 'model of ask' } });
+    const response = await test();
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json().outcomes).toEqual([{ model: 'model of ask', features: ['ask'], outcome: 'name-not-recordable' }, { model: 'model-shared', features: ['summary', 'assistant'], outcome: 'ok' }]);
+    expect(stub.bodies).toHaveLength(1);
+    expect(events.map(({ action }) => action)).toEqual(['ai.connection.test_attempted', 'ai.connection.test']);
+    await app.close();
+  });
+
   it('refuses a query or a body', async () => {
     const { app, test } = await started();
     for (const request of [{ url: `${URL}?feature=ask` }, { payload: {} }]) {

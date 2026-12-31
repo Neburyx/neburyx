@@ -16,24 +16,30 @@ const OUTCOMES: Readonly<Record<AiConnectionOutcome, string>> = {
   'unusable-reply': 'The reply could not be used',
   refused: 'The model refused the test text',
   cancelled: 'Cancelled before it answered',
+  'name-not-recordable': 'Not tested: the audit log cannot record this model name. Change it in the deployment settings.',
 };
 
 const NOTE = 'The test sends a short fixed text to each configured model. Your provider may charge for it.';
 
+type Answered = { readonly kind: 'answered'; readonly of: string; readonly result: AdminAiConnectionTestResponse };
+
 type Held =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'running'; readonly of: string }
-  | { readonly kind: 'answered'; readonly of: string; readonly result: AdminAiConnectionTestResponse }
-  | { readonly kind: 'failed'; readonly of: string; readonly failure: ApiFailure };
+  | { readonly kind: 'running'; readonly of: string; readonly earlier: Answered | undefined }
+  | Answered
+  | { readonly kind: 'failed'; readonly of: string; readonly failure: ApiFailure; readonly notice: string; readonly earlier: Answered | undefined };
 
 const IDLE: Held = { kind: 'idle' };
 
+const tooSoon = (failure: ApiFailure): boolean => failure.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'connection-test-too-soon';
+
+/** A time and not a count of seconds, so that it stays true while it is on screen. */
 function noticeOf(failure: ApiFailure): string {
   if (failure.code === 'CONFLICT' && 'details' in failure) {
     if (failure.details?.reason === 'connection-test-running') return 'A model connection test is already running. Try again when it has finished.';
     if (failure.details?.reason === 'connection-test-too-soon') {
-      const seconds = Math.ceil((failure.details.retryAfterMs ?? 0) / 1_000);
-      return `A model connection test has just run. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+      const from = new Date(Date.now() + (failure.details.retryAfterMs ?? 0)).toISOString().slice(11, 19);
+      return `A model connection test has just run. You can test again from ${from} UTC.`;
     }
   }
   if (failure.code === 'AUDIT_UNAVAILABLE') return 'The audit log could not record the test, so no outcome is shown. The models may have been called. Try again.';
@@ -57,16 +63,19 @@ export function useConnectionTest(policy: AdminAiDataResponse['policy'], reread:
     if (running.current !== undefined) return;
     const own = new AbortController();
     running.current = own;
-    setHeld({ kind: 'running', of });
+    const earlier = held.kind === 'answered' ? held : held.kind === 'failed' ? held.earlier : undefined;
+    setHeld({ kind: 'running', of, earlier });
     void boundedRead((signal) => client.testAiConnection(signal), own.signal, CONNECTION_TEST_WAIT_MS).then((answer) => {
       if (own.signal.aborted) return;
       running.current = undefined;
-      setHeld(answer.ok ? { kind: 'answered', of, result: answer.value } : { kind: 'failed', of, failure: answer.failure });
+      // a refusal to repeat leaves the earlier outcome standing: nothing about the models has changed
+      setHeld(answer.ok ? { kind: 'answered', of, result: answer.value } : { kind: 'failed', of, failure: answer.failure, notice: noticeOf(answer.failure), earlier: tooSoon(answer.failure) ? earlier : undefined });
       if (answer.ok) reread();
     });
-  }, [client, of, reread]);
+  }, [client, held, of, reread]);
 
-  const result = held.kind === 'answered' && held.result.outcomes.length > 0 ? held.result : undefined;
+  const shown = held.kind === 'answered' ? held : held.kind === 'failed' ? held.earlier : undefined;
+  const result = shown !== undefined && shown.result.outcomes.length > 0 ? shown.result : undefined;
   const connected = result?.outcomes.every(({ outcome }) => outcome === 'ok') === true;
   const rows = new Map<AiDataFeature['feature'], string>(connected ? [] : (result?.outcomes ?? []).flatMap(({ features, outcome }) => features.map((feature) => [feature, OUTCOMES[outcome]] as const)));
   const at = result?.testedAt == null ? '' : `${utcClock(result.testedAt)} UTC`;
@@ -80,13 +89,12 @@ export function useConnectionTest(policy: AdminAiDataResponse['policy'], reread:
     message:
       held.kind === 'running'
         ? 'Testing the model connection…'
-        : held.kind === 'failed'
-          ? noticeOf(held.failure)
-          : result === undefined
-            ? ''
-            : connected
-              ? `The models answered at ${at}. This does not check that every feature works.`
-              : `Tested at ${at}: not every model answered. Each feature shows how its model ended.`,
+        : result === undefined
+          ? ''
+          : connected
+            ? `The models answered at ${at}. This does not check that every feature works.`
+            : `Tested at ${at}: not every model answered. Each feature shows how its model ended.`,
+    notice: held.kind === 'failed' ? held.notice : '',
     run,
   };
 }
@@ -115,6 +123,7 @@ export function ConnectionTestNotes({ test }: { readonly test: ConnectionTest })
       <p id="ai-test-note">{NOTE}</p>
       <p role="status" className="ai-privacy-test-result">
         {test.message}
+        {test.notice === '' ? null : <span className="ai-privacy-test-wait">{test.notice}</span>}
       </p>
     </div>
   );
