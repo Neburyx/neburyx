@@ -190,6 +190,7 @@ const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
   'POST /v1/lookup/deny': 'a token that was not issued names no request to turn down',
   'PUT /v1/admin/settings/:key': 'the permission check refuses the person before the setting is read, and a refused change writes nothing',
   'PUT /v1/admin/policies/limits': 'the permission check refuses the person before a limit is read, and a refused save writes nothing',
+  'POST /v1/admin/ai-data/connection-test': 'the permission check refuses the person before a model is called, and a refused repeat calls nothing and writes nothing',
 };
 
 const ANY_ROW = 'access.denied';
