@@ -61,6 +61,7 @@ function rig(options: Options = {}) {
       listTrailEvents: (query) => Promise.resolve((options.rows ?? [stored()]).slice(0, query.limit)),
       listTrailChoices: () => Promise.resolve({ actors: [], actions: [] }),
       countTrail: () => Promise.resolve({ events: 0, requests: 0 }),
+      listTrailMonths: () => Promise.resolve([]),
       liveInvestigations: () => Promise.resolve(state.live),
       finishIdempotent: (...args: Parameters<typeof exports.finishIdempotent>) => ((saves += 1) === 1 && options.keyFailsOnce === true ? Promise.reject(new Error('not saved')) : exports.finishIdempotent(...args)),
     },

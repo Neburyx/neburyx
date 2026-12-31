@@ -84,7 +84,7 @@ describe('the overview of the console', () => {
   it('records that it was viewed and names no account or source', async () => {
     const { get, events } = await started();
     const answer = await get();
-    expect(answer.json()).toEqual({ users: { total: 14, active: 12 }, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [] });
+    expect(answer.json()).toEqual({ users: { total: 14, active: 12 }, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [], emergencySignIns: { newest: null, months: [] } });
     expect(events).toEqual([{ actorId: ADMIN.id, actorRole: 'administrator', action: 'admin.overview.read', result: 'success', traceId: expect.any(String) }]);
   });
 
@@ -112,19 +112,19 @@ describe('the overview of the console', () => {
   ])('gives the users as unknown, never zero, when the directory %s', async (_name, directory) => {
     const { get } = await started({ directory });
     const answer = await get();
-    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: null, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [] }]);
+    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: null, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [], emergencySignIns: { newest: null, months: [] } }]);
   });
 
   it('gives a count that fails as unknown and still answers the rest', async () => {
     const { get } = await started({ store: { countTrail: () => Promise.reject(new Error('the database is away')) } });
     const answer = await get();
-    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: { total: 14, active: 12 }, readsToday: null, denied: null, recentChanges: [] }]);
+    expect([answer.statusCode, answer.json()], answer.body).toEqual([200, { users: { total: 14, active: 12 }, readsToday: null, denied: null, recentChanges: [], emergencySignIns: { newest: null, months: [] } }]);
   });
 
   it('gives the changes as unknown, never as none, when they cannot be read', async () => {
     const { get } = await started({ store: { listTrailEvents: () => Promise.reject(new Error('the database is away')) } });
     const answer = await get();
-    expect(answer.json()).toMatchObject({ readsToday: 0, recentChanges: null });
+    expect(answer.json()).toMatchObject({ readsToday: 0, recentChanges: null, emergencySignIns: null });
   });
 
   it('gives a part that takes too long as unknown', async () => {
@@ -135,7 +135,7 @@ describe('the overview of the console', () => {
         { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
       );
       await vi.advanceTimersByTimeAsync(OVERVIEW_PART_TIMEOUT_MS);
-      await expect(pending).resolves.toEqual({ users: null, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [] });
+      await expect(pending).resolves.toEqual({ users: null, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [], emergencySignIns: { newest: null, months: [] } });
     } finally {
       vi.useRealTimers();
     }

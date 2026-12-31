@@ -1,7 +1,7 @@
 import { SYSTEM_ACTOR_ID, adminOverviewResponseSchema, type AdminOverviewResponse } from '@neburyx/contracts';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { countTrail } from '../db/audit-view-repository.js';
+import { countTrail, listTrailMonths } from '../db/audit-view-repository.js';
 import { READ_ACTIONS } from '../overview/read-actions.js';
 import { MODES, useInstallations, type Session } from '../testing/installation.js';
 
@@ -106,6 +106,29 @@ describe('the overview of the console', () => {
     expect(recentChanges?.[0]?.actor.id).toBe(admin.userId);
   });
 
+  const signIn = (site: Site, actor: string, at: string, result: string, action = 'auth.break_glass.signin') =>
+    site.sql(`INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, trace_id, detail) VALUES (gen_random_uuid(), ${at}, $1, 'administrator', $2, $3, 'emergency', '{"clientAddress":"192.0.2.7"}')`, [actor, action, result]);
+
+  it('gives the newest successful emergency sign-in of the whole history and every month that holds one', async () => {
+    const { site, admin } = await trail();
+    expect((await read(site, admin)).emergencySignIns).toEqual({ newest: null, months: [] });
+    // a month with only a refusal and an alert is not offered
+    await site.sql("SELECT audit_create_partition(date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'UTC')::date)");
+    await signIn(site, admin.userId, "now() - interval '40 days'", 'refused');
+    await signIn(site, admin.userId, "now() - interval '40 days'", 'success', 'auth.break_glass.alert');
+    expect((await read(site, admin)).emergencySignIns).toEqual({ newest: null, months: [] });
+    await signIn(site, admin.userId, "now() - interval '2 days'", 'success');
+    expect((await read(site, admin)).emergencySignIns).toEqual({ newest: { at: expect.any(String), clientAddress: '192.0.2.7' }, months: [] });
+    for (const age of ['40 days', '100 days']) {
+      await site.sql(`SELECT audit_create_partition(date_trunc('month', (now() - interval '${age}') AT TIME ZONE 'UTC')::date)`);
+      await signIn(site, admin.userId, `now() - interval '${age}'`, 'success');
+    }
+    const month = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 7);
+    const { emergencySignIns } = await read(site, admin);
+    expect(emergencySignIns?.months).toEqual([...new Set([month(2), month(40), month(100)])]);
+    expect(Date.now() - Date.parse(emergencySignIns?.newest?.at ?? '')).toBeLessThan(3 * 86_400_000);
+  });
+
   it('reads both counts through an index on a long trail', async () => {
     const { site, admin, source } = await trail();
     await site.sql("SELECT audit_create_partition(date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'UTC')::date)");
@@ -121,7 +144,7 @@ describe('the overview of the console', () => {
       connect: async () => {
         const client = await pool.connect();
         const query = async (text: string, values?: unknown[]) => {
-          if (!text.startsWith('SELECT count(*)')) return client.query(text, values);
+          if (!text.startsWith('SELECT count(*)') && !text.startsWith('SELECT to_char')) return client.query(text, values);
           plans.push(JSON.stringify((await client.query(`EXPLAIN (FORMAT JSON) ${text}`, values)).rows));
           return { rows: [{ events: 0, requests: 0 }] };
         };
@@ -132,13 +155,17 @@ describe('the overview of the console', () => {
     try {
       await countTrail(explaining, { ...range, actions: READ_ACTIONS, results: ['success', 'partial'] });
       await countTrail(explaining, { ...range, results: ['denied'] });
+      await listTrailMonths(explaining, { ...range, since: new Date(0).toISOString(), actions: ['auth.break_glass.signin'], results: ['success'] });
     } finally {
       await pool.end();
     }
-    expect(plans).toHaveLength(2);
+    expect(plans).toHaveLength(3);
+    // an empty month is read as it is; a month that holds the trail is read through an index
+    const long = await site.sql('SELECT tableoid::regclass::text AS name FROM audit_events GROUP BY 1 HAVING count(*) > 1000');
+    expect(long.length).toBeGreaterThan(0);
     for (const plan of plans) {
       expect(plan).toMatch(/Index (Only )?Scan/);
-      expect(plan).not.toMatch(/"Node Type":"(Parallel )?Seq Scan"[^}]*"Relation Name":"audit_events/);
+      for (const { name } of long) expect(plan).not.toMatch(new RegExp(`"Node Type":"Seq Scan"[^{}]*"Relation Name":"${String(name)}"`));
     }
   });
 

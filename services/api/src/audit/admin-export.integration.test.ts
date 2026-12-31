@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { countTrail, listTrailChoices, listTrailEvents, liveInvestigations } from '../db/audit-view-repository.js';
+import { countTrail, listTrailChoices, listTrailEvents, listTrailMonths, liveInvestigations } from '../db/audit-view-repository.js';
 import { createExportStore } from '../db/exports-repository.js';
 import { createExportFileStore } from '../exports/store.js';
 import { createCursorCodec } from '../gate/cursor/codec.js';
@@ -41,6 +41,7 @@ const store = () => ({
   listTrailEvents: (query: Parameters<typeof listTrailEvents>[1]) => listTrailEvents(pool, query),
   listTrailChoices: (range: Parameters<typeof listTrailChoices>[1], limit: number) => listTrailChoices(pool, range, limit),
   countTrail: (query: Parameters<typeof countTrail>[1]) => countTrail(pool, query),
+  listTrailMonths: (query: Parameters<typeof listTrailMonths>[1]) => listTrailMonths(pool, query),
   liveInvestigations: (ids: readonly string[]) => liveInvestigations(pool, ids),
 });
 

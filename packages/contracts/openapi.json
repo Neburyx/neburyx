@@ -56528,6 +56528,55 @@
               }
             ]
           },
+          "emergencySignIns": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "newest": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string"
+                          },
+                          "clientAddress": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "clientAddress"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "months": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "newest",
+                  "months"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "recentChanges": {
             "anyOf": [
               {
@@ -56834,6 +56883,7 @@
           "users",
           "readsToday",
           "denied",
+          "emergencySignIns",
           "recentChanges"
         ],
         "additionalProperties": false

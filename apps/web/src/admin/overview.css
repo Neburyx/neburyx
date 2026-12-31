@@ -113,3 +113,10 @@
 .overview-more {
   align-self: flex-start;
 }
+
+.overview-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+}

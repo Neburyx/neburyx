@@ -76,6 +76,8 @@ export interface AuditViewCount extends AuditViewRange {
 }
 
 export interface AuditViewStore {
+  /** The UTC months, newest first, that hold an event of these actions and results that may be seen, with how many each holds. */
+  listTrailMonths(query: AuditViewCount): Promise<readonly { readonly month: string; readonly events: number }[]>;
   /** How many events a person did that may be seen, and how many requests they are of. */
   countTrail(query: AuditViewCount): Promise<{ readonly events: number; readonly requests: number }>;
   listTrailEvents(query: AuditViewQuery): Promise<readonly StoredAuditView[]>;
@@ -143,6 +145,12 @@ const COUNT = `SELECT count(*)::int AS events, count(DISTINCT e.trace_id)::int A
     AND e.result = ANY($11::text[])
     AND e.actor_id <> $12::uuid`;
 
+const MONTHS = `SELECT to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM') AS month, count(*)::int AS events ${SEEN}
+    AND ($10::text[] IS NULL OR e.action = ANY($10::text[]))
+    AND e.result = ANY($11::text[])
+    AND e.actor_id <> $12::uuid
+  GROUP BY 1 ORDER BY 1 DESC`;
+
 interface Row {
   readonly id: string;
   readonly at: string;
@@ -175,24 +183,33 @@ export async function listTrailChoices(pool: pg.Pool, range: AuditViewRange, lim
   return { actors: actors.rows.map((row) => ({ id: row.actor_id, name: row.display_name })), actions: actions.rows.map((row) => row.action) };
 }
 
-export async function countTrail(pool: pg.Pool, query: AuditViewCount): Promise<{ readonly events: number; readonly requests: number }> {
+/** A read of the whole of a range, given up by the database after `timeoutMs`. */
+async function aggregated<T extends pg.QueryResultRow>(pool: pg.Pool, sql: string, query: AuditViewCount): Promise<T[]> {
   const client = await pool.connect();
   let failed: Error | undefined;
   try {
     await client.query('BEGIN READ ONLY');
     await client.query("SELECT set_config('statement_timeout', $1, true)", [String(query.timeoutMs)]);
-    const { rows } = await client.query<{ events: number; requests: number }>(COUNT, [...seenBy(query), query.actions ?? null, query.results, SYSTEM_ACTOR_ID]);
+    const { rows } = await client.query<T>(sql, [...seenBy(query), query.actions ?? null, query.results, SYSTEM_ACTOR_ID]);
     await commitTransaction(client);
-    const [counted] = rows;
-    if (counted === undefined) throw new Error('nothing was counted');
-    return counted;
+    return rows;
   } catch (error) {
-    failed = error instanceof Error ? error : new Error('the count failed');
+    failed = error instanceof Error ? error : new Error('the read failed');
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
     client.release(failed);
   }
+}
+
+export async function countTrail(pool: pg.Pool, query: AuditViewCount): Promise<{ readonly events: number; readonly requests: number }> {
+  const [counted] = await aggregated<{ events: number; requests: number }>(pool, COUNT, query);
+  if (counted === undefined) throw new Error('nothing was counted');
+  return counted;
+}
+
+export async function listTrailMonths(pool: pg.Pool, query: AuditViewCount): Promise<readonly { readonly month: string; readonly events: number }[]> {
+  return aggregated<{ month: string; events: number }>(pool, MONTHS, query);
 }
 
 export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Promise<readonly StoredAuditView[]> {

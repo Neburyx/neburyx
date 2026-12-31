@@ -818,7 +818,7 @@ describe('the health of the sources this person can use', () => {
 
 const card = (name: string) => within(screen.getByRole('region', { name }));
 
-const numbers = (over: Partial<AdminOverviewResponse> = {}): AdminOverviewResponse => ({ users: { total: 3, active: 2 }, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [], ...over });
+const numbers = (over: Partial<AdminOverviewResponse> = {}): AdminOverviewResponse => ({ users: { total: 3, active: 2 }, readsToday: 0, denied: { count: 0, last: null }, recentChanges: [], emergencySignIns: { newest: null, months: [] }, ...over });
 
 const change = (action: string, over: Partial<AdminAuditEvent> = {}): AdminAuditEvent => ({
   id: `0198c0de-0000-7000-8000-${String(action.length).padStart(12, '0')}`,
@@ -895,6 +895,43 @@ describe('the recent changes', () => {
     await overview();
     expect(await within(await panel()).findByText('The changes could not be read.')).toBeDefined();
     expect(within(await panel()).queryByText(/No changes/)).toBeNull();
+  });
+});
+
+describe('the emergency sign-in notice', () => {
+  const answering = (value: AdminOverviewResponse, sources = [source('demo')]): ApiClient => ({ ...clientWith({ me: me({ ...one, sources: sources.length === 0 ? [] : one.sources }), sources }), getAdminOverview: async () => ({ ok: true, value }) });
+  const panel = () => screen.findByRole('region', { name: 'Needs attention' });
+  const newest = { at: '2026-03-02T09:12:41.000000Z', clientAddress: '192.0.2.7' };
+  const address = (from: string, to: string) => `/admin/audit?from=${from}&to=${to}&action=auth.break_glass.signin&result=success`;
+
+  it.each([['a granted source', [source('demo')]], ['no granted source', []]])('gives time and address and opens that day in the Audit log, with %s', async (_name, sources) => {
+    show(answering(numbers({ emergencySignIns: { newest, months: [] } }), sources));
+    await overview();
+    const notice = within(await panel());
+    expect(await notice.findByText('Break-glass sign-in')).toBeDefined();
+    expect((await panel()).textContent).toContain('2 Mar 2026 09:12 UTC · from 192.0.2.7');
+    expect(notice.getByRole('link', { name: 'Open audit log · Break-glass sign-in' }).getAttribute('href')).toBe(address('2026-03-02', '2026-03-02'));
+    expect(notice.queryByText(/Months with one/)).toBeNull();
+  });
+
+  it('offers every month that holds one, each as a whole month of the Audit log', async () => {
+    show(answering(numbers({ emergencySignIns: { newest, months: ['2026-03', '2025-02'] } })));
+    await overview();
+    expect((await within(await panel()).findByRole('link', { name: 'Mar 2026' })).getAttribute('href')).toBe(address('2026-03-01', '2026-03-31'));
+    expect(within(await panel()).getByRole('link', { name: 'Feb 2025' }).getAttribute('href')).toBe(address('2025-02-01', '2025-02-28'));
+  });
+
+  it('says nothing of them where there is none', async () => {
+    show(answering(numbers()));
+    await overview();
+    expect(await within(await panel()).findByText('All listed sources are connected.')).toBeDefined();
+    expect(within(await panel()).queryByText(/Break-glass|emergency/)).toBeNull();
+  });
+
+  it('says they could not be checked when they could not be read', async () => {
+    show(answering(numbers({ emergencySignIns: null })));
+    await overview();
+    expect(await within(await panel()).findByText('The emergency sign-ins could not be checked.')).toBeDefined();
   });
 });
 

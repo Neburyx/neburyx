@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ADMIN_AUDIT_MAX_DAYS, ADMIN_OVERVIEW_ACTIVE_DAYS, AUDIT_ROLE_NAMES, actionName, type AdminOverviewResponse, type SourceSummary } from '@neburyx/contracts';
+import { ADMIN_AUDIT_MAX_DAYS, ADMIN_OVERVIEW_ACTIVE_DAYS, AUDIT_ROLE_NAMES, actionName, type AdminOverviewResponse, type OverviewEmergencySignIns, type SourceSummary } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
@@ -51,14 +51,61 @@ function Health({ items }: { readonly items: readonly SourceSummary[] }) {
   );
 }
 
-function Attention({ items }: { readonly items: readonly SourceSummary[] }) {
-  const rows = NEEDS_ATTENTION.flatMap(({ state }) => items.filter((source) => source.state === state));
+const EMERGENCY_SIGN_IN = 'auth.break_glass.signin';
+
+const signInsOf = (from: string, to: string) => auditAddress({ from, to, action: EMERGENCY_SIGN_IN, result: 'success' });
+
+function lastDayOf(month: string): string {
+  const [year, number] = month.split('-').map(Number);
+  return new Date(Date.UTC(year ?? 0, number ?? 0, 0)).toISOString().slice(0, 10);
+}
+
+/** The newest sign-in with the emergency account, and the months that hold others. */
+function EmergencySignIn({ signIns }: { readonly signIns: OverviewEmergencySignIns }) {
+  const { newest, months } = signIns;
+  if (newest === null) return null;
+  const day = newest.at.slice(0, 10);
+  return (
+    <li className="overview-row">
+      <span className="pill pill-degraded">Notice</span>
+      <div>
+        <h3>Break-glass sign-in</h3>
+        <p className="overview-quiet">
+          Emergency administrator signed in · <time dateTime={newest.at}>{utcDay(newest.at)} {newest.at.slice(11, 16)} UTC</time>
+          {newest.clientAddress === null ? null : <> · from {newest.clientAddress}</>}
+        </p>
+        {months.length === 0 ? null : (
+          <p className="overview-months">
+            Months with one:{' '}
+            {months.map((month) => (
+              <Link key={month} to={signInsOf(`${month}-01`, lastDayOf(month))}>{utcDay(`${month}-01`).slice(2)}</Link>
+            ))}
+          </p>
+        )}
+      </div>
+      <Link to={signInsOf(day, day)} aria-label="Open audit log · Break-glass sign-in">
+        Open audit log <span aria-hidden="true">→</span>
+      </Link>
+    </li>
+  );
+}
+
+interface AttentionProps {
+  /** Nothing while the sources are not known. */
+  readonly items: readonly SourceSummary[] | undefined;
+  readonly signIns: AdminOverviewResponse['emergencySignIns'] | undefined;
+  readonly waiting: boolean;
+}
+
+function Attention({ items, signIns, waiting }: AttentionProps) {
+  const rows = NEEDS_ATTENTION.flatMap(({ state }) => (items ?? []).filter((source) => source.state === state));
+  const signedIn = (signIns?.newest ?? null) !== null;
   return (
     <section className="overview-panel" aria-labelledby="attention-title">
       <h2 id="attention-title">Needs attention</h2>
-      {rows.length === 0 ? (
-        <p className="overview-quiet">{items.length === 0 ? 'No sources to watch.' : 'All listed sources are connected.'}</p>
-      ) : (
+      {rows.length > 0 || items === undefined ? null : <p className="overview-quiet">{items.length === 0 ? 'No sources to watch.' : 'All listed sources are connected.'}</p>}
+      {signIns !== undefined && signIns !== null ? null : waiting ? <p role="status">Checking emergency sign-ins</p> : <p className="overview-quiet">The emergency sign-ins could not be checked.</p>}
+      {rows.length === 0 && !signedIn ? null : (
         <ul className="overview-rows">
           {rows.map((item) => {
             const reason = reasonBesideState(item);
@@ -76,6 +123,7 @@ function Attention({ items }: { readonly items: readonly SourceSummary[] }) {
               </li>
             );
           })}
+          {signIns === undefined || signIns === null ? null : <EmergencySignIn signIns={signIns} />}
         </ul>
       )}
     </section>
@@ -237,7 +285,7 @@ function OverviewPage() {
         <Denied denied={shown?.denied} waiting={unread} />
       </div>
       <div className="overview-panels">
-        {none ? <Attention items={[]} /> : items === undefined ? null : <Attention items={items} />}
+        <Attention items={none ? [] : items} signIns={shown?.emergencySignIns} waiting={unread} />
         <Changes changes={shown?.recentChanges} waiting={unread} />
       </div>
     </>

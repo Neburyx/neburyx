@@ -1,4 +1,4 @@
-import { ADMIN_AUDIT_MAX_DAYS, ADMIN_OVERVIEW_ACTIVE_DAYS, ADMIN_OVERVIEW_CHANGES, adminOverviewResponseSchema, type AdminAuditEvent, type AdminOverviewResponse, type OverviewDenied, type OverviewUsers, type ProfileExtension } from '@neburyx/contracts';
+import { ADMIN_AUDIT_MAX_DAYS, ADMIN_OVERVIEW_ACTIVE_DAYS, ADMIN_OVERVIEW_CHANGES, adminOverviewResponseSchema, type AdminAuditEvent, type AdminOverviewResponse, type OverviewDenied, type OverviewEmergencySignIns, type OverviewUsers, type ProfileExtension } from '@neburyx/contracts';
 import { auditEventOf, auditScopeOf, seenUnder, stampOf, type AuditScope } from '../audit/admin-view.js';
 import { recordDelivery } from '../audit/delivery.js';
 import type { AuditViewStore } from '../db/audit-view-repository.js';
@@ -13,6 +13,7 @@ import { READ_ACTIONS } from './read-actions.js';
 export const OVERVIEW_PART_TIMEOUT_MS = 5_000;
 
 const DAY_MS = 86_400_000;
+const EMERGENCY_SIGN_IN = 'auth.break_glass.signin';
 
 interface Deps {
   readonly directory: ProfileExtension['userDirectory'];
@@ -88,7 +89,19 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     return found.map((row) => auditEventOf(deps.mapping, row, seen));
   });
 
-  const answer = adminOverviewResponseSchema.parse({ users, readsToday, denied, recentChanges });
+  const emergencySignIns = await part('emergency-sign-ins', async (): Promise<OverviewEmergencySignIns> => {
+    // the whole retained history: an old sign-in with the emergency account is no less one to have noticed
+    const range = await rangeOf(0, now + DAY_MS);
+    const months = await deps.store.listTrailMonths({ ...range, actions: [EMERGENCY_SIGN_IN], results: ['success'], timeoutMs });
+    const [newest] = await deps.store.listTrailEvents({ ...range, action: EMERGENCY_SIGN_IN, result: 'success', after: undefined, limit: 1 });
+    if (newest === undefined) return { newest: null, months: [] };
+    const { at, details } = auditEventOf(deps.mapping, newest, await scopeNow());
+    const address = details.find((detail) => detail.field === 'clientAddress')?.value;
+    const more = months.reduce((total, month) => total + month.events, 0) > 1;
+    return { newest: { at, clientAddress: typeof address === 'string' ? address : null }, months: more ? months.map(({ month }) => month) : [] };
+  });
+
+  const answer = adminOverviewResponseSchema.parse({ users, readsToday, denied, recentChanges, emergencySignIns });
   await confirm();
   if (scope !== undefined) {
     const read = await scope.catch(() => undefined);
