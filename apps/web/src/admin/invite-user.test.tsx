@@ -70,6 +70,32 @@ describe('inviting a person', () => {
     expect(screen.queryByRole('dialog', { name: 'Invite created' })).toBeNull();
   });
 
+  it('says the invite may exist when no answer comes back, and does not send again', async () => {
+    const { sent } = open('user_based', [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }]);
+    const dialog = await filled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create invite' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('the invite may exist. Check Pending invites and revoke it');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('asks for the link to be copied by hand where there is no clipboard, and stays open until Done or Close', async () => {
+    open();
+    const dialog = await filled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create invite' }));
+    const done = await screen.findByRole('dialog', { name: 'Invite created' });
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    try {
+      await userEvent.click(within(done).getByRole('button', { name: 'Copy the link' }));
+      expect(await within(done).findByText('Select the link and copy it by hand.')).toBeTruthy();
+    } finally {
+      if (clipboard === undefined) Reflect.deleteProperty(navigator, 'clipboard');
+      else Object.defineProperty(navigator, 'clipboard', clipboard);
+    }
+    await userEvent.click(done.parentElement as HTMLElement);
+    expect(within(done).getByLabelText('One-time link')).toHaveProperty('value', LINK);
+  });
+
   it('is not offered where people sign in through single sign-on', async () => {
     open('sso');
     await screen.findByRole('button', { name: 'Refresh users' });

@@ -129,6 +129,15 @@ describe('pending invites', () => {
     expect(screen.getByText('leah.novak@example.test', { selector: 'th' })).toBeTruthy();
   });
 
+  it('claims nothing when no answer comes back to a revoke, and reads the list again', async () => {
+    const { dialog } = await revoking({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke invite' }));
+    expect(await screen.findByText('No answer came back. The list is read again.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText('No invites in the last 30 days.')).toBeTruthy();
+    expect(screen.queryByText(/was revoked/)).toBeNull();
+  });
+
   it('has no tab where people sign in through single sign-on', async () => {
     open([page()], 'sso');
     await screen.findByRole('button', { name: 'Refresh users' });

@@ -1,0 +1,59 @@
+import { expect, test } from '@playwright/test';
+import { signedInForInvites } from './support/console-overview.ts';
+import { expectFocusVisible } from './support/controls.ts';
+import { expectInsideViewport } from './support/regions.ts';
+
+const SHOTS = process.env['NBX_INVITE_SHOTS'];
+
+test('invites a person, lists the invites and revokes one, by keyboard', async ({ context, page }, info) => {
+  await signedInForInvites(context);
+  await page.goto('/admin/users');
+  const shot = async (name: string) => {
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${page.viewportSize()?.width}.png` });
+  };
+  const open = page.getByRole('button', { name: 'Invite user' });
+  await open.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Invite user' });
+  await expect(dialog.getByLabel('Name', { exact: true })).toBeVisible();
+  await dialog.getByLabel('Name', { exact: true }).fill('Morgan Example');
+  await dialog.getByLabel('Email').fill('morgan.example@example.test');
+  await dialog.getByLabel('Sign-in name').fill('morgan.example');
+  await expectInsideViewport(page, { dialog });
+  await shot('47-invite');
+  await dialog.getByRole('button', { name: 'Create invite' }).focus();
+  await page.keyboard.press('Enter');
+  const done = page.getByRole('dialog', { name: 'Invite created' });
+  await expect(done.getByLabel('One-time link')).toBeVisible();
+  await expectInsideViewport(page, { done });
+  await shot('48-created');
+  await page.mouse.click(5, 5);
+  await expect(done).toBeVisible();
+  await done.getByRole('button', { name: 'Done' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(open).toBeFocused();
+
+  const tab = page.getByRole('button', { name: 'Pending invites · 2' });
+  await tab.focus();
+  await expectFocusVisible(page);
+  await page.keyboard.press('Enter');
+  const table = page.getByRole('table', { name: 'Pending invites' });
+  await expect(table).toContainText('Host command');
+  await expectInsideViewport(page, { table });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await shot('49-pending');
+  const revoke = table.getByRole('button', { name: 'Revoke the invite for leah.novak@example.test' });
+  await revoke.focus();
+  await page.keyboard.press('Enter');
+  const confirm = page.getByRole('dialog', { name: 'Revoke invite' });
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await shot('50-revoke');
+  await page.keyboard.press('Escape');
+  await expect(revoke).toBeFocused();
+  await page.keyboard.press('Enter');
+  await confirm.getByRole('button', { name: 'Revoke invite' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'was revoked' })).toBeVisible();
+  await expect(revoke).toHaveCount(0);
+  await expect(open).toBeFocused();
+});

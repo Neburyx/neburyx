@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AdminInviteRow } from '@neburyx/contracts';
+import type { ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
@@ -26,20 +27,29 @@ function When({ at, prefix }: { readonly at: string; readonly prefix?: string })
 
 const nameOf = (invite: AdminInviteRow): string => invite.email ?? invite.signInName;
 
+const UNEXPECTED = { ok: false, failure: { code: 'UNEXPECTED_FAILURE' } } as const;
+
+/** The answers that say the invite is as it was: the dialog stays and says so. */
+const UNCHANGED: ReadonlySet<ApiFailure['code']> = new Set<ApiFailure['code']>(['AUDIT_UNAVAILABLE', 'RATE_LIMITED']);
+
 /** Asks before an invite is taken back. A refusal that says the invite is no longer open closes the dialog and is said on the list. */
 function RevokeDialog({ invite, onClose, onSettled }: { readonly invite: AdminInviteRow; readonly onClose: () => void; readonly onSettled: (said: string) => void }) {
   const client = useApiClient();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const { refuseAdminRead } = useShellData();
   const revoke = async () => {
     setBusy(true);
     setProblem(undefined);
-    const result = await client.revokeAdminInvite(invite.id);
+    const result = await boundedRead((own) => client.revokeAdminInvite(invite.id, own)).catch(() => UNEXPECTED);
     setBusy(false);
     if (result.ok) return onSettled(PENDING_COPY.revoked(nameOf(invite)));
     const { failure } = result;
     if (failure.code === 'CONFLICT' || failure.code === 'NOT_FOUND') return onSettled(messageOf(failure));
-    setProblem(messageOf(failure));
+    if (failure.code === 'ACCESS_DENIED' || failure.code === 'UNAUTHENTICATED') return refuseAdminRead?.(failure);
+    if (UNCHANGED.has(failure.code)) return setProblem(messageOf(failure));
+    // it may have been revoked or not: the list says which
+    onSettled(PENDING_COPY.unanswered);
   };
   return (
     <ConfirmDialog

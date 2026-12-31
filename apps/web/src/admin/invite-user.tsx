@@ -8,11 +8,13 @@ import { useShellData } from '../shell/shell-data.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { Dialog } from '../views/dialog.js';
 import { CopyButton } from '../workspace/copy-button.js';
-import { FIELD_PROBLEMS, INVITE_COPY, linkWarning, sendIt } from './invites-copy.js';
+import { COPY_BY_HAND, FIELD_PROBLEMS, INVITE_COPY, MAYBE_INVITED, linkWarning, sendIt } from './invites-copy.js';
 import { roleName } from './users-copy.js';
 import './invite-user.css';
 
 const ROLES = ['administrator', 'investigator', 'viewer'] as const;
+/** The answers that say no invite was stored; after any other failure one may have been. */
+const NOTHING_STORED: ReadonlySet<ApiFailure['code']> = new Set<ApiFailure['code']>(['INVALID_REQUEST', 'CONFLICT', 'NOT_FOUND', 'AUDIT_UNAVAILABLE', 'RATE_LIMITED']);
 const UNEXPECTED = { ok: false, failure: { code: 'UNEXPECTED_FAILURE' } } as const;
 const EMPTY = { name: '', email: '', signInName: '', role: 'investigator' };
 
@@ -25,13 +27,15 @@ const moment = (at: string): string => {
 };
 
 function Created({ name, invite, onDone }: { readonly name: string; readonly invite: AdminInviteCreated; readonly onDone: () => void }) {
+  const [byHand, setByHand] = useState(false);
   return (
     <div className="view-form">
       <p className="view-scope">{sendIt(name)}</p>
       <div className="invite-link">
         <input type="text" readOnly aria-label={INVITE_COPY.link} value={invite.link} onFocus={(event) => event.target.select()} />
-        <CopyButton label={INVITE_COPY.copyLabel} text={invite.link} caption={INVITE_COPY.copy} />
+        <CopyButton label={INVITE_COPY.copyLabel} text={invite.link} caption={INVITE_COPY.copy} onRefused={() => setByHand(true)} />
       </div>
+      {byHand ? <p className="view-hint">{COPY_BY_HAND}</p> : null}
       <p className="invite-warning">{linkWarning(moment(invite.expiresAt))}</p>
       <p className="view-hint">{INVITE_COPY.recorded}</p>
       <div className="rename-actions">
@@ -119,7 +123,7 @@ export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) 
             <p className="view-hint">{INVITE_COPY.unique}</p>
             {failure === undefined ? null : (
               <p role="alert" className="view-error">
-                {messageOf(failure)}
+                {NOTHING_STORED.has(failure.code) ? messageOf(failure) : MAYBE_INVITED}
               </p>
             )}
             <div className="rename-actions">

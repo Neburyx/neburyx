@@ -167,3 +167,23 @@ export async function signedInForAiPrivacy(context: BrowserContext) {
   await context.route((url) => url.pathname === '/v1/admin/settings', (route) => route.fulfill({ json: settings }));
   await context.route((url) => url.pathname === '/v1/admin/ai-data', (route) => route.fulfill({ json: aiData }));
 }
+
+/** The accounts and three invites, one used; a created invite gives a link and a revoked one leaves the list. */
+export async function signedInForInvites(context: BrowserContext) {
+  await signedInForAdminUsers(context);
+  const id = (number: number) => `0192f000-0000-7000-8000-0000000009${String(number).padStart(2, '0')}`;
+  const invite = (number: number, over: object) => ({ id: id(number), email: null, signInName: 'leah.novak', role: 'investigator', issuer: { kind: 'person', name: 'Avery Quinn' }, expiresAt: '2026-03-03T10:30:00.000Z', expired: false, usedAt: null, ...over });
+  let items = [
+    invite(1, { email: 'leah.novak@example.test' }),
+    invite(2, { email: 'maximiliana.featherstonehaugh-vanterpool@investigations.example.test', role: 'viewer', issuer: { kind: 'host' } }),
+    invite(3, { email: 'dana.cho@example.test', expiresAt: '2026-03-01T11:12:00.000Z', expired: true, usedAt: '2026-02-28T11:12:00.000Z' }),
+  ];
+  await context.route((url) => url.pathname === '/v1/admin/users', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { id: id(9), link: 'https://neburyx.example.test/invite#t=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG', expiresAt: '2026-03-03T10:30:00.000Z' } })
+    : route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items: [], total: { value: 3, quality: 'exact', scope: 'users' }, openInvites: 2, nextCursor: null } }));
+  await context.route((url) => url.pathname === '/v1/admin/invites', (route) => route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { items, open: { value: items.filter((row) => !row.expired && row.usedAt === null).length, quality: 'exact', scope: 'invites' }, olderNotShown: true, nextCursor: null } }));
+  await context.route((url) => url.pathname.startsWith('/v1/admin/invites/'), (route) => {
+    items = items.filter((row) => !route.request().url().endsWith(row.id));
+    return route.fulfill({ status: 204, headers: { 'x-neburyx-proof': 'proof-1' } });
+  });
+}

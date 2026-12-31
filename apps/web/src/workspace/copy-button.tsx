@@ -17,10 +17,12 @@ export interface CopyButtonProps {
   readonly caption?: ReactNode;
   /** Which edge of the button the tooltip lines up with; `start` for a button near the left edge of its panel. */
   readonly align?: 'start' | 'end';
+  /** Called when the browser would not put the text on the clipboard. */
+  readonly onRefused?: () => void;
 }
 
 /** An icon button that copies a text. Esc hides its tooltip and stops there; with no tooltip shown, Esc goes on to the panel. */
-export function CopyButton({ label, text, caption, align = 'end' }: CopyButtonProps) {
+export function CopyButton({ label, text, caption, align = 'end', onRefused }: CopyButtonProps) {
   const [outcome, setOutcome] = useState<Outcome>(undefined);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -55,6 +57,7 @@ export function CopyButton({ label, text, caption, align = 'end' }: CopyButtonPr
       await copyText(text);
     } catch {
       result = 'failed';
+      onRefused?.();
     }
     if (request !== latest.current) return;
     setOutcome(result);

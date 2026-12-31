@@ -28,6 +28,11 @@ export const FIELD_PROBLEMS = {
 export const sendIt = (name: string): string => `Send this link to ${name} yourself, by a channel you trust. This app does not email it.`;
 export const linkWarning = (expires: string): string => `Whoever holds this link can set up the account, so treat it like a password. It works once and expires in 24 hours (${expires} UTC). It will not be shown again.`;
 
+export const COPY_BY_HAND = 'Select the link and copy it by hand.';
+
+/** A create whose answer did not come: the invite may be there all the same. */
+export const MAYBE_INVITED = 'No answer came back, so the invite may exist. Check Pending invites and revoke it before you invite this person again.';
+
 export const PENDING_COPY = {
   views: 'Accounts and invites',
   tab: 'Pending invites',
@@ -38,6 +43,7 @@ export const PENDING_COPY = {
   revoking: 'Revoking',
   revokeQuestion: (who: string) => `Revoke the invite for ${who}? The link stops working.`,
   revoked: (who: string) => `The invite for ${who} was revoked.`,
+  unanswered: 'No answer came back. The list is read again.',
   host: 'Host command',
   expired: 'Expired',
   unused: 'Not used',
