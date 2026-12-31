@@ -46,6 +46,7 @@ describe('what the extension says of the data of the AI features', () => {
       models: { ask: 'model-of-ask', summary: 'model-of-summary', assistant: 'model-of-assistant' },
       tracing: { state: 'off' },
       assistantContext: { text: true, turns: 3 },
+      keptDays: { summary: 30, assistant: 30 },
       examples: ['ask', 'summary', 'assistant', 'assistant', 'assistant', 'assistant', 'assistant'].map((feature) => expect.objectContaining({ feature })),
     });
   });
@@ -100,5 +101,6 @@ describe('what the extension says of the data of the AI features', () => {
   it('says how much of a thread the assistant is given, from its own settings', async () => {
     expect((await factsOf(BASE))?.assistantContext).toEqual({ text: true, turns: 3 });
     expect((await factsOf({ ...BASE, NEBURYX_ASSISTANT_CONTEXT_TEXT: 'false', NEBURYX_ASSISTANT_CONTEXT_TURNS: '5' }))?.assistantContext).toEqual({ text: false, turns: 5 });
+    expect((await factsOf({ ...BASE, NEBURYX_SUMMARY_RUN_RETENTION_DAYS: '7', NEBURYX_ASSISTANT_RUN_RETENTION_DAYS: '9' }))?.keptDays).toEqual({ summary: 7, assistant: 9 });
   });
 });

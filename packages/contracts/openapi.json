@@ -56547,6 +56547,40 @@
                       }
                     ]
                   },
+                  "keptDays": {
+                    "type": "object",
+                    "properties": {
+                      "summary": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "assistant": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "summary",
+                      "assistant"
+                    ],
+                    "additionalProperties": false
+                  },
                   "examples": {
                     "maxItems": 10,
                     "type": "array",
@@ -56608,6 +56642,7 @@
                   "features",
                   "tracing",
                   "assistantContext",
+                  "keptDays",
                   "examples"
                 ],
                 "additionalProperties": false

@@ -21,6 +21,7 @@ describe('where the data of the AI features goes', () => {
         ],
         tracing: { state: 'off' },
         assistantContext: null,
+        keptDays: { summary: null, assistant: null },
         examples: [],
       },
     });
@@ -42,6 +43,7 @@ describe('where the data of the AI features goes', () => {
 
   it('passes on how much of a thread the assistant is given', () => {
     expect(policyOf({ facts: { ...facts, assistantContext: { text: false, turns: 4 } } })?.assistantContext).toEqual({ text: false, turns: 4 });
+    expect(policyOf({ facts: { ...facts, keptDays: { summary: 7 } } })?.keptDays).toEqual({ summary: 7, assistant: null });
   });
 
   it('gives the examples of the configured features only', () => {

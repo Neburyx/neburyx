@@ -447,6 +447,10 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       },
       ...(features.assistant ? { tracing } : {}),
       ...(provider === undefined || assistantSettings === undefined ? {} : { assistantContext: { text: assistantSettings.contextText, turns: assistantSettings.contextTurns } }),
+      keptDays: {
+        ...(provider === undefined || summarySettings === undefined ? {} : { summary: summarySettings.retentionDays }),
+        ...(provider === undefined || assistantSettings === undefined ? {} : { assistant: assistantSettings.runRetentionDays }),
+      },
       examples: [...(configuration === undefined ? [] : [askExample()]), ...(provider === undefined || summaryShown === undefined ? [] : [summaryExample(summaryShown)]), ...(provider === undefined || assistantSettings === undefined || assistantShown === undefined ? [] : [...assistantExamples({ ...assistantShown, multiRead: assistantSettings.maxSteps >= 2 }), ...toolStepExamples(assistantShown)])],
     }),
     aiAvailability: () => ({

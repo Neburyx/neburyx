@@ -198,17 +198,48 @@
   font-size: var(--font-size-body);
 }
 
-.ai-privacy-sent > p + p {
-  margin-top: var(--space-8);
+.ai-privacy-rules {
+  padding-left: var(--space-16);
+}
+
+.ai-privacy-row {
+  padding: var(--space-8) 0;
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 .ai-privacy .ai-privacy-sent h3 {
-  margin: var(--space-16) 0 var(--space-8);
+  margin: 0;
 }
 
-.ai-privacy-sent li,
-.ai-privacy-sent section > p {
-  margin-top: var(--space-8);
+.ai-privacy-row > p,
+.ai-privacy-more p,
+.ai-privacy-more li,
+.ai-privacy-locked {
+  margin-top: var(--space-4);
+}
+
+.ai-privacy-locked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+}
+
+.ai-privacy-locked div {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.ai-privacy-locked dt {
+  color: var(--color-text-muted);
+}
+
+.ai-privacy-locked dd {
+  margin: 0;
+}
+
+.ai-privacy-more summary {
+  margin-top: var(--space-4);
+  cursor: pointer;
 }
 
 .ai-privacy-example {

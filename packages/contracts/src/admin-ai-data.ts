@@ -42,6 +42,8 @@ export const adminAiDataResponseSchema = z.strictObject({
       tracing: aiTracingSchema.nullable(),
       /** How much of a thread the assistant is given; null while its settings are not read. */
       assistantContext: assistantContextSchema.nullable(),
+      /** For how many days the application database keeps the calls of a feature; null while its settings are not read. */
+      keptDays: z.strictObject({ summary: z.number().int().positive().nullable(), assistant: z.number().int().positive().nullable() }),
       /** Made-up examples of the requests of the configured features; no text of a file of the operator's and nothing of any source. */
       examples: z.array(aiDataExampleSchema).max(10),
     })
@@ -58,6 +60,8 @@ export interface AiDataFacts {
   readonly tracing?: AiTracing | undefined;
   /** Absent while the settings of the assistant are not read. */
   readonly assistantContext?: z.infer<typeof assistantContextSchema> | undefined;
+  /** The days calls are kept, of each feature that keeps them and whose settings were read. */
+  readonly keptDays?: Readonly<Partial<Record<'summary' | 'assistant', number>>> | undefined;
   /** One made-up request per feature whose settings were read. */
   readonly examples: readonly AiDataExample[];
 }

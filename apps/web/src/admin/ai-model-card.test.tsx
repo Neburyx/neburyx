@@ -17,6 +17,7 @@ const policy = (over: Partial<Policy> = {}): Policy => ({
   ],
   tracing: { state: 'off' },
   assistantContext: null,
+  keptDays: { summary: 30, assistant: 14 },
   examples: [],
   ...over,
 });
@@ -43,8 +44,8 @@ describe('the Model card of the AI and privacy page', () => {
     show(ok());
     expect(await rows()).toEqual([
       ['Provider', 'Anthropic · api.anthropic.com'],
-      ['Ask', 'model-a', 'Configured'],
-      ['AI case summary', 'model-s', 'Not fully set up in the deployment settings'],
+      ['Ask', 'model-a · configured'],
+      ['AI case summary', 'model-s · not fully set up in the deployment settings'],
       ['Investigation assistant', 'Turned off in the deployment settings'],
       ['Set in', 'deployment settings · read-only here'],
       ['Sends', 'See “Data sent to the model” below'],
@@ -88,7 +89,7 @@ describe('the Model card of the AI and privacy page', () => {
     show(failed('NETWORK_UNAVAILABLE'), ok());
     (await screen.findByRole('button', { name: 'Try again to read the model settings' })).focus();
     await userEvent.keyboard('{Enter}');
-    expect(await screen.findByText('model-a')).toBeTruthy();
+    expect(await screen.findByText('model-a · configured')).toBeTruthy();
   });
 
   it('removes the page’s data when access is lost', async () => {
@@ -129,7 +130,16 @@ describe('the Data sent to the model card', () => {
     const region = await sent();
     expect(within(region).getByText(shown)).toBeTruthy();
     expect(within(region).getByText('5')).toBeTruthy();
-    expect(within(region).getByText('Set in the deployment settings (NEBURYX_ASSISTANT_CONTEXT_TEXT and NEBURYX_ASSISTANT_CONTEXT_TURNS). The console cannot change them.')).toBeTruthy();
+    expect(within(region).getByText('Set in the deployment settings; the console cannot change them.')).toBeTruthy();
+  });
+
+  it('shows one sentence of each feature and the days calls are kept, with the rest closed under Details', async () => {
+    show(ok(all));
+    const region = await sent();
+    for (const feature of ['Ask', 'AI case summary', 'Investigation assistant']) expect((within(region).getByLabelText(`Details of ${feature}`).closest('details') as HTMLDetailsElement).open).toBe(false);
+    expect(within(region).getByText('Calls are kept in the application database for 30 days.')).toBeTruthy();
+    expect(within(region).getByText('Calls are kept in the application database for 14 days. Each thread keeps its questions and answers until it is cleared.')).toBeTruthy();
+    expect(within(region).getAllByText(/see Details\.$/u)).toHaveLength(3);
   });
 
   it('leaves out a feature that is not set up', async () => {
@@ -170,7 +180,7 @@ describe('the Data sent to the model card', () => {
     const off = 'Turned off here: nothing is sent while it is off. When on, it sends:';
     const region = await sent();
     expect(within(region).queryByText(off)).toBeNull();
-    expect(screen.queryByText('Turned off here')).toBeNull();
+    expect(screen.queryByText(/· turned off here/u)).toBeNull();
     const drafting = () => within(region).queryAllByText(/drafted summary/u).length;
     expect(within(region).getByText(/with an attached summary/u)).toBeTruthy();
     expect(drafting()).toBe(2);
@@ -180,11 +190,11 @@ describe('the Data sent to the model card', () => {
     expect(drafting()).toBe(0);
     expect(within(region).queryByText(/with an attached summary/u)).toBeNull();
     expect(within(region).getByText(/stored AI notes\. Where a typology is set/u)).toBeTruthy();
-    expect((await rows())[2]).toEqual(['AI case summary', 'model-s', 'Configured', 'Turned off here']);
+    expect((await rows())[2]).toEqual(['AI case summary', 'model-s · configured · turned off here']);
     expect(within(region).getAllByText(off)).toHaveLength(1);
     await userEvent.click(screen.getByRole('switch', { name: 'AI case summary' }));
     await vi.waitFor(() => expect(within(region).queryByText(off)).toBeNull());
-    expect((await rows())[2]).toEqual(['AI case summary', 'model-s', 'Configured']);
+    expect((await rows())[2]).toEqual(['AI case summary', 'model-s · configured']);
   });
 
   it('keeps the lower cards with the switch when the read after a save fails', async () => {
@@ -204,7 +214,7 @@ describe('the Data sent to the model card', () => {
     expect(await screen.findByText('Last known settings')).toBeTruthy();
     expect((screen.getByRole('switch', { name: 'AI case summary' }) as HTMLInputElement).checked).toBe(true);
     expect(within(region).queryByText(text)).toBeNull();
-    expect(screen.queryByText('Turned off here')).toBeNull();
+    expect(screen.queryByText(/· turned off here/u)).toBeNull();
   });
 
   it('names no drafted summary where the case summary is not set up', async () => {

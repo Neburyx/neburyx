@@ -2,14 +2,18 @@ import type { AdminAiDataResponse, AiDataFeature } from '@neburyx/contracts';
 import { SETTING_NAMES } from './setting-names.js';
 
 const EVERY_FEATURE = [
-  'Sensitive property values are sent masked unless the person is shown them in clear.',
-  'A mask can leave part of a value: the first letter of each word of a name, the first letter of an email address, or the country code and last two digits of a phone number. Otherwise a masked value shows as six bullets.',
-  'An identifier the mapping marks as personal is sent as a token in place of the ID. The same value in a title or property follows the masking rule.',
+  'Sensitive property values are sent masked, which can leave part of a value, unless the person is shown them in clear.',
+  'An identifier the mapping marks as personal is sent as a token in place of the ID.',
   'Text a person types is sent as typed.',
 ];
 
+const MASKING = [
+  'A mask can leave part of a value: the first letter of each word of a name, the first letter of an email address, or the country code and last two digits of a phone number. Otherwise a masked value shows as six bullets.',
+  'The same value as a personal identifier, in a title or property, follows the masking rule.',
+];
+
 const NEXT_CALL = 'A reply that cannot be used can lead to another call with the same content and a fixed note.';
-const KEPT = 'The application database does keep the instructions, the content sent and the reply of each call, for the days';
+const KEPT = 'The application database does keep the instructions, the content sent and the reply of each call, for';
 const RECORDED = 'Each model call is recorded in the audit log with the model, the name, version and hash of the instructions, the token counts and the result';
 
 // a summary token does not open while the summary is off, so nothing can be attached
@@ -40,7 +44,7 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
       'Where the operator’s instructions name something hidden from the person, the ones shipped with the product are sent instead, and a typology that does is left out.',
       NEXT_CALL,
     ],
-    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} NEBURYX_SUMMARY_RUN_RETENTION_DAYS sets.`,
+    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} the days NEBURYX_SUMMARY_RUN_RETENTION_DAYS sets.`,
   },
   assistant: {
     sent: [
@@ -53,9 +57,22 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
       'For the routing call, an answer from the view, an overview and a drafted summary, a reply that cannot be used can lead to another call with the same content and a fixed note.',
       'Each further tool step sends the conversation so far again, with the model’s own replies and what the reads returned; some of it may be left out to keep within the input limit. An answer that is not accepted also gets back what was removed from it and why.',
     ],
-    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} NEBURYX_ASSISTANT_RUN_RETENTION_DAYS sets. Each person’s thread also keeps their questions and the answers until it is cleared, by them or when the investigation is closed, archived or deleted. Clearing it themselves also blanks the content sent and the replies of its calls; their instructions stay until that retention time.`,
+    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} the days NEBURYX_ASSISTANT_RUN_RETENTION_DAYS sets. Each person’s thread also keeps their questions and the answers until it is cleared, by them or when the investigation is closed, archived or deleted. Clearing it themselves also blanks the content sent and the replies of its calls; their instructions stay until that retention time.`,
   },
 };
+
+/** The one sentence shown of each feature; the full list is under its Details. */
+const BRIEF: Readonly<Record<AiDataFeature['feature'], string>> = {
+  ask: 'The question as typed and the names and structure of the person’s saved patterns, nothing read from the graph, and more: see Details.',
+  summary: 'The types, titles, IDs and properties of the elements in view, and more: see Details.',
+  assistant: 'The message, the elements in view and what its reads return, and more: see Details.',
+};
+
+function keptPhrase(feature: AiDataFeature['feature'], days: number | null): string | undefined {
+  if (feature === 'ask') return undefined;
+  const calls = days === null ? 'Calls are kept in the application database.' : `Calls are kept in the application database for ${String(days)} ${days === 1 ? 'day' : 'days'}.`;
+  return feature === 'assistant' ? `${calls} Each thread keeps its questions and answers until it is cleared.` : calls;
+}
 
 export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<AdminAiDataResponse['policy']>; readonly turnedOff: ReadonlySet<AiDataFeature['feature']> }) {
   const features = policy.features.filter((item) => item.state === 'configured');
@@ -68,39 +85,57 @@ export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<A
         <p>Nothing is sent to a model while no AI feature is set up.</p>
       ) : (
         <>
-          {EVERY_FEATURE.map((sentence) => (
-            <p key={sentence}>{sentence}</p>
-          ))}
-          {features.map(({ feature }) => (
-            <section key={feature} aria-labelledby={`ai-sent-${feature}`}>
-              <h3 id={`ai-sent-${feature}`}>{SETTING_NAMES[`features.${feature}`]}</h3>
-              {turnedOff.has(feature) ? <p>Turned off here: nothing is sent while it is off. When on, it sends:</p> : null}
-              <ul>
-                {SENT[feature].sent
-                  .filter((sentence) => drafts || sentence !== ATTACHED)
-                  .map((sentence) => (drafts ? sentence : (DRAFTED[sentence] ?? sentence)))
-                  .map((sentence) => (
-                    <li key={sentence}>{sentence}</li>
-                  ))}
-              </ul>
-              {feature === 'assistant' && context !== null ? (
-                <>
-                  <dl className="ai-privacy-facts">
-                    <div>
-                      <dt>Earlier questions and answers</dt>
-                      <dd>{context.text ? 'Sent to the tool steps' : 'Not sent'}</dd>
-                    </div>
-                    <div>
-                      <dt>Earlier turns used</dt>
-                      <dd>{context.turns}</dd>
-                    </div>
-                  </dl>
-                  <p className="ai-privacy-state">Set in the deployment settings (NEBURYX_ASSISTANT_CONTEXT_TEXT and NEBURYX_ASSISTANT_CONTEXT_TURNS). The console cannot change them.</p>
-                </>
-              ) : null}
-              <p className="ai-privacy-state">{SENT[feature].recorded}</p>
-            </section>
-          ))}
+          <ul className="ai-privacy-rules">
+            {EVERY_FEATURE.map((sentence) => (
+              <li key={sentence}>{sentence}</li>
+            ))}
+          </ul>
+          <details className="ai-privacy-more">
+            <summary>How values are masked</summary>
+            {MASKING.map((sentence) => (
+              <p key={sentence}>{sentence}</p>
+            ))}
+          </details>
+          {features.map(({ feature }) => {
+            const name = SETTING_NAMES[`features.${feature}`];
+            const kept = keptPhrase(feature, feature === 'ask' ? null : policy.keptDays[feature]);
+            return (
+              <section key={feature} className="ai-privacy-row" aria-labelledby={`ai-sent-${feature}`}>
+                <h3 id={`ai-sent-${feature}`}>{name}</h3>
+                {turnedOff.has(feature) ? <p>Turned off here: nothing is sent while it is off. When on, it sends:</p> : null}
+                <p>{BRIEF[feature]}</p>
+                {kept === undefined ? null : <p className="ai-privacy-state">{kept}</p>}
+                {feature === 'assistant' && context !== null ? (
+                  <>
+                    <dl className="ai-privacy-locked">
+                      <div>
+                        <dt>Earlier questions and answers</dt>
+                        <dd>{context.text ? 'Sent to the tool steps' : 'Not sent'}</dd>
+                      </div>
+                      <div>
+                        <dt>Earlier turns used</dt>
+                        <dd>{context.turns}</dd>
+                      </div>
+                    </dl>
+                    <p className="ai-privacy-state">Set in the deployment settings; the console cannot change them.</p>
+                  </>
+                ) : null}
+                <details className="ai-privacy-more">
+                  <summary aria-label={`Details of ${name}`}>Details</summary>
+                  <ul>
+                    {SENT[feature].sent
+                      .filter((sentence) => drafts || sentence !== ATTACHED)
+                      .map((sentence) => (drafts ? sentence : (DRAFTED[sentence] ?? sentence)))
+                      .map((sentence) => (
+                        <li key={sentence}>{sentence}</li>
+                      ))}
+                  </ul>
+                  <p>{SENT[feature].recorded}</p>
+                  {feature === 'assistant' && context !== null ? <p>The two settings above are NEBURYX_ASSISTANT_CONTEXT_TEXT and NEBURYX_ASSISTANT_CONTEXT_TURNS.</p> : null}
+                </details>
+              </section>
+            );
+          })}
         </>
       )}
     </section>

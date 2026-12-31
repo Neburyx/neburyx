@@ -18,5 +18,5 @@ export function aiDataPolicyOf({ facts, enablement, configured }: AiDataInput): 
   });
   const configuredFeatures: ReadonlySet<string> = new Set(features.flatMap((item) => (item.state === 'configured' ? [item.feature] : [])));
   const examples = facts.examples.filter((example) => configuredFeatures.has(example.feature));
-  return { provider: enablement.providerConfigured ? facts.provider : null, features, tracing: facts.tracing ?? null, assistantContext: facts.assistantContext ?? null, examples };
+  return { provider: enablement.providerConfigured ? facts.provider : null, features, tracing: facts.tracing ?? null, assistantContext: facts.assistantContext ?? null, keptDays: { summary: facts.keptDays?.summary ?? null, assistant: facts.keptDays?.assistant ?? null }, examples };
 }

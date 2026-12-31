@@ -14,6 +14,11 @@ const PROVIDERS = { anthropic: 'Anthropic' } as const;
 
 const stateText = (state: AiDataFeature['state']): string => (state === 'configured' ? 'Configured' : BLOCKERS[state]);
 
+function modelLine({ model, state }: AiDataFeature, off: boolean): string {
+  const words = [stateText(state), ...(off ? ['Turned off here'] : [])];
+  return model === null ? words.join(' · ') : [model, ...words.map((word) => `${word.charAt(0).toLowerCase()}${word.slice(1)}`)].join(' · ');
+}
+
 function tracingText(tracing: AiTracing): string {
   switch (tracing.state) {
     case 'off':
@@ -41,11 +46,7 @@ function Model({ policy, turnedOff }: { readonly policy: AdminAiDataResponse['po
       {features.map((item) => (
         <div key={item.feature}>
           <dt>{SETTING_NAMES[`features.${item.feature}`]}</dt>
-          <dd>
-            {item.model === null ? null : <span>{item.model}</span>}
-            <span className="ai-privacy-state">{stateText(item.state)}</span>
-            {turnedOff.has(item.feature) ? <span className="ai-privacy-state">Turned off here</span> : null}
-          </dd>
+          <dd>{modelLine(item, turnedOff.has(item.feature))}</dd>
         </div>
       ))}
       <div>

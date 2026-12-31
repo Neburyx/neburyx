@@ -156,6 +156,7 @@ export async function signedInForAiPrivacy(context: BrowserContext) {
       ],
       tracing: null,
       assistantContext: null,
+      keptDays: { summary: null, assistant: null },
       examples: [],
     },
   };
