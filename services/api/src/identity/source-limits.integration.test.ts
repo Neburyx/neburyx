@@ -1,8 +1,18 @@
-import { adminLimitsResponseSchema, adminSourcesResponseSchema, type AdminLimitsResponse } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { adminLimitsResponseSchema, adminSourcesResponseSchema, entityViewKey, openInvestigationResponseSchema, searchResultSchema, searchMoreResultSchema, type AdminLimitsResponse } from '@neburyx/contracts';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { startModelStub } from '../testing/ai-delivery-rig.js';
+import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { rows } from '../testing/database.js';
-import { MODES, useInstallations } from '../testing/installation.js';
+import { entityRows } from '../testing/entity-fixtures.js';
+import { MODES, useInstallations, type Installation } from '../testing/installation.js';
 import { baseSource } from '../testing/mapping.js';
+import { plainNode } from '../testing/normalize-fixtures.js';
+import { searchModelOf } from '../testing/search-fixtures.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -132,5 +142,109 @@ describe('a save of the limits of a source', () => {
     expect((await site.call(person, saving('demo', { maxHops: 2 }, 0))).statusCode).toBe(200);
     expect(await stored(site)).toHaveLength(1);
     expect(await changeEvents(site)).toHaveLength(1);
+  });
+});
+
+/** An Administrator who holds the source, other than the person who works, saves limits of it. */
+async function savedByAnother(site: Installation, limits: object): Promise<void> {
+  const saver = await site.signIn(site.people.second);
+  await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [saver.userId]);
+  await site.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'demo', $1) ON CONFLICT DO NOTHING", [saver.userId]);
+  const answer = await site.call(saver, saving('demo', limits, 0));
+  expect(answer.statusCode, answer.body).toBe(200);
+}
+
+describe('work that goes on across a save of the limits', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'nbx-source-limits-'));
+  const closers: (() => Promise<void>)[] = [];
+  afterAll(async () => {
+    for (const close of closers.reverse()) await close();
+    removeAskFolders();
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('continues a search from its cursor under the new page and timeout', async () => {
+    const parts = Array.from({ length: 61 }, (_, at) => ({ elementId: `4:n:${String(at).padStart(3, '0')}`, label: 'Part', properties: { partId: `P-${at}`, batch: 'needle' } }));
+    const model = searchModelOf(parts);
+    const site = await install('user_based', {
+      moreEntities: [{ type: 'part', label: 'Part', stable_id: 'partId', search: ['partId', 'batch'] }],
+      respond: (call) => (call.templateId === 'entity-search' || call.templateId === 'search-facets' ? model(call) : undefined),
+    });
+    const person = await site.signIn(site.people.first);
+    const exactReads = () => site.executor.calls.filter((call) => call.templateId === 'entity-search');
+
+    const first = await site.call(person, { method: 'POST', url: '/v1/search/entities', payload: { sourceId: 'demo', text: 'needle' } });
+    expect(first.statusCode, first.body).toBe(200);
+    const found = searchResultSchema.parse(first.json());
+    expect(found.exact).toHaveLength(25);
+    const before = exactReads().at(-1);
+
+    await savedByAnother(site, { maxPage: 20, timeoutMs: 3012 });
+
+    const seen = found.exact.map((node) => node.ref.stableId);
+    const pages: number[] = [];
+    let cursor = found.exactNextCursor;
+    while (cursor !== undefined && pages.length < 3) {
+      const next = await site.call(person, { method: 'POST', url: '/v1/search/entities/more', payload: { sourceId: 'demo', text: 'needle', group: 'exact', cursor } });
+      expect(next.statusCode, next.body).toBe(200);
+      const page = searchMoreResultSchema.parse(next.json());
+      if (page.group !== 'exact') throw new Error('not the exact group');
+      seen.push(...page.nodes.map((node) => node.ref.stableId));
+      pages.push(page.nodes.length);
+      cursor = page.nextCursor;
+    }
+    // the rest of the matches, each page within the new limit, none repeated or lost
+    expect(pages).toEqual([20, 16]);
+    expect(new Set(seen).size).toBe(61);
+    expect(before?.timeoutMs).not.toBe(3012);
+    expect(exactReads().slice(-2).map((call) => call.timeoutMs)).toEqual([3012, 3012]);
+  });
+
+  it('holds the reads an agent run makes after a save to the new limits', async () => {
+    const widget = (stableId: string) => plainNode(['Widget'], { widgetId: stableId });
+    const respond = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
+      if (call.templateId === 'entity-load') return Promise.resolve(entityRows(widget('W-1')));
+      if (call.templateId !== 'entity-load-many') return undefined;
+      const refs = call.parameters['refs'] as readonly { readonly stableId: string }[];
+      return Promise.resolve({ status: 'rows', rows: refs.map(({ stableId }, i) => ({ i, dup: false, n: widget(stableId) })) });
+    };
+    const stub = await startModelStub();
+    closers.push(() => stub.close());
+    const keyFile = join(folder, `token-${randomUUID()}.key`);
+    writeFileSync(keyFile, `${'7'.repeat(64)}\n`);
+    chmodSync(keyFile, 0o600);
+    const site = await install('user_based', {
+      respond,
+      enterprise: { modelBaseUrl: stub.url },
+      env: { NEBURYX_SUMMARY_TOKEN_KEY_FILE: keyFile, NEBURYX_ASK_MAX_RETRIES: '0', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) },
+    });
+    const person = await site.signIn(site.people.first);
+    const post = (url: string, payload: object) => site.call(person, { method: 'POST', url, payload, headers: { 'idempotency-key': randomUUID() } });
+    const opened = await post('/v1/investigations', { sourceId: 'demo', entity: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' } });
+    const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation.id;
+
+    // the save lands as the run's first read is written on record: the run has then read the limits once, and has reads still to make
+    const saver = await site.signIn(site.people.second);
+    await site.sql(`CREATE FUNCTION public.test_save() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+      BEGIN
+        IF NEW.action = 'graph.read_refs' AND NEW.trace_id LIKE 'run-%' THEN
+          INSERT INTO public.source_limits (source_id, version, max_page, max_hops, timeout_ms, path_results_cap, user_concurrency, source_concurrency, queue_wait_ms, heavy_op_threshold, updated_by, change_note)
+          VALUES ('demo', 1, 50, 4, 3012, 5, 2, 32, 2000, 500, '${saver.userId}', '') ON CONFLICT DO NOTHING;
+        END IF;
+        RETURN NULL;
+      END $$`);
+    await site.sql('CREATE TRIGGER test_save AFTER INSERT ON public.audit_events FOR EACH ROW EXECUTE FUNCTION public.test_save()');
+    const made = site.executor.calls.length;
+    const started = await post(`/v1/agent/investigations/${investigation}/runs`, { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })] });
+    expect(started.statusCode, started.body).toBeLessThan(300);
+    const { runId } = started.json<{ readonly runId: string }>();
+    await vi.waitFor(async () => expect((await site.sql('SELECT ended_at FROM agent_runs WHERE id = $1', [runId]))[0]?.['ended_at']).not.toBeNull(), { timeout: 20_000 });
+
+    const calls = site.executor.calls.slice(made);
+    const first = calls.findIndex((call) => call.templateId === 'entity-load-many');
+    const later = calls.slice(first + 1);
+    expect(calls[first]?.timeoutMs).not.toBe(3012);
+    expect(later.length).toBeGreaterThan(0);
+    expect(new Set(later.map((call) => call.timeoutMs))).toEqual(new Set([3012]));
   });
 });
