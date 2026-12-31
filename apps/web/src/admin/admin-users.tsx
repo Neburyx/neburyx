@@ -10,6 +10,8 @@ import { PageHeading } from '../shell/page-heading.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { AccessDrawer, type OwnAccess } from './access-drawer.js';
+import { InviteUserDialog } from './invite-user.js';
+import { INVITE_COPY } from './invites-copy.js';
 import { GRANTS_COPY } from './grants-copy.js';
 import { PAGE_LINES, USERS_COPY, roleName, shownStatus, statusName } from './users-copy.js';
 import { RolePermissions } from './role-permissions.js';
@@ -71,6 +73,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PagePr
   const { state, reload } = useRequest(load);
   const { reloadMe, refuseAdminRead } = useShellData();
   const [viewed, setViewed] = useState<string>();
+  const [inviting, setInviting] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   const controls = useRef<HTMLDivElement>(null);
   const answer = answeredData(state);
@@ -133,6 +136,18 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PagePr
         >
           {USERS_COPY.refresh}
         </button>
+        {userBased ? (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setViewed(undefined);
+              setInviting(true);
+            }}
+          >
+            {INVITE_COPY.open}
+          </button>
+        ) : null}
       </div>
       <p className="admin-user-line">{USERS_COPY.sourcesLine}</p>
       {failure === undefined ? null : <FailureBox failure={failure} prefix={USERS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.users, run: reload }} />}
@@ -182,6 +197,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess }: PagePr
         </nav>
       )}
       <RolePermissions />
+      {inviting && userBased ? <InviteUserDialog onClose={() => setInviting(false)} /> : null}
       {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} onSaved={reload} onOwnAccess={onOwnAccess} />}
     </div>
   );

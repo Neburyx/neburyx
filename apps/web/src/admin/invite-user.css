@@ -1,0 +1,44 @@
+.view-field input[type='email'],
+.invite-dialog select {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--view-input-height);
+  padding: 0 var(--space-10);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-body);
+}
+
+.invite-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-10);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.invite-link input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+}
+
+.invite-warning {
+  margin: 0;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius);
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-sheet-text);
+}

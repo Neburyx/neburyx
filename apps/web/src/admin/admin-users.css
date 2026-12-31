@@ -78,7 +78,7 @@
 }
 
 .admin-users-total {
-  margin: 0;
+  margin: 0 auto 0 0;
   padding-bottom: var(--space-8);
   border-bottom: 2px solid var(--color-accent);
   color: var(--color-accent);

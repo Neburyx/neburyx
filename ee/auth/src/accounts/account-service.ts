@@ -64,6 +64,15 @@ async function endAccess(client: pg.PoolClient, userId: string): Promise<void> {
   await client.query('UPDATE user_invites SET revoked_at = clock_timestamp() WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL', [userId]);
 }
 
+/** The ids of the invites this person issued that could still be accepted, now revoked: nobody disabled comes back through one they kept. */
+async function revokeIssuedInvites(client: pg.PoolClient, issuerId: string): Promise<readonly string[]> {
+  const revoked = await client.query<{ id: string }>(
+    `UPDATE user_invites SET revoked_at = clock_timestamp() WHERE purpose = 'invite' AND created_by = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp() RETURNING id`,
+    [issuerId],
+  );
+  return revoked.rows.map((row) => row.id);
+}
+
 /** The id of the invite of this name that could still be accepted, now revoked; an account is never made under the name's lock. */
 async function revokeInvite(client: pg.PoolClient, signInName: string): Promise<string | undefined> {
   const revoked = await client.query<{ id: string }>(
@@ -150,6 +159,7 @@ export function createAccountService({ pool, writer, newId }: AccountServiceDepe
     await endAccess(client, account.id);
     const inviteId = account.issuer === 'local' && account.login_name !== null ? await revokeInvite(client, account.login_name) : undefined;
     await record(transaction, { action: 'user.disable', resourceType: 'user', resourceRef: account.id });
+    for (const issued of await revokeIssuedInvites(client, account.id)) await inviteRevoked(transaction, issued);
     if (inviteId === undefined) return { kind: 'done', id: account.id };
     await inviteRevoked(transaction, inviteId);
     return { kind: 'done', id: account.id, inviteId };

@@ -26,6 +26,7 @@ const RULES_PROVED = [
   'POST /v1/auth/logout',
   'POST /v1/me/password',
   'PUT /v1/admin/users/:id/grants',
+  'POST /v1/admin/users',
   'GET /v1/auth/oidc/callback',
 ] as const;
 type Rule = (typeof RULES_PROVED)[number];
@@ -170,6 +171,11 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const version = Number((await api.sql('SELECT grants_version FROM users WHERE id = $1', [id]))[0]?.['grants_version']);
     const saved = await send(`/v1/admin/users/${id}/grants`, { expectedVersion: version, changes: [{ sourceId: 'demo', held: true, sensitive: false }] }, 'PUT');
     expect(saved.statusCode, saved.body).toBe(200);
+  });
+  await record('POST /v1/admin/users', ['user.invite'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const invited = await send('/v1/admin/users', { name: marked('console name'), email: EMAIL, signInName: marked('console'), role: 'investigator' });
+    expect(invited.statusCode, invited.body).toBe(200);
   });
   await api.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [id]);
 

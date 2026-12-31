@@ -54,6 +54,8 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'person-disabled': { message: 'This person is disabled: access can be removed, not added or changed.', retryable: false },
   'not-editable': { message: 'This account’s access cannot be edited here.', retryable: false },
   'sensitive-not-allowed': { message: 'This person’s role cannot be given sensitive properties.', retryable: false },
+  'sign-in-name-in-use': { message: 'An account already has this sign-in name.', retryable: false },
+  'invite-open': { message: 'An invite for this sign-in name is still open. Revoke it or wait until it expires.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

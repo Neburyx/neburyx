@@ -18,6 +18,7 @@ import { linkVerifyRoute } from './links/verify-route.js';
 import { heedingUnlock } from './break-glass/unlock-mark.js';
 import { openPool } from './database.js';
 import type { LocalAccounts } from './local-sign-in/accounts.js';
+import { createConsoleInvites } from './invites/console.js';
 import { inviteSubcommand } from './invites/invite-command.js';
 import { redeemRoute } from './invites/redeem-route.js';
 import { createMemoryLoginChallenges } from './local-sign-in/challenges.js';
@@ -45,6 +46,8 @@ import { createMemorySignInThrottle, type SignInThrottle } from './sign-in-limit
 
 const MIGRATIONS_DIRECTORY = fileURLToPath(new URL('../../migrations', import.meta.url));
 const POOL_SIZE = 4;
+/** The connections of the changes an Administrator makes to invites, apart from those of the sessions, which such a change reads while it holds one. */
+const CONSOLE_POOL_SIZE = 2;
 const SIGN_OUT_ACTION = 'auth.signout';
 
 interface Configured {
@@ -53,6 +56,7 @@ interface Configured {
   readonly checks: RequestChecks;
   readonly preSession: ReturnType<typeof createPreSessionValues>;
   readonly organization: string | undefined;
+  readonly publicOrigin: string;
   /** What a sign-in with a password needs, and which accounts have one here. */
   readonly accounts: { readonly totpKey: Buffer; readonly common: ReadonlySet<string>; readonly accounts: LocalAccounts };
   readonly lockout: LockoutSettings;
@@ -68,6 +72,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
   let logger: ExtensionLogger | undefined;
   let writer: AuditSink | undefined;
   let database: { readonly pool: pg.Pool; readonly newId: () => string } | undefined;
+  let consolePool: pg.Pool | undefined;
   /** Set in the sso mode alone. */
   let signOutPasses: SignOutPasses | undefined;
   const challenges = createMemoryLoginChallenges();
@@ -203,7 +208,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       });
       const { origin, protocol } = new URL(signIn.publicOrigin);
       const preSession = createPreSessionValues();
-      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, accounts, lockout: throttling.lockout, throttle, allows: createAllowlist(signIn.breakGlass?.allowedCidrs) };
+      configured = { https: protocol === 'https:', limits: session.limits, checks: createRequestChecks({ origin, preSession }), preSession, organization: signIn.organization, publicOrigin: origin, accounts, lockout: throttling.lockout, throttle, allows: createAllowlist(signIn.breakGlass?.allowedCidrs) };
       signInRoutes.length = keptRoutes.length;
       signOutPasses = signIn.mode === 'sso' ? createSignOutPasses({ https: protocol === 'https:' }) : undefined;
       if (signIn.mode === 'sso' && signOutPasses !== undefined) {
@@ -242,6 +247,10 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) throw new Error('account storage is unavailable');
       return userDirectory(database.pool, mode, issuer, request);
     },
+    userInvites: () => {
+      if (mode !== 'user_based' || database === undefined || consolePool === undefined || writer === undefined) return undefined;
+      return createConsoleInvites({ pool: consolePool, newId: database.newId, writer, publicOrigin: settled().publicOrigin });
+    },
     principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),
     requestGuard: (): RequestGuard => {
       const { checks, preSession, https } = settled();
@@ -252,9 +261,11 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
       const pool = openPool(context, POOL_SIZE);
       opened = createSessionStore({ pool, limits: settled().limits });
       database = { pool, newId: context.newId };
+      const own = openPool(context, CONSOLE_POOL_SIZE);
+      consolePool = own;
       let closing: Promise<void> | undefined;
       return {
-        close: () => (closing ??= pool.end()),
+        close: () => (closing ??= Promise.all([pool.end(), own.end()]).then(() => undefined)),
         startProblems: async () => (mode === 'sso' ? breakGlassStartProblems(pool, startKey) : []),
       };
     },

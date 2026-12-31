@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { edgeRefSegmentOf, openInvestigationResponseSchema, savedPatternSchema, searchResultSchema, sourceLinkSegmentOf, lookupPrepareResponseSchema, type EdgeRef, type SourceLinkRef } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -414,6 +415,12 @@ const CALLS: Calls = {
       }),
     ],
     refusal: [unsigned('PUT', `/v1/admin/users/${NO_ID}/grants`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'PUT', url: `/v1/admin/users/${NO_ID}/grants`, payload: {} }))],
+  },
+  'POST /v1/admin/users': {
+    success: [
+      signed('with the Administrator role', 200, [privileged('user.invite')], async () => ({ method: 'POST', url: '/v1/admin/users', payload: { name: 'Morgan Example', email: 'morgan.example@example.com', signInName: `morgan.${randomUUID().slice(0, 8)}`, role: 'investigator' } })),
+    ],
+    refusal: [unsigned('POST', '/v1/admin/users', {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: '/v1/admin/users', payload: {} }))],
   },
   'GET /v1/sources': {
     success: [

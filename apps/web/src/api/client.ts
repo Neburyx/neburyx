@@ -48,7 +48,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchMoreAnswerSchema,
   searchResultSchema,
   sourceProfileSchema,
-  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema,
+  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, adminInviteCreatedSchema,
   adminLimitsResponseSchema,
   adminLimitsWriteResponseSchema,
   type AdminLimitsWriteRequest,
@@ -177,7 +177,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
   type AdminLimitsResponse,
   type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
@@ -314,6 +314,8 @@ export interface ApiClient {
   testAiConnection(signal?: AbortSignal): Promise<ApiResult<AdminAiConnectionTestResponse>>;
   putAdminSetting(key: SettingKey, body: SettingWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminSetting>>;
   getAdminUserGrants(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsResponse>>;
+  /** Makes one invite; the answer alone holds its link. */
+  postAdminInvite(body: AdminInviteRequest, signal?: AbortSignal): Promise<ApiResult<AdminInviteCreated>>;
   putAdminUserGrants(userId: string, body: AdminUserGrantsRequest, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsSaved>>;
   putAuditRetention(body: AuditRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<AuditRetentionSetting>>;
   putDayRetention(key: DayRetentionKey, body: DayRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<DayRetentionSetting>>;
@@ -867,6 +869,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),
     getAdminSources: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/sources' : `/v1/admin/sources?cursor=${encodeURIComponent(cursor)}`, adminSourcesResponseSchema, signal),
     getAdminUsers: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/users' : `/v1/admin/users?cursor=${encodeURIComponent(cursor)}`, adminUsersResponseSchema, signal),
+    postAdminInvite: (body, signal) => request(fetcher, '/v1/admin/users', adminInviteCreatedSchema, signal, 'POST', body, { noStore: true }),
     getAdminUserGrants: (userId, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsResponseSchema, signal, undefined, undefined, { noStore: true }),
     putAdminUserGrants: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsSavedSchema, signal, 'PUT', body),
     getAdminAudit: (filters, signal) => {

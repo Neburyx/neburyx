@@ -167,6 +167,7 @@ const APP = [
   'getAdminUsers',
   'getAdminUserGrants',
   'putAdminUserGrants',
+  'postAdminInvite',
 ];
 
 /** Where a file is saved and where the clipboard is written, so that what is held leaves the page only from a place that asked. */
@@ -187,6 +188,7 @@ const SINKS: readonly { readonly what: string; readonly pattern: RegExp; readonl
       'workspace/copy-button.tsx',
       'workspace/copy-selection-ids.ts',
       // nothing of a source
+      'admin/invite-user.tsx',
       'first-run/setup-note.tsx',
       'workspace/clipboard.ts',
     ],

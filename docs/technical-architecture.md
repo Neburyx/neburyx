@@ -2492,6 +2492,7 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 |---|---|---|---|---|
 | GET | `/v1/admin/sources` | The sources the Administrator may read, at most 25 a page | `principal` | Administrators only (`ACCESS_DENIED`); paged by a continuation bound to the person and their source access |
 | GET | `/v1/admin/users` | The accounts of this deployment, with their exact number | `principal` | Administrators only; paged; the list is audited before it is answered (`user.list`) |
+| POST | `/v1/admin/users` | Invite a person, and the one-time link | `principal` | Administrators only, in user-based mode; the invite and its event (`user.invite`) are stored together; the link is answered once and never stored |
 | GET | `/v1/admin/audit` | The audit events the Administrator may see, newest first | `principal` | Administrators only; at most 31 whole UTC days in one request; events of a source or investigation they cannot see are left out without a count |
 | GET | `/v1/admin/policies/limits` | The limits in force for one source, their origins, ceilings and saved versions | `principal` | Administrators only, for a source they may read; audited before it is answered (`admin.limits.read`) |
 | PUT | `/v1/admin/policies/limits` | Save the limits of one source as its next version | `principal` | Administrators only, for a source they may read; `expectedVersion` (0 while nothing is saved); `CONFLICT` for a stale version; recorded in the save’s transaction (`admin.limits.update`) |

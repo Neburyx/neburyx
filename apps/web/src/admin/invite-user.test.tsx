@@ -1,0 +1,78 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AdminInviteRequest, AdminUsersResponse } from '@neburyx/contracts';
+import type { ApiClient, ApiResult } from '../api/client.js';
+import { clientWith, me, renderApp, source } from '../test-utils.js';
+
+const LINK = 'https://neburyx.example.test/invite#t=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
+const users = (mode: 'user_based' | 'sso'): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode, items: [], total: { value: 0, quality: 'exact', scope: 'users' }, nextCursor: null } });
+const created: ApiResult<{ id: string; link: string; expiresAt: string }> = { ok: true, value: { id: '0192f000-0000-7000-8000-000000000001', link: LINK, expiresAt: '2026-10-31T10:30:00.000Z' } };
+
+function open(mode: 'user_based' | 'sso' = 'user_based', answers: Awaited<ReturnType<ApiClient['postAdminInvite']>>[] = [created]) {
+  const sent: AdminInviteRequest[] = [];
+  const client: ApiClient = {
+    ...clientWith({ me: me({ identityMode: mode }), sources: [source('demo')] }),
+    getAdminUsers: async () => users(mode),
+    postAdminInvite: async (body) => {
+      sent.push(body);
+      return answers.shift() ?? created;
+    },
+  };
+  renderApp('/admin/users', client);
+  return { sent };
+}
+
+async function filled() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Invite user' }));
+  const dialog = screen.getByRole('dialog', { name: 'Invite user' });
+  await userEvent.type(within(dialog).getByLabelText('Name'), 'Morgan Example');
+  await userEvent.type(within(dialog).getByLabelText('Email'), 'morgan.example@example.com');
+  await userEvent.type(within(dialog).getByLabelText('Sign-in name'), 'morgan.example');
+  return dialog;
+}
+
+afterEach(() => window.history.replaceState(null, '', '/'));
+
+describe('inviting a person', () => {
+  it('sends the fields once, shows the link with its expiry, and keeps nothing of it once closed', async () => {
+    const { sent } = open();
+    const dialog = await filled();
+    expect(within(dialog).getByLabelText('Role')).toHaveProperty('value', 'investigator');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create invite' }));
+    const done = await screen.findByRole('dialog', { name: 'Invite created' });
+    expect(sent).toEqual([{ name: 'Morgan Example', email: 'morgan.example@example.com', signInName: 'morgan.example', role: 'investigator' }]);
+    expect(within(done).getByLabelText('One-time link')).toHaveProperty('value', LINK);
+    expect(done.textContent).toContain('Send this link to Morgan Example yourself');
+    expect(done.textContent).toContain('expires in 24 hours (31 Oct 2026 10:30 UTC)');
+    await userEvent.click(within(done).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.innerHTML).not.toContain(LINK);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Invite user' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Invite user' }));
+    expect(within(screen.getByRole('dialog')).getByLabelText('Name')).toHaveProperty('value', '');
+  });
+
+  it('says which field is wrong and which name is taken, and keeps what was typed', async () => {
+    const { sent } = open('user_based', [{ ok: false, failure: { code: 'CONFLICT', message: 'An invite for this sign-in name is still open. Revoke it or wait until it expires.', retryable: false, traceId: 't', details: { reason: 'invite-open' } } }]);
+    const dialog = await filled();
+    const name = within(dialog).getByLabelText('Sign-in name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'mo');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create invite' }));
+    expect(within(dialog).getByRole('alert').textContent).toContain('3 to 64');
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(sent).toEqual([]);
+    await userEvent.type(name, 'rgan');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create invite' }));
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain('still open'));
+    expect(name).toHaveProperty('value', 'morgan');
+    expect(screen.queryByRole('dialog', { name: 'Invite created' })).toBeNull();
+  });
+
+  it('is not offered where people sign in through single sign-on', async () => {
+    open('sso');
+    await screen.findByRole('button', { name: 'Refresh users' });
+    expect(screen.queryByRole('button', { name: 'Invite user' })).toBeNull();
+  });
+});

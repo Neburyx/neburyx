@@ -826,6 +826,26 @@ export interface PersonGrantsStore {
   save(request: PersonGrantsSave): Promise<PersonGrantsSaveOutcome>;
 }
 
+export interface InviteIssue {
+  readonly name: string;
+  readonly email: string;
+  readonly signInName: string;
+  readonly role: 'administrator' | 'investigator' | 'viewer';
+  readonly actorId: string;
+  readonly traceId: string;
+  /** Called once the caller's account is held and before anything is written: it rejects when the caller may no longer invite. */
+  readonly confirm: () => Promise<void>;
+}
+
+export type InviteIssued =
+  | { readonly outcome: 'created'; readonly id: string; readonly link: string; readonly expiresAt: Date }
+  | { readonly outcome: 'refused'; readonly refusal: 'name-in-use' | 'invite-open' | 'not-allowed' | 'not-recorded' };
+
+/** The invites of a user-based deployment; every change and its audit event are stored in one transaction. */
+export interface UserInvitesStore {
+  issue(request: InviteIssue): Promise<InviteIssued>;
+}
+
 export interface DirectoryRequest {
   /** The id of the account the page starts after; absent for the first page. */
   readonly after: string | undefined;
@@ -917,6 +937,8 @@ export interface ProfileExtension {
   /** Whether the id is an account of the directory of this identity mode, and whether it is the emergency account; undefined when it is neither. */
   readonly directoryAccountKind?: (personId: string) => Promise<'ordinary' | 'emergency' | undefined>;
   readonly personGrants?: PersonGrantsStore;
+  /** Undefined where people do not sign in with accounts of the deployment's own, and before the stores are open. */
+  readonly userInvites?: () => UserInvitesStore | undefined;
   /** Read once, after `configure`, from the sign-in code alone: the policy that decides every request when an identity mode is set. A start with a mode and without it is refused; with no mode it is never read, and the Community policy answers. */
   readonly policyProvider?: (context: PolicyContext) => PolicyProvider | undefined;
   /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */

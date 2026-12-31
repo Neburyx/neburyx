@@ -55,6 +55,7 @@ export const inviteSubcommand: AdminSubcommand = {
     try {
       const issued = await issueInvite(pool, read.invite, { writer: deployment.audit, newId: deployment.database.newId });
       if (!issued.ok) {
+        // the other refusals are of a signed-in issuer, and the host command has none
         io.stderr.write(issued.taken === 'name-in-use' ? 'an account already has this sign-in name\n' : 'an invite for this sign-in name is still open; it can be used or expires within 24 hours\n');
         return 1;
       }

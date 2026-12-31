@@ -1,0 +1,140 @@
+import { useId, useState, type FormEvent } from 'react';
+import { adminInviteRequestSchema, type AdminInviteCreated } from '@neburyx/contracts';
+import type { ApiFailure } from '../api/client.js';
+import { useApiClient } from '../api/client-context.js';
+import { boundedRead } from '../api/read-wait.js';
+import { messageOf } from '../lifecycle/status-flow.js';
+import { useShellData } from '../shell/shell-data.js';
+import { formatUtcUnzoned } from '../sources/health-facts.js';
+import { Dialog } from '../views/dialog.js';
+import { CopyButton } from '../workspace/copy-button.js';
+import { FIELD_PROBLEMS, INVITE_COPY, linkWarning, sendIt } from './invites-copy.js';
+import { roleName } from './users-copy.js';
+import './invite-user.css';
+
+const ROLES = ['administrator', 'investigator', 'viewer'] as const;
+const UNEXPECTED = { ok: false, failure: { code: 'UNEXPECTED_FAILURE' } } as const;
+const EMPTY = { name: '', email: '', signInName: '', role: 'investigator' };
+
+type Field = keyof typeof FIELD_PROBLEMS;
+
+/** 31 Oct 2026 10:30 */
+const moment = (at: string): string => {
+  const [date, time] = formatUtcUnzoned(Date.parse(at)).split(', ');
+  return `${date} ${time?.slice(0, 5)}`;
+};
+
+function Created({ name, invite, onDone }: { readonly name: string; readonly invite: AdminInviteCreated; readonly onDone: () => void }) {
+  return (
+    <div className="view-form">
+      <p className="view-scope">{sendIt(name)}</p>
+      <div className="invite-link">
+        <input type="text" readOnly aria-label={INVITE_COPY.link} value={invite.link} onFocus={(event) => event.target.select()} />
+        <CopyButton label={INVITE_COPY.copyLabel} text={invite.link} caption={INVITE_COPY.copy} />
+      </div>
+      <p className="invite-warning">{linkWarning(moment(invite.expiresAt))}</p>
+      <p className="view-hint">{INVITE_COPY.recorded}</p>
+      <div className="rename-actions">
+        <button type="button" className="primary" onClick={onDone}>
+          {INVITE_COPY.done}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The dialog that makes one invite and shows its link: the answer is held here alone, so closing it is the end of the link. */
+export function InviteUserDialog({ onClose }: { readonly onClose: () => void }) {
+  const client = useApiClient();
+  const { refuseAdminRead } = useShellData();
+  const [fields, setFields] = useState(EMPTY);
+  const [problem, setProblem] = useState<Field>();
+  const [failure, setFailure] = useState<ApiFailure>();
+  const [sending, setSending] = useState(false);
+  const [created, setCreated] = useState<{ readonly name: string; readonly invite: AdminInviteCreated }>();
+  const id = useId();
+
+  const send = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (sending) return;
+    setFailure(undefined);
+    const parsed = adminInviteRequestSchema.safeParse(fields);
+    if (!parsed.success) {
+      setProblem(parsed.error.issues[0]?.path[0] as Field);
+      return;
+    }
+    setProblem(undefined);
+    setSending(true);
+    const result = await boundedRead((own) => client.postAdminInvite(parsed.data, own)).catch(() => UNEXPECTED);
+    setSending(false);
+    if (result.ok) {
+      setCreated({ name: parsed.data.name, invite: result.value });
+      return;
+    }
+    if (result.failure.code === 'ACCESS_DENIED' || result.failure.code === 'UNAUTHENTICATED') refuseAdminRead?.(result.failure);
+    else setFailure(result.failure);
+  };
+
+  const field = (key: Exclude<Field, 'role'>, type: 'text' | 'email') => (
+    <div className="view-field">
+      <label htmlFor={`${id}-${key}`}>{INVITE_COPY[key]}</label>
+      <input
+        id={`${id}-${key}`}
+        type={type}
+        autoComplete="off"
+        spellCheck={false}
+        value={fields[key]}
+        readOnly={sending}
+        aria-invalid={problem === key ? true : undefined}
+        aria-describedby={problem === key ? `${id}-problem` : undefined}
+        onChange={(event) => setFields({ ...fields, [key]: event.target.value })}
+      />
+      {problem === key ? (
+        <p id={`${id}-problem`} role="alert" className="view-error">
+          {FIELD_PROBLEMS[key]}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <Dialog title={created === undefined ? INVITE_COPY.title : INVITE_COPY.createdTitle} onClose={sending ? undefined : onClose} className="invite-dialog">
+      {() =>
+        created === undefined ? (
+          <form className="view-form" noValidate onSubmit={(event) => void send(event)}>
+            <p className="view-scope">{INVITE_COPY.intro}</p>
+            {field('name', 'text')}
+            {field('email', 'email')}
+            {field('signInName', 'text')}
+            <div className="view-field">
+              <label htmlFor={`${id}-role`}>{INVITE_COPY.role}</label>
+              <select id={`${id}-role`} value={fields.role} disabled={sending} onChange={(event) => setFields({ ...fields, role: event.target.value })}>
+                {ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {roleName(role)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="view-hint">{INVITE_COPY.unique}</p>
+            {failure === undefined ? null : (
+              <p role="alert" className="view-error">
+                {messageOf(failure)}
+              </p>
+            )}
+            <div className="rename-actions">
+              <button type="button" className="secondary" disabled={sending} onClick={onClose}>
+                {INVITE_COPY.cancel}
+              </button>
+              <button type="submit" className="primary" aria-busy={sending ? true : undefined} disabled={sending}>
+                {sending ? INVITE_COPY.creating : INVITE_COPY.create}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <Created name={created.name} invite={created.invite} onDone={onClose} />
+        )
+      }
+    </Dialog>
+  );
+}

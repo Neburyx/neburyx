@@ -80,6 +80,7 @@ import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
 import { adminOverview } from './overview/admin-overview.js';
 import { personGrants, savePersonGrants } from './directory/person-grants.js';
+import { inviteUser } from './directory/invites.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
 import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
@@ -929,6 +930,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // a change of the caller's own grants has moved their access: the answer names no source, and leaves only if they are still an Administrator
     if (request.params.id.toLowerCase() === principal.id.toLowerCase()) await release.of(request).releaseOwnChange();
     return saved;
+  });
+
+  app.post('/v1/admin/users', { config: { permission: 'principal' } }, async (request) => {
+    const principal = await consoleAdministrator(request);
+    return inviteUser(options.identity?.userInvites?.(), { principal, traceId: request.id, body: request.body, confirm: beforeWriteOf(request) });
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

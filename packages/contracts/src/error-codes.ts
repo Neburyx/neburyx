@@ -46,7 +46,7 @@ export const SOURCE_UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'ref
 export type SourceUnavailableReason = (typeof SOURCE_UNAVAILABLE_REASONS)[number];
 
 /** Why an update was refused with `CONFLICT`; a `CONFLICT` with no reason means the item was changed elsewhere. */
-export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken', 'pack-binding-changed', 'read-access-changed', 'setting-pinned', 'setting-no-provider', 'setting-not-configured', 'grants-changed', 'source-not-configured', 'person-disabled', 'not-editable', 'sensitive-not-allowed', 'connection-test-running', 'connection-test-too-soon'] as const;
+export const CONFLICT_REASONS = ['status-change-not-allowed', 'investigation-read-only', 'source-changed', 'pattern-name-taken', 'pattern-changed', 'pattern-unavailable', 'lookup-running', 'lookup-approval-expired', 'lookup-approval-used', 'lookup-changed', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken', 'pack-binding-changed', 'read-access-changed', 'setting-pinned', 'setting-no-provider', 'setting-not-configured', 'grants-changed', 'source-not-configured', 'person-disabled', 'not-editable', 'sensitive-not-allowed', 'connection-test-running', 'connection-test-too-soon', 'sign-in-name-in-use', 'invite-open'] as const;
 
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
