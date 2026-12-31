@@ -45,7 +45,7 @@ describe('what the extension says of the data of the AI features', () => {
       models: { ask: 'model-of-ask', summary: 'model-of-summary', assistant: 'model-of-assistant' },
       tracing: { state: 'off' },
       assistantContext: { text: true, turns: 3 },
-      examples: [expect.objectContaining({ feature: 'ask' }), expect.objectContaining({ feature: 'summary' })],
+      examples: ['ask', 'summary', 'assistant', 'assistant', 'assistant'].map((feature) => expect.objectContaining({ feature })),
     });
   });
 
@@ -55,9 +55,10 @@ describe('what the extension says of the data of the AI features', () => {
     writeFileSync(join(marked, 'demo', 'typologies.md'), '- MARK-FOLDER-TYPOLOGY');
     const prompt = join(keys, 'MARK-PROMPT-PATH');
     writeFileSync(prompt, 'MARK-PROMPT');
-    const examples = JSON.stringify((await factsOf({ ...BASE, NEBURYX_ASK_MAPPING_FOLDER: marked, NEBURYX_SUMMARY_PROMPT_FILE: prompt }))?.examples);
+    const files = ['NEBURYX_SUMMARY_PROMPT_FILE', 'NEBURYX_ASSISTANT_PROMPT_FILE', 'NEBURYX_ASSISTANT_VIEW_PROMPT_FILE', 'NEBURYX_ASSISTANT_OVERVIEW_PROMPT_FILE'];
+    const examples = JSON.stringify((await factsOf({ ...BASE, NEBURYX_ASK_MAPPING_FOLDER: marked, ...Object.fromEntries(files.map((name) => [name, prompt])) }))?.examples);
     expect(examples).not.toMatch(/MARK-|model-of|demo/u);
-    for (const placeholder of ['[your classification instructions]', '[your case summary prompt]', '[your typology]']) expect(examples).toContain(placeholder);
+    for (const placeholder of ['[your classification instructions]', '[your case summary prompt]', '[your router prompt]', '[your view answer prompt]', '[your overview prompt]', '[your typology]']) expect(examples).toContain(placeholder);
   });
 
   it('gives no model for a feature the deployment turns off, and no tracing state while that is the assistant', async () => {

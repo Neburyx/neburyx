@@ -1,10 +1,14 @@
-import type { AskPatternListing, AskSourceFolder, GraphEdge, GraphNode, SummaryReading } from '@neburyx/contracts';
+import type { AskPatternListing, AskSourceFolder, GraphEdge, GraphNode, SummaryReading, TypeDescriptions } from '@neburyx/contracts';
 
 /** What stands in an example where a file of the operator's stands in a real request. */
 export const EXAMPLE_PLACEHOLDERS = {
   classification: '[your classification instructions]',
   summaryPrompt: '[your case summary prompt]',
   typology: '[your typology]',
+  routerPrompt: '[your router prompt]',
+  viewPrompt: '[your view answer prompt]',
+  overviewPrompt: '[your overview prompt]',
+  typeDescription: '[your description of this type]',
 } as const;
 
 export const EXAMPLE_QUESTION = 'Which groups is item-1 a member of?';
@@ -23,7 +27,14 @@ export const EXAMPLE_PATTERNS: AskPatternListing = {
   cut: false,
 };
 
-const SOURCE_ID = 'example';
+export const EXAMPLE_ROUTER_MESSAGE = 'What is item-1 a member of?';
+export const EXAMPLE_VIEW_MESSAGE = 'Explain what the summary says about item-1.';
+export const EXAMPLE_SUMMARY_SENTENCE = 'The view shows item-1 and group-1.';
+
+export const EXAMPLE_TYPES: TypeDescriptions = { entityTypes: [{ type: 'item', label: 'Item', displayName: 'Item', description: EXAMPLE_PLACEHOLDERS.typeDescription }], relationshipTypes: [] };
+
+export const EXAMPLE_SOURCE_ID = 'example';
+const SOURCE_ID = EXAMPLE_SOURCE_ID;
 const authorization = { canInspect: true, canExport: true };
 const ref = (entityType: string, stableId: string) => ({ sourceId: SOURCE_ID, entityType, stableId });
 

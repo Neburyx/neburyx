@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { SummaryInstructions } from '../case-summary/instructions.js';
+import { EXAMPLE_PLACEHOLDERS } from '../data-examples/fixtures.js';
+import { exampleInstructions } from '../data-examples/instructions.js';
 import { instructionsBuilder, operatorTextOf, operatorTexts, shippedBesideOf, textOf } from '../case-summary/load-instructions.js';
 import type { SentText } from '../hidden-name-warning.js';
 
@@ -12,7 +14,7 @@ const SHIPPED_PROMPT = 'assistant-overview.md';
 export type OverviewInstructions = SummaryInstructions;
 
 export type OverviewInstructionsLoad =
-  | { readonly ok: true; readonly instructions: OverviewInstructions; readonly instructionsFor: (hiddenNames?: readonly string[]) => OverviewInstructions; readonly operatorText?: SentText }
+  | { readonly ok: true; readonly instructions: OverviewInstructions; readonly instructionsFor: (hiddenNames?: readonly string[]) => OverviewInstructions; readonly example: OverviewInstructions; readonly operatorText?: SentText }
   | { readonly ok: false; readonly problems: readonly string[] };
 
 interface LoadOptions {
@@ -30,5 +32,7 @@ export async function loadOverviewInstructions(options: LoadOptions = {}): Promi
   if (typeof prompt === 'string' || typeof shipped === 'string') return { ok: false, problems: [...new Set([prompt, shipped].filter((found): found is string => typeof found === 'string'))] };
   const built = instructionsBuilder(prompt.text, shipped.text, undefined);
   const instructionsFor = (hiddenNames?: readonly string[]): OverviewInstructions => built('', hiddenNames);
-  return { ok: true, instructions: instructionsFor(), instructionsFor, ...operatorTexts(operatorTextOf(options.env, PROMPT_SETTING, prompt.text)) };
+  const operatorPrompt = operatorTextOf(options.env, PROMPT_SETTING, prompt.text);
+  const example = exampleInstructions(operatorPrompt === undefined ? prompt.text : EXAMPLE_PLACEHOLDERS.overviewPrompt, undefined, false);
+  return { ok: true, instructions: instructionsFor(), instructionsFor, example, ...operatorTexts(operatorPrompt) };
 }

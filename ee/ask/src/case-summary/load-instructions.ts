@@ -4,6 +4,7 @@ import { EXAMPLE_PLACEHOLDERS } from '../data-examples/fixtures.js';
 import { readText } from '../folder/load.js';
 import { NOT_SENT, type SentText } from '../hidden-name-warning.js';
 import { buildSummaryInstructions, type SummaryInstructions } from './instructions.js';
+import { exampleInstructions } from '../data-examples/instructions.js';
 import { namesHidden } from './withheld-names.js';
 
 const SHIPPED_DIRECTORY = fileURLToPath(new URL('../../prompts/', import.meta.url));
@@ -102,9 +103,6 @@ export async function loadSummaryInstructions(options: LoadOptions = {}): Promis
   if (typeof prompt === 'string' || typeof shipped === 'string' || typeof typology === 'string') return { ok: false, problems };
   const instructionsFor = instructionsBuilder(prompt.text, shipped.text, typology?.text);
   const operatorPrompt = operatorTextOf(options.env, PROMPT_SETTING, prompt.text);
-  const exampleFor = (hasSourceTypology: boolean): SummaryInstructions => {
-    const held = typology?.text ?? (hasSourceTypology ? EXAMPLE_PLACEHOLDERS.typology : '');
-    return buildSummaryInstructions(operatorPrompt === undefined ? prompt.text : EXAMPLE_PLACEHOLDERS.summaryPrompt, held.trim() === '' ? '' : EXAMPLE_PLACEHOLDERS.typology);
-  };
+  const exampleFor = (hasSourceTypology: boolean): SummaryInstructions => exampleInstructions(operatorPrompt === undefined ? prompt.text : EXAMPLE_PLACEHOLDERS.summaryPrompt, typology?.text, hasSourceTypology);
   return { ok: true, instructions: instructionsFor(''), instructionsFor, exampleFor, ...operatorTexts(operatorPrompt, typology === undefined ? undefined : operatorTextOf(options.env, TYPOLOGY_SETTING, typology.text, NOT_SENT)) };
 }

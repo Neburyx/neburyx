@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { type SummaryInstructions } from '../case-summary/instructions.js';
+import { exampleInstructions } from '../data-examples/instructions.js';
+import { EXAMPLE_PLACEHOLDERS } from '../data-examples/fixtures.js';
 import { instructionsBuilder, operatorTextOf, operatorTexts, shippedBesideOf, textOf, typologyOverrideOf } from '../case-summary/load-instructions.js';
 import { namesHidden } from '../case-summary/withheld-names.js';
 import { NOT_SENT, type SentText } from '../hidden-name-warning.js';
@@ -24,6 +26,8 @@ export type ViewInstructionsLoad =
       readonly typology: readonly string[];
       /** The instructions for a source whose Ask folder holds the given typology text; the operator's file, when one is named, takes its place. */
       readonly instructionsFor: (sourceTypology: string, hiddenNames?: readonly string[]) => ViewInstructions;
+      /** The instructions as they may be shown to anyone: a placeholder stands for each text of a file of the operator's. */
+      readonly exampleFor: (hasSourceTypology: boolean) => ViewInstructions;
       /** The items of the typology of that source, the operator's file's when one is named. */
       readonly typologyFor: (sourceTypology: string, hiddenNames?: readonly string[]) => readonly string[];
       /** The prompt, when it is of a file the operator named. */
@@ -53,5 +57,7 @@ export async function loadViewInstructions(options: LoadOptions = {}): Promise<V
     const held = typology?.text ?? sourceTypology;
     return namesHidden(held, hiddenNames) ? [] : typologyLinesOf(held);
   };
-  return { ok: true, instructions: instructionsFor(''), typology: typologyFor(''), instructionsFor, typologyFor, ...operatorTexts(operatorTextOf(options.env, PROMPT_SETTING, prompt.text), typology === undefined ? undefined : operatorTextOf(options.env, TYPOLOGY_SETTING, typology.text, NOT_SENT)) };
+  const operatorPrompt = operatorTextOf(options.env, PROMPT_SETTING, prompt.text);
+  const exampleFor = (hasSourceTypology: boolean): ViewInstructions => exampleInstructions(operatorPrompt === undefined ? prompt.text : EXAMPLE_PLACEHOLDERS.viewPrompt, typology?.text, hasSourceTypology);
+  return { ok: true, instructions: instructionsFor(''), typology: typologyFor(''), instructionsFor, typologyFor, exampleFor, ...operatorTexts(operatorPrompt, typology === undefined ? undefined : operatorTextOf(options.env, TYPOLOGY_SETTING, typology.text, NOT_SENT)) };
 }

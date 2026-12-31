@@ -9,6 +9,7 @@ import { createAskContinueRoute, createAskQuestionRoute } from './questions/ques
 import { createPgRunStore } from './questions/pg-run-store.js';
 import { queuedRunStore } from './questions/queued-run-store.js';
 import type { RunStore } from './questions/run-store.js';
+import { assistantExamples, type AssistantShown } from './data-examples/assistant.js';
 import { askExample, summaryExample } from './data-examples/examples.js';
 import { queuedSummaryRunStore } from './case-summary/queued-run-store.js';
 import { createPgSummaryRunStore, type SummaryRunStore } from './case-summary/run-store.js';
@@ -193,6 +194,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let instructions: ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions) | undefined;
   let summarySettings: SummarySettings | undefined;
   let summaryShown: SummaryInstructions | undefined;
+  let assistantShown: Omit<AssistantShown, 'multiRead'> | undefined;
   let assistantSettings: AssistantSettings | undefined;
   let agentRunSettings: RunSettings | undefined;
   let sourceBudgets: ConfigureContext['budgets'];
@@ -397,6 +399,17 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       instructions = readInstructions;
       summarySettings = readSettings;
       summaryShown = readShown;
+      const folderHasTypology = loadedFolder?.sourceIds.some((id) => loadedFolder?.source(id)?.typology !== undefined) === true;
+      assistantShown =
+        assistantPrompt?.ok === true && viewPrompt?.ok === true && overviewPrompt?.ok === true
+          ? {
+              routerPrompt: assistantPrompt.shownPrompt,
+              hasQuestions: loadedFolder !== undefined,
+              hasDescriptions: Object.values(context.typeDescriptions ?? {}).some((types) => [...types.entityTypes, ...types.relationshipTypes].some((type) => type.description !== undefined)),
+              view: viewPrompt.exampleFor(folderHasTypology),
+              overview: overviewPrompt.example,
+            }
+          : undefined;
       tokenKeys = readKeys;
       const assistantTexts = [assistantPrompt, viewPrompt].map((prompt) => (prompt?.ok === true ? prompt.operatorText : undefined));
       const viewTypology = viewPrompt?.ok === true ? viewPrompt.operatorTypology : undefined;
@@ -433,7 +446,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       },
       ...(features.assistant ? { tracing } : {}),
       ...(provider === undefined || assistantSettings === undefined ? {} : { assistantContext: { text: assistantSettings.contextText, turns: assistantSettings.contextTurns } }),
-      examples: [...(configuration === undefined ? [] : [askExample()]), ...(provider === undefined || summaryShown === undefined ? [] : [summaryExample(summaryShown)])],
+      examples: [...(configuration === undefined ? [] : [askExample()]), ...(provider === undefined || summaryShown === undefined ? [] : [summaryExample(summaryShown)]), ...(provider === undefined || assistantSettings === undefined || assistantShown === undefined ? [] : assistantExamples({ ...assistantShown, multiRead: assistantSettings.maxSteps >= 2 }))],
     }),
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },
