@@ -1,4 +1,4 @@
-import { adminSourcesResponseSchema, adminUsersResponseSchema, edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf, sourcesResponseSchema } from '@neburyx/contracts';
+import { adminOverviewResponseSchema, adminSourcesResponseSchema, adminUsersResponseSchema, edgeRefSegmentOf, meResponseSchema, pathSegmentOf, readyResponseSchema, sourceLinkSegmentOf, sourcesResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
@@ -117,6 +117,7 @@ const RUN_BELOW: Readonly<Record<string, string>> = {
   'POST /v1/patterns/:id/run': 'a saved pattern of a source with no grant answers as a pattern that does not exist',
   'GET /v1/investigations/:id/oversight': 'an administrator without the grant of another person’s investigation is answered as for one that does not exist',
   'GET /v1/admin/sources': 'an Administrator’s table holds a source only while they hold its grant, and reads no source',
+  'GET /v1/admin/overview': 'the overview lists a change of a source only while the Administrator holds its grant, and reads no source',
   'GET /v1/admin/users': 'an Administrator’s user directory names a source only while they hold its grant, and reads no source',
 };
 
@@ -348,6 +349,24 @@ describe('the Administrator’s user directory', () => {
     const named = async () => [...new Set(adminUsersResponseSchema.parse((await installation.call(person, { method: 'GET', url: '/v1/admin/users' })).json()).items.flatMap((user) => user.sources.map((source) => source.sourceId)))];
     // a second account holds the source throughout, so only the caller’s own grant can hide it
     await installation.signIn(installation.people.second);
+    await revoke();
+    expect(await named()).toEqual([]);
+    await grant();
+    expect(await named()).toEqual([KNOWN]);
+    await revoke();
+    expect(await named()).toEqual([]);
+    expect(installation.executor.calls.length).toBe(reads);
+  });
+});
+
+describe('the overview of the console', () => {
+  it('lists a change of a source only while there is a grant, and reads no source', async () => {
+    const { installation, person, grant, revoke } = await setUp();
+    await installation.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    // a minute ahead, so that it is the newest change whatever setting the installation up wrote itself
+    await installation.sql("INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id) VALUES (gen_random_uuid(), now() + interval '1 minute', $1, 'administrator', 'admin.limits.update', 'success', 'demo', 'parity')", [person.userId]);
+    const reads = installation.executor.calls.length;
+    const named = async () => adminOverviewResponseSchema.parse((await installation.call(person, { method: 'GET', url: '/v1/admin/overview' })).json()).recentChanges?.flatMap((change) => (change.source === null ? [] : [change.source.id]));
     await revoke();
     expect(await named()).toEqual([]);
     await grant();

@@ -5,7 +5,7 @@ import { CHANGE_ACTIONS } from './change-actions.js';
 const NOT_A_CHANGE = [
   'access.denied', 'admin-sources.stored-check', 'admin.limits.read', 'admin.overview.read', 'agent.run.answer-not-kept', 'agent.run.cancel', 'agent.run.closed',
   'agent.run.continuation.read', 'agent.run.decision', 'agent.run.decision-refused', 'agent.run.expired', 'agent.run.refused', 'agent.run.removal-failed', 'agent.run.result.read',
-  'agent.run.started', 'agent.run.status.read', 'agent.run.unconfirmed', 'ai.case-summary', 'ai.case-summary.closed', 'ai.case-summary.copied', 'ai.case-summary.copy_attempted',
+  'agent.run.started', 'agent.run.status.read', 'agent.run.unconfirmed', 'ai.case-summary', 'ai.connection.test', 'ai.connection.test_attempted', 'ai.case-summary.closed', 'ai.case-summary.copied', 'ai.case-summary.copy_attempted',
   'ai.case-summary.read', 'ai.notes.read', 'ai.route_refused', 'ask.classify', 'ask.continue', 'ask.file_query', 'ask.question', 'assistant.agent', 'assistant.ask',
   'assistant.confirmation', 'assistant.continue', 'assistant.overview', 'assistant.route', 'assistant.thread.cleared', 'assistant.thread.context', 'assistant.thread.listed',
   'assistant.thread.read', 'assistant.turn.closed', 'assistant.turn.part', 'assistant.turn.step', 'assistant.view', 'audit.export.create', 'audit.export.download', 'audit.list',
