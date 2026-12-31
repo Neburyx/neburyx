@@ -153,6 +153,262 @@ describe('the Query budgets page', () => {
     expect(put).toHaveBeenCalledTimes(2);
   });
 
+  const banner = () => screen.queryByText('Changed elsewhere');
+  const conflict = { ok: false as const, failure: { code: 'CONFLICT' as const, message: 'refused', retryable: false, traceId: 't' } };
+  /** A second writer: what is read holds their version from the moment it is stored. */
+  function twoWriters() {
+    let version = 0;
+    const read: ApiClient['getAdminLimits'] = async (id) =>
+      version === 0 ? answer(id) : { ok: true, value: { sourceId: id, version, history: { items: [saved(1, 8000, 6000)], nextCursor: null }, limits: limits.map((limit) => (limit.key === 'timeoutMs' ? { ...limit, value: 6000 } : limit)) } };
+    const put = vi.fn<ApiClient['putAdminLimits']>(async () => {
+      version = 1;
+      return conflict;
+    });
+    openToSave(put, read);
+    return put;
+  }
+
+  it.each([
+    ['a limit', 'Max hops for paths', '2', '3'],
+    ['the warning threshold alone', 'Heavy-operation warning threshold', '400', '100000'],
+  ])('keeps the typed value of %s beside the other version and saves nothing until Reload reads it', async (_, label, text, before) => {
+    const put = twoWriters();
+    await loaded();
+    await type(label, text);
+    await userEvent.click(save());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(banner()).toBeTruthy();
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(field(label).value).toBe(text);
+    expect(field('Request timeout').value).toBe('8');
+    expect(save().getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(save());
+    expect(put).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(field('Request timeout').value).toBe('6'));
+    expect(banner()).toBeNull();
+    expect(field(label).value).toBe(text);
+    expect(row(label).textContent).toContain(`Your unsaved value · was ${Number(before).toLocaleString('en-US')}`);
+    expect(save().getAttribute('aria-disabled')).toBe('false');
+    expect(document.activeElement).toBe(field(label));
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  /** Another writer stores `theirs` as version 1 while the person saves; every later save is taken. */
+  function overtaken(theirs: (limit: AdminLimit) => AdminLimit) {
+    let version = 0;
+    const put = vi.fn<ApiClient['putAdminLimits']>(async () => (version === 0 ? ((version = 1), conflict) : written(2)));
+    openToSave(put, async (id) => ({ ok: true, value: { sourceId: id, version, history: none, limits: version === 0 ? limits : limits.map(theirs) } }));
+    return put;
+  }
+  const reloadAfterSave = async () => {
+    await userEvent.click(save());
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(banner()).toBeNull());
+  };
+
+  it('shows their value under a typed one after Reload, and saves only what still differs, on their version', async () => {
+    const put = overtaken((limit) => (limit.key === 'maxHops' ? { ...limit, value: 4 } : limit.key === 'pathResultsCap' ? { ...limit, value: 9 } : limit.key === 'timeoutMs' ? { ...limit, value: 6000 } : limit));
+    await loaded();
+    await type('Max hops for paths', '2');
+    await type('Path results cap', '9');
+    await reloadAfterSave();
+    expect(field('Max hops for paths').value).toBe('2');
+    expect(row('Max hops for paths').textContent).toContain('Your unsaved value · was 4');
+    expect(field('Path results cap').value).toBe('9');
+    expect(row('Path results cap').textContent).not.toContain('unsaved');
+    expect(field('Request timeout').value).toBe('6');
+    await userEvent.click(save());
+    expect(put.mock.calls[1]?.[0]).toEqual({ sourceId: 'demo', limits: { maxHops: 2 }, expectedVersion: 1 });
+  });
+
+  it('refuses a kept value that is above the ceiling read by Reload', async () => {
+    const put = overtaken((limit) => (limit.key === 'maxHops' ? { ...limit, value: 1, mappingCeiling: 2 } : limit));
+    await loaded();
+    await type('Max hops for paths', '4');
+    await reloadAfterSave();
+    expect(field('Max hops for paths').value).toBe('4');
+    expect(row('Max hops for paths').textContent).toContain('Enter a whole number from 1 to 2.');
+    await userEvent.click(save());
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(field('Max hops for paths'));
+  });
+
+  it('leaves no draft when their version holds everything that was typed', async () => {
+    const put = overtaken((limit) => (limit.key === 'maxHops' ? { ...limit, value: 2 } : limit));
+    await loaded();
+    await type('Max hops for paths', '2');
+    await reloadAfterSave();
+    expect(row('Max hops for paths').textContent).not.toContain('unsaved');
+    await userEvent.click(save());
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the values kept by Reload on Discard', async () => {
+    overtaken((limit) => (limit.key === 'maxHops' ? { ...limit, value: 4 } : limit));
+    await loaded();
+    await type('Max hops for paths', '2');
+    await reloadAfterSave();
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(field('Max hops for paths').value).toBe('4');
+    expect(row('Max hops for paths').textContent).not.toContain('unsaved');
+  });
+
+  it('keeps the draft and the banner when the read of Reload fails', async () => {
+    let fail = false;
+    openToSave(
+      async () => {
+        fail = true;
+        return conflict;
+      },
+      async (id) => (fail ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : answer(id)),
+    );
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await screen.findByRole('button', { name: 'Try again to read the limits' });
+    expect(banner()).toBeTruthy();
+    expect(field('Max hops for paths').value).toBe('2');
+  });
+
+  it('shows the banner when a source is returned to after someone else saved its limits, and Discard reads theirs', async () => {
+    let version = 0;
+    openToSave(vi.fn(), async (id) => ({ ok: true, value: { sourceId: id, version, history: none, limits } }));
+    await loaded();
+    await type('Max hops for paths', '2');
+    const picker = () => screen.getByRole('combobox', { name: 'Limits for' });
+    await userEvent.selectOptions(picker(), 'other');
+    version = 1;
+    await userEvent.selectOptions(picker(), 'demo');
+    await loaded();
+    expect(banner()).toBeTruthy();
+    expect(field('Max hops for paths').value).toBe('2');
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await loaded();
+    expect(banner()).toBeNull();
+    expect(field('Max hops for paths').value).toBe('3');
+  });
+
+  const picker = () => screen.getByRole('combobox', { name: 'Limits for' });
+  const storedAt = (id: string, version: number, hops: number) => ({ ok: true as const, value: { sourceId: id, version, history: none, limits: limits.map((limit) => (limit.key === 'maxHops' ? { ...limit, value: hops } : limit)) } });
+  type Read = Awaited<ReturnType<ApiClient['getAdminLimits']>>;
+
+  it('takes no typing while what was saved is being read', async () => {
+    let settle: (result: Read) => void = () => {};
+    let version = 0;
+    openToSave(
+      async () => written((version = 1)),
+      (id) => (version === 0 ? Promise.resolve(answer(id)) : new Promise((resolve) => (settle = resolve))),
+    );
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await screen.findByText('Saved', { selector: '[role="status"]' });
+    expect(field('Max hops for paths').readOnly).toBe(true);
+    await act(async () => settle(storedAt('demo', 1, 2)));
+    expect(field('Max hops for paths').readOnly).toBe(false);
+  });
+
+  it('keeps what was typed after a save whose read failed, when a later read succeeds', async () => {
+    let version = 0;
+    let fail = false;
+    const put = vi.fn<ApiClient['putAdminLimits']>(async () => {
+      fail = true;
+      return written((version = 1));
+    });
+    openToSave(put, async (id) => (fail ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : storedAt(id, version, version === 0 ? 3 : 2)));
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await screen.findByRole('button', { name: 'Try again to read the limits' });
+    await type('Max hops for paths', '4');
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again to read the limits' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again to read the limits' })).toBeNull());
+    expect(field('Max hops for paths').value).toBe('4');
+    expect(banner()).toBeNull();
+    await userEvent.click(save());
+    expect(put.mock.calls[1]?.[0]).toEqual({ sourceId: 'demo', limits: { maxHops: 4 }, expectedVersion: 1 });
+  });
+
+  it('reads again when a save is answered after its source was looked away from and read', async () => {
+    let settle: () => void = () => {};
+    let version = 0;
+    openToSave(
+      () =>
+        new Promise((resolve) => {
+          settle = () => resolve(written((version = 1)));
+        }),
+      async (id) => storedAt(id, version, version === 0 ? 3 : 2),
+    );
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await userEvent.selectOptions(picker(), 'other');
+    await userEvent.selectOptions(picker(), 'demo');
+    await loaded();
+    await act(async () => settle());
+    await waitFor(() => expect(row('Max hops for paths').textContent).not.toContain('unsaved'));
+    expect(field('Max hops for paths').value).toBe('2');
+    expect(banner()).toBeNull();
+  });
+
+  it('reads again for a late answer when the person had discarded the draft meanwhile', async () => {
+    let settle: () => void = () => {};
+    let version = 0;
+    openToSave(
+      () =>
+        new Promise((resolve) => {
+          settle = () => resolve(written((version = 1)));
+        }),
+      async (id) => storedAt(id, version, version === 0 ? 3 : 2),
+    );
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await userEvent.selectOptions(picker(), 'other');
+    await userEvent.selectOptions(picker(), 'demo');
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await act(async () => settle());
+    await waitFor(() => expect(field('Max hops for paths').value).toBe('2'));
+    expect(banner()).toBeNull();
+  });
+
+  it('keeps a value typed over a save still unanswered, standing on what it stored', async () => {
+    let settle: () => void = () => {};
+    let version = 0;
+    const put = vi.fn<ApiClient['putAdminLimits']>(
+      () =>
+        new Promise((resolve) => {
+          settle = () => resolve(written((version = 1)));
+        }),
+    );
+    openToSave(put, async (id) => storedAt(id, version, version === 0 ? 3 : 2));
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    await userEvent.selectOptions(picker(), 'other');
+    await userEvent.selectOptions(picker(), 'demo');
+    await loaded();
+    await type('Max hops for paths', '4');
+    await act(async () => settle());
+    expect(field('Max hops for paths').value).toBe('4');
+    await userEvent.click(save());
+    expect(put.mock.calls[1]?.[0]).toEqual({ sourceId: 'demo', limits: { maxHops: 4 }, expectedVersion: 1 });
+  });
+
+  it('shows a refusal that is not another writer as a failed save', async () => {
+    openToSave(async () => ({ ok: false, failure: { ...conflict.failure, details: { reason: 'read-access-changed' } } }));
+    await loaded();
+    await type('Max hops for paths', '2');
+    await userEvent.click(save());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Could not save the limits\. /);
+    expect(banner()).toBeNull();
+    expect(save().getAttribute('aria-disabled')).toBe('false');
+  });
+
   it.each(['ACCESS_DENIED', 'UNAUTHENTICATED'] as const)('removes every limit and source name when a save answers %s', async (code) => {
     openToSave(async () => ({ ok: false, failure: { code, message: 'refused', retryable: false, traceId: 't' } }));
     await loaded();

@@ -161,4 +161,15 @@ describe('a read of the system', () => {
     const slots = { queueWaitMs: 100, sourceConcurrency: 3 };
     expect(executor.calls.map((call) => call.slots)).toEqual([undefined, slots, slots]);
   });
+
+  it('keeps the file’s page under a lower saved one: its listings are read whole', async () => {
+    const held = store({ current: saved({ maxPage: 5 }) });
+    const executor = new TestExecutor();
+    const { systemRead, read } = over(() => held.store, executor);
+    await keepingLimits(async () => {
+      await expect(read(10)).rejects.toMatchObject({ code: 'QUERY_BUDGET_EXCEEDED', details: { maxPage: 5 } });
+      await systemRead();
+    });
+    expect(executor.calls.map((call) => call.rowLimit)).toEqual([11]);
+  });
 });

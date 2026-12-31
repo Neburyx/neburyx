@@ -116,6 +116,37 @@
   padding-top: var(--space-16);
 }
 
+.budget-card .budget-conflict {
+  font-family: var(--font-family);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-20);
+  margin-bottom: var(--space-20);
+  padding: var(--space-10) var(--space-12) var(--space-10) var(--space-20);
+  border-radius: var(--radius-flyout);
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+  font-size: var(--font-size-small);
+}
+
+.budget-conflict strong {
+  font-weight: var(--font-weight-medium);
+}
+
+.budget-conflict p {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.budget-actions button.primary[aria-disabled='true']:not([aria-busy='true']) {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  opacity: 0.45;
+  cursor: default;
+}
+
 .budget-columns {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);

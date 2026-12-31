@@ -1,4 +1,4 @@
-import type { AdminAuditEvent, AdminAuditResponse, AdminSettingsResponse, SourceSummary } from '@neburyx/contracts';
+import { ERROR_TABLE, type AdminAuditEvent, type AdminAuditResponse, type AdminSettingsResponse, type SourceSummary } from '@neburyx/contracts';
 import type { BrowserContext } from '@playwright/test';
 import { withAccess } from './access.ts';
 
@@ -100,6 +100,7 @@ export async function signedInForQueryBudgets(context: BrowserContext) {
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON() as { sourceId: string; limits: Record<string, number>; expectedVersion: number };
       writes.push(body);
+      if (body.expectedVersion !== version) return route.fulfill({ status: ERROR_TABLE.CONFLICT.status, json: { error: { code: 'CONFLICT', message: ERROR_TABLE.CONFLICT.message, retryable: ERROR_TABLE.CONFLICT.retryable, traceId: 'tr-ux' } } });
       Object.assign(stored, body.limits);
       return route.fulfill({ json: { sourceId: body.sourceId, version: (version += 1) } });
     }

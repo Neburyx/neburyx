@@ -1,4 +1,4 @@
-import type { AdminLimit, AdminLimitKey } from '@neburyx/contracts';
+import type { AdminLimit, AdminLimitKey, AdminLimitsResponse } from '@neburyx/contracts';
 
 /** What a person typed over the values in force of one source and has not seen stored. */
 export interface LimitDraft {
@@ -7,6 +7,10 @@ export interface LimitDraft {
   readonly texts: Partial<Record<AdminLimitKey, string>>;
   /** The version a save of this draft made: the draft is over once that version has been read. */
   readonly savedAs?: number;
+  /** A save was refused because another version had been stored since. */
+  readonly conflict?: boolean;
+  /** What was on the page when the person asked for the newest: the draft moves onto the first answer read after it. */
+  readonly moveAfter?: object;
 }
 
 export const IN_SECONDS: ReadonlySet<AdminLimitKey> = new Set(['timeoutMs', 'queueWaitMs']);
@@ -51,4 +55,10 @@ export function readDraft(limits: readonly AdminLimit[], texts: LimitDraft['text
   const source = inForce.get('sourceConcurrency');
   if (errors.userConcurrency === undefined && source !== undefined && (inForce.get('userConcurrency') ?? 0) > source) errors.userConcurrency = `Per user cannot be more than per source (${source}).`;
   return { changed, errors, edited };
+}
+
+/** What is still typed once a newer answer has been read: it stands on that version, and a value the answer holds already is no change. */
+export function movedOnto({ version, limits }: AdminLimitsResponse, { texts }: LimitDraft): LimitDraft {
+  const { edited } = readDraft(limits, texts);
+  return { version, texts: Object.fromEntries(Object.entries(texts).filter(([key]) => edited.has(key as AdminLimitKey))) };
 }

@@ -63,6 +63,38 @@ test('changes a limit by keyboard: an impossible value is not sent, and a saved 
   await expectInsideViewport(page, { save }, { bottom: true });
 });
 
+test('keeps what one writer typed when another saved first, across their reload', async ({ context, page }) => {
+  const { writes } = await signedInForQueryBudgets(context);
+  await page.goto('/admin/query-budgets');
+  const other = await context.newPage();
+  await other.goto('/admin/query-budgets');
+  const card = page.getByRole('region', { name: 'Limits for' });
+  const cap = card.getByRole('textbox', { name: 'Path results cap' });
+  await cap.fill('4');
+  const theirs = other.getByRole('textbox', { name: 'Request timeout' });
+  await theirs.fill('6');
+  await theirs.press('Enter');
+  await expect(other.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await page.bringToFront();
+  await cap.press('Enter');
+  const banner = card.getByRole('alert');
+  await expect(banner).toContainText('Changed elsewhere');
+  await expect(cap).toHaveValue('4');
+  await expect(card.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-disabled', 'true');
+  const reload = banner.getByRole('button', { name: 'Reload' });
+  await reload.focus();
+  await expectFocusVisible(page);
+  await reload.press('Enter');
+  await expect(banner).toHaveCount(0);
+  await expect(card.getByRole('textbox', { name: 'Request timeout' })).toHaveValue('6');
+  await expect(cap).toHaveValue('4');
+  await expect(card).toContainText('Your unsaved value · was 5');
+  expect(writes).toHaveLength(2);
+  await cap.press('Enter');
+  await expect(card.getByRole('status')).toHaveText('Saved');
+  expect(writes[2]).toEqual({ sourceId: expect.any(String), limits: { pathResultsCap: 4 }, expectedVersion: 4 });
+});
+
 test('reaches the limits of the source selected in Sources', async ({ context, page }) => {
   await signedInForAdminSources(context);
   await signedInForQueryBudgets(context);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useLocation } from 'react-router';
 import type { AdminLimit, AdminLimitKey, AdminLimitsResponse, AdminLimitVersion, SourceSummary } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
-import type { ApiFailure } from '../api/client.js';
+import { isServerFailure, type ApiFailure } from '../api/client.js';
 import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
 import { FailureBox } from '../failure-box.js';
@@ -12,7 +12,7 @@ import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, overviewSources, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { COPY } from '../sources/copy.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
-import { IN_SECONDS, readDraft, textOf, type LimitDraft } from './budget-draft.js';
+import { IN_SECONDS, movedOnto, readDraft, textOf, type LimitDraft } from './budget-draft.js';
 import { ChangeRow } from './change-list.js';
 import { LIMIT_NAMES } from './limit-names.js';
 import './admin-budgets.css';
@@ -102,31 +102,37 @@ function LimitRow({ limit, text, error, edited, busy, type }: LimitRowProps) {
   );
 }
 
+/** What becomes of the draft of one source: a value, or what an answer that comes late makes of the draft there is by then. */
+type Keep = (next: LimitDraft | undefined | ((now: LimitDraft | undefined) => LimitDraft | undefined)) => void;
+
 interface FormProps {
   readonly sourceId: string;
   readonly answer: AdminLimitsResponse;
   readonly draft: LimitDraft | undefined;
-  readonly keep: (draft: LimitDraft | undefined) => void;
+  readonly keep: Keep;
   readonly reading: boolean;
+  /** Another version was stored since the draft was begun, so nothing of it can be saved. */
+  readonly stale: boolean;
+  /** Told that a save met another version; the values typed stay. */
+  readonly conflicted: () => void;
+  readonly discard: () => void;
   readonly refused: (failure: ApiFailure) => void;
-  /** Told that a save stored something, so that what was read under the old limits is read again. */
-  readonly saved: () => void;
+  /** Told the version a save stored, so that what was read under the old limits is read again. */
+  readonly saved: (version: number) => void;
 }
 
-function LimitForm({ sourceId, answer, draft, keep, reading, refused, saved }: FormProps) {
+function LimitForm({ sourceId, answer, draft, keep, reading, stale, conflicted, discard, refused, saved }: FormProps) {
   const client = useApiClient();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure>();
   const [done, setDone] = useState(false);
   const busy = useRef(false);
   const form = useRef<HTMLFormElement>(null);
-  // what was saved stands as typed until a read holds it, so that no older value shows in between
-  const over = draft?.savedAs !== undefined && answer.version >= draft.savedAs;
-  const texts = draft === undefined || over ? {} : draft.texts;
+  const texts = draft?.texts ?? {};
   const { changed, errors, edited } = readDraft(answer.limits, texts);
   const valid = Object.keys(errors).length === 0;
   const submit = async () => {
-    if (busy.current || reading) return;
+    if (busy.current || reading || stale) return;
     if (!valid) {
       form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
       return;
@@ -136,17 +142,20 @@ function LimitForm({ sourceId, answer, draft, keep, reading, refused, saved }: F
     setSaving(true);
     setFailure(undefined);
     setDone(false);
-    const result = await client.putAdminLimits({ sourceId, limits: changed, expectedVersion: draft.version });
+    const result = await boundedRead((signal) => client.putAdminLimits({ sourceId, limits: changed, expectedVersion: draft.version }, signal));
     busy.current = false;
     setSaving(false);
     if (result.ok) {
-      keep({ ...draft, savedAs: result.value.version });
+      const { version } = result.value;
+      // what was typed since, after looking at another source, stays and stands on what this save made
+      keep((now) => (now === draft ? { ...draft, savedAs: version } : now?.version === draft.version ? { ...now, version } : now));
       setDone(true);
-      saved();
+      saved(version);
     } else if (isRefused(result.failure) || result.failure.code === 'NOT_FOUND') {
       keep(undefined);
       refused(result.failure);
-    } else setFailure(result.failure);
+    } else if (isServerFailure(result.failure) && result.failure.code === 'CONFLICT' && result.failure.details?.reason === undefined) conflicted();
+    else setFailure(result.failure);
   };
   return (
     <form
@@ -166,16 +175,19 @@ function LimitForm({ sourceId, answer, draft, keep, reading, refused, saved }: F
             text={texts[limit.key]}
             error={errors[limit.key]}
             edited={edited.has(limit.key)}
-            busy={saving}
+            // what a read is about to replace takes no typing
+            busy={saving || reading}
             type={(text) => {
               setDone(false);
-              keep({ version: draft === undefined || over ? answer.version : draft.version, texts: { ...texts, [limit.key]: text } });
+              // typing after a save whose read failed begins a draft of its own, which a later read does not drop
+              const { savedAs, ...standing } = draft ?? { version: answer.version };
+              keep({ ...standing, version: savedAs ?? standing.version, texts: { ...texts, [limit.key]: text } });
             }}
           />
         ))}
       </div>
       <div className="budget-actions">
-        <button type="submit" className="primary" aria-disabled={saving || reading} aria-busy={saving}>
+        <button type="submit" className="primary" aria-disabled={saving || reading || stale} aria-busy={saving}>
           Save changes
         </button>
         <button
@@ -185,7 +197,7 @@ function LimitForm({ sourceId, answer, draft, keep, reading, refused, saved }: F
           onClick={() => {
             if (busy.current) return;
             setFailure(undefined);
-            keep(undefined);
+            discard();
           }}
         >
           Discard
@@ -319,10 +331,13 @@ interface LimitsProps {
   readonly picker: ReactNode;
   readonly gone: (sourceId: string) => void;
   readonly draft: LimitDraft | undefined;
-  readonly keep: (draft: LimitDraft | undefined) => void;
+  readonly keep: Keep;
+  /** The newest version a save of this source has answered, however long after the person looked away. */
+  readonly stored: number | undefined;
+  readonly store: (version: number) => void;
 }
 
-function Limits({ sourceId, picker, gone, draft, keep }: LimitsProps) {
+function Limits({ sourceId, picker, gone, draft, keep, stored, store }: LimitsProps) {
   const client = useApiClient();
   const expansions = useExpandStoreWhenProvided();
   const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminLimits(sourceId, own), signal), [client, sourceId]);
@@ -346,24 +361,95 @@ function Limits({ sourceId, picker, gone, draft, keep }: LimitsProps) {
   useLayoutEffect(() => {
     if (!loading && failure !== undefined && (isRefused(failure) || failure.code === 'NOT_FOUND')) refuse(failure);
   }, [failure, loading, refuse]);
-  const saved = () => {
+  // what was typed stands until a read holds what was saved; after Reload it moves onto what was read
+  const over = draft?.savedAs !== undefined && shown !== undefined && shown.version >= draft.savedAs;
+  const moved = draft?.moveAfter !== undefined && shown !== undefined && shown !== draft.moveAfter ? movedOnto(shown, draft) : undefined;
+  // nothing left that differs is nothing typed
+  const emptied = moved !== undefined && Object.keys(moved.texts).length === 0;
+  const held = over || emptied ? undefined : (moved ?? draft);
+  // kept at once, so that a later read moves nothing the person has not asked for
+  useLayoutEffect(() => {
+    if (moved !== undefined) keep((now) => (now === draft ? (emptied ? undefined : moved) : now));
+  }, [draft, emptied, keep, moved]);
+  const stale = held !== undefined && shown !== undefined && (held.conflict === true || (shown.version > held.version && readDraft(shown.limits, held.texts).edited.size > 0));
+  // the history of the other person's version, shown beside the values the page was opened with
+  const [theirs, setTheirs] = useState<{ readonly of: AdminLimitsResponse; readonly history: AdminLimitsResponse['history'] }>();
+  const newer = theirs !== undefined && theirs.of === shown ? theirs.history : undefined;
+  const newest = () => {
+    // limits may be lower or higher than what this session remembers or was told
     expansions?.forgetCeiling(sourceId);
     reload();
     // the sources state limits of their own, which other pages show
     reloadSources();
   };
+  // a save made before this source was looked away from may be answered after it was read again
+  const awaited = useRef<number | undefined>(undefined);
+  const behind = stored !== undefined && shown !== undefined && shown.version < stored && !loading;
+  useLayoutEffect(() => {
+    if (!behind || awaited.current === stored) return;
+    awaited.current = stored;
+    reload();
+  }, [behind, stored, reload]);
+  const conflicted = () => {
+    keep((now) => (now === undefined ? undefined : { ...now, conflict: true }));
+    if (shown === undefined) return;
+    void boundedRead((signal) => client.getAdminLimits(sourceId, signal)).then((result) => {
+      if (result.ok) setTheirs({ of: shown, history: result.value.history });
+      else if (isRefused(result.failure) || result.failure.code === 'NOT_FOUND') refuse(result.failure);
+    });
+  };
+  const form = useRef<HTMLElement>(null);
+  // the button pressed leaves the page, so the focus goes to the first value the person had changed
+  const focusFirst = () => (form.current?.querySelector<HTMLInputElement>('[data-unsaved] input') ?? form.current?.querySelector('input'))?.focus();
   return (
     <div className="budget-columns">
-      <section className="budget-card" aria-labelledby="budget-title">
+      <section ref={form} className="budget-card" aria-labelledby="budget-title">
+        {stale ? (
+          <div className="budget-conflict" role="alert">
+            <strong>Changed elsewhere</strong>
+            <p>Someone else changed these limits since you opened them. Reload to see their version; your changes are kept below.</p>
+            <button
+              type="button"
+              className="primary"
+              aria-disabled={loading}
+              onClick={() => {
+                if (loading) return;
+                focusFirst();
+                keep({ ...held, moveAfter: shown });
+                newest();
+              }}
+            >
+              Reload
+            </button>
+          </div>
+        ) : null}
         {picker}
         {failure === undefined ? null : <FailureBox failure={failure} {...(shown === undefined ? {} : { prefix: 'Showing the last answer.' })} retry={{ name: RETRY_NAMES.limits, run: refused ? reloadMe : reload }} />}
         {shown !== undefined ? (
-          <LimitForm sourceId={sourceId} answer={shown} draft={draft} keep={keep} reading={loading} refused={refuse} saved={saved} />
+          <LimitForm
+            sourceId={sourceId}
+            answer={shown}
+            draft={held}
+            keep={keep}
+            reading={loading}
+            stale={stale}
+            conflicted={conflicted}
+            discard={() => {
+              keep(undefined);
+              if (stale) newest();
+            }}
+            refused={refuse}
+            saved={(version) => {
+              awaited.current = version;
+              newest();
+              store(version);
+            }}
+          />
         ) : failure === undefined ? (
           <p role="status">Loading</p>
         ) : null}
       </section>
-      {shown === undefined || loading ? null : <History sourceId={sourceId} newest={shown.history} refused={refuse} reload={reload} refocus={historyFocus} />}
+      {shown === undefined || loading ? null : <History key={newer === undefined ? 'read' : 'newer'} sourceId={sourceId} newest={newer ?? shown.history} refused={refuse} reload={reload} refocus={historyFocus} />}
     </div>
   );
 }
@@ -420,6 +506,7 @@ export function AdminBudgets() {
   const [left, setLeft] = useState<readonly string[]>([]);
   // kept by source, so that looking at another one loses nothing that was typed
   const [drafts, setDrafts] = useState<Readonly<Record<string, LimitDraft | undefined>>>({});
+  const [stored, setStored] = useState<Readonly<Record<string, number | undefined>>>({});
   const gone = useCallback(
     (sourceId: string) => {
       setLeft((before) => (before.includes(sourceId) ? before : [...before, sourceId]));
@@ -449,7 +536,7 @@ export function AdminBudgets() {
       {me.data.sources.length > 0 && listed === undefined ? (
         failure === undefined ? <p role="status">{COPY.loadingSources}</p> : <FailureBox failure={failure} retry={{ name: RETRY_NAMES.sources, run: reloadSources }} />
       ) : null}
-      {listed === undefined || chosen === undefined ? null : <Limits key={chosen.id} sourceId={chosen.id} gone={gone} draft={drafts[chosen.id]} keep={(draft) => setDrafts((held) => ({ ...held, [chosen.id]: draft }))} picker={<SourcePicker sources={listed} chosen={chosen} choose={choose} refocus={refocus} />} />}
+      {listed === undefined || chosen === undefined ? null : <Limits key={chosen.id} sourceId={chosen.id} stored={stored[chosen.id]} store={(version) => setStored((held) => ({ ...held, [chosen.id]: version }))} gone={gone} draft={drafts[chosen.id]} keep={(next) => setDrafts((held) => ({ ...held, [chosen.id]: typeof next === 'function' ? next(held[chosen.id]) : next }))} picker={<SourcePicker sources={listed} chosen={chosen} choose={choose} refocus={refocus} />} />}
     </>
   );
 }
