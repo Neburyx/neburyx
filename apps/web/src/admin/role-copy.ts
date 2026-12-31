@@ -1,0 +1,15 @@
+export const ROLE_COPY = {
+  title: (name: string): string => `Change the role of ${name}?`,
+  change: (name: string, from: string, to: string): string => `${name}’s role changes from ${from} to ${to}. They are signed out now.`,
+  own: (from: string, to: string): string => `Your role changes from ${from} to ${to}. You will be signed out.`,
+  recorded: 'This action is recorded in the audit log.',
+  confirm: 'Change role',
+  retry: 'Retry',
+  busy: 'Changing role',
+  saved: (name: string, role: string): string => `The role of ${name} is now ${role}.`,
+  lastAdministrator: (name: string): string => `At least one active Administrator is required. Make another user an Administrator before changing or disabling ${name}.`,
+  elsewhere: 'Someone else changed this account since the list was read. Your change was not made. Reload to see it as it is now.',
+  gone: (name: string): string => `${name} is no longer listed. Nothing was changed.`,
+  unknown: (name: string): string => `Whether the role of ${name} was changed is not known here. The list shows the accounts as stored now.`,
+  control: (name: string): string => `Role of ${name}`,
+} as const;

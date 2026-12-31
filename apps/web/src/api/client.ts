@@ -49,7 +49,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchResultSchema,
   sourceProfileSchema,
   adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, adminInviteCreatedSchema,
-  adminInvitesResponseSchema,
+  adminInvitesResponseSchema, adminAccountSavedSchema,
   type AdminInvitesResponse,
   adminLimitsResponseSchema,
   adminLimitsWriteResponseSchema,
@@ -179,7 +179,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminAccountSaved, AdminRoleRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
   type AdminLimitsResponse,
   type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
@@ -322,6 +322,7 @@ export interface ApiClient {
   /** Takes back one open invite; a 204 says it was. */
   revokeAdminInvite(id: string, signal?: AbortSignal): Promise<ApiResult<null>>;
   putAdminUserGrants(userId: string, body: AdminUserGrantsRequest, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsSaved>>;
+  putAdminUserRole(userId: string, body: AdminRoleRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   putAuditRetention(body: AuditRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<AuditRetentionSetting>>;
   putDayRetention(key: DayRetentionKey, body: DayRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<DayRetentionSetting>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
@@ -660,8 +661,8 @@ function waitingRoom() {
   };
 }
 
-/** The directory of accounts and the grants of one of them: administration, not a read of any source. */
-const ADMIN_USERS_REQUEST = /^\/v1\/admin\/users(?:\/[^/]+\/grants)?$/u;
+/** The directory of accounts, and the grants and role of one of them: administration, not a read of any source. */
+const ADMIN_USERS_REQUEST = /^\/v1\/admin\/users(?:\/[^/]+\/(?:grants|role))?$/u;
 
 /**
  * When sign-in is required, a current role and source normally release requests held during sign-in. A confirmed Administrator with no grants can also read the empty Administrator source list and the settings.
@@ -886,6 +887,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     },
     getAdminUserGrants: (userId, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsResponseSchema, signal, undefined, undefined, { noStore: true }),
     putAdminUserGrants: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/grants`, adminUserGrantsSavedSchema, signal, 'PUT', body),
+    putAdminUserRole: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/role`, adminAccountSavedSchema, signal, 'PUT', body),
     getAdminAudit: (filters, signal) => {
       const asked = Object.entries(filters).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
       return request(fetcher, asked.length === 0 ? '/v1/admin/audit' : `/v1/admin/audit?${asked.join('&')}`, adminAuditResponseSchema, signal);

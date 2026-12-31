@@ -16,7 +16,7 @@ const stored = (over: Partial<AdminUserGrantsResponse> = {}): AdminUserGrantsRes
 const failed = (code: ApiFailure['code'], reason?: string): ApiResult<never> => ({ ok: false, failure: { code, message: 'no', retryable: false, traceId: 't', ...(reason === undefined ? {} : { details: { reason } }) } as ApiFailure });
 
 interface Opened {
-  readonly answers?: readonly (AdminUserGrantsResponse | ApiResult<never>)[];
+  readonly answers?: readonly (AdminUserGrantsResponse | ApiResult<never> | Promise<AdminUserGrantsResponse>)[];
   readonly saves?: readonly ApiResult<{ version: number }>[];
   readonly role?: DirectoryUser['role'];
   readonly self?: string;
@@ -39,8 +39,9 @@ async function open({ answers = [stored()], saves = [], role = person.role, self
       return { ok: true, value: { mode: 'user_based', items: [{ ...person, id: self, role }], total: { value: 1, quality: 'exact', scope: 'users' }, nextCursor: null } };
     },
     getAdminUserGrants: async () => {
-      const next = answers[Math.min(calls.reads, answers.length - 1)] ?? stored();
+      const asked = answers[Math.min(calls.reads, answers.length - 1)] ?? stored();
       calls.reads += 1;
+      const next = await asked;
       return 'ok' in next ? next : { ok: true, value: next };
     },
     putAdminUserGrants: async (_id, body) => {
@@ -259,6 +260,21 @@ describe('the access panel', () => {
     expect(box(drawer, 'claims').checked).toBe(true);
     await userEvent.click(saveButton(drawer));
     expect(sent).toHaveLength(2);
+  });
+
+  it.each([
+    ['Saved. The change applies from the person’s next request.', []],
+    ['Whether the change was stored is not known here. These are the grants as stored now.', [failed('NETWORK_UNAVAILABLE')]],
+  ])('holds the line about what is stored until it has been read: %s', async (line, saves) => {
+    let answer: (grants: AdminUserGrantsResponse) => void = () => {};
+    const later = new Promise<AdminUserGrantsResponse>((resolve) => { answer = resolve; });
+    const { drawer } = await open({ answers: [stored(), later], saves });
+    await userEvent.click(box(drawer, 'claims'));
+    await userEvent.click(saveButton(drawer));
+    await waitFor(() => expect(saveButton(drawer).disabled).toBe(true));
+    expect(within(drawer).queryByText(line)).toBeNull();
+    answer(stored({ version: 5 }));
+    expect(await within(drawer).findByText(line)).toBeTruthy();
   });
 
   it('drops the draft and sends nothing on Cancel', async () => {

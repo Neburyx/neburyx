@@ -167,6 +167,7 @@ const APP = [
   'getAdminUsers',
   'getAdminUserGrants',
   'putAdminUserGrants',
+  'putAdminUserRole',
   'postAdminInvite',
   'getAdminInvites',
   'revokeAdminInvite',

@@ -16,6 +16,9 @@ import { useReadAgain } from './use-read-again.js';
 import { AccessDrawer, type OwnAccess } from './access-drawer.js';
 import { InviteUserDialog } from './invite-user.js';
 import { INVITE_COPY } from './invites-copy.js';
+import { ROLE_COPY } from './role-copy.js';
+import { ChangedElsewhere } from './changed-elsewhere.js';
+import { RoleDialog, RoleSelect, type Role, type RoleNotice } from './role-change.js';
 import { GRANTS_COPY } from './grants-copy.js';
 import { PAGE_LINES, USERS_COPY, roleName, shownStatus, statusName } from './users-copy.js';
 import { RolePermissions } from './role-permissions.js';
@@ -34,7 +37,16 @@ function LastActive({ at }: { readonly at: string | null }) {
   );
 }
 
-function Row({ user, userBased, viewed, onView }: { readonly user: DirectoryUser; readonly userBased: boolean; readonly viewed: boolean; readonly onView: (opener: HTMLButtonElement) => void }) {
+interface RowProps {
+  readonly user: DirectoryUser;
+  readonly userBased: boolean;
+  readonly viewed: boolean;
+  readonly refused: boolean;
+  readonly onView: (opener: HTMLButtonElement) => void;
+  readonly onRole: (role: Role, control: HTMLSelectElement) => void;
+}
+
+function Row({ user, userBased, viewed, refused, onView, onRole }: RowProps) {
   const status = shownStatus(user);
   return (
     <tr className={viewed ? 'admin-user-viewed' : undefined}>
@@ -44,7 +56,7 @@ function Row({ user, userBased, viewed, onView }: { readonly user: DirectoryUser
         {user.breakGlass ? <span className="pill pill-locked">{USERS_COPY.breakGlass}</span> : null}
       </th>
       {userBased ? <td>{user.signInName ?? USERS_COPY.noSources}</td> : null}
-      <td>{roleName(user.role)}</td>
+      <td>{userBased && !user.breakGlass ? <RoleSelect user={user} refused={refused} onPick={onRole} /> : roleName(user.role)}</td>
       <td><span className={`pill ${PILLS[status]}`}>{statusName(status)}</span></td>
       <td><LastActive at={user.lastActiveAt} /></td>
       <td>{user.sources.length === 0 ? USERS_COPY.noSources : user.sources.map((source) => <span key={source.sourceId} className="admin-user-source">{source.name}</span>)}</td>
@@ -83,6 +95,9 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
   const { reloadMe, refuseAdminRead } = useShellData();
   const [viewed, setViewed] = useState<string>();
   const opener = useRef<HTMLButtonElement | null>(null);
+  const [picked, setPicked] = useState<{ readonly user: DirectoryUser; readonly role: Role }>();
+  const [said, setSaid] = useState<RoleNotice>();
+  const control = useRef<HTMLSelectElement | null>(null);
   const controls = useRef<HTMLDivElement>(null);
   const answer = answeredData(state);
   const failure = retainedFailure(state);
@@ -150,6 +165,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
           className="secondary"
           onClick={() => {
             setViewed(undefined);
+            setSaid(undefined);
             reload();
           }}
         >
@@ -171,6 +187,22 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
       <p className="admin-user-line">{USERS_COPY.sourcesLine}</p>
       {failure === undefined ? null : <FailureBox failure={failure} prefix={USERS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.users, run: reload }} />}
       {state.phase === 'loading' ? <p role="status">{USERS_COPY.refreshing}</p> : null}
+      {said === undefined ? null : said.kind === 'elsewhere' ? (
+        <ChangedElsewhere
+          className="admin-role-elsewhere"
+          text={ROLE_COPY.elsewhere}
+          disabled={state.phase === 'loading'}
+          onReload={() => {
+            setSaid(undefined);
+            reload();
+          }}
+        />
+      ) : said.kind === 'last-administrator' ? (
+        <p role="alert" className="admin-role-refused">{said.text}</p>
+      ) : state.phase !== 'ready' || failure !== undefined ? null : (
+        // these lines speak of what is stored, so they wait for it to be read
+        <p role="status">{said.text}</p>
+      )}
       <section className="admin-user-list">
         <table aria-label={USERS_COPY.table}>
           <thead>
@@ -191,6 +223,14 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
                 user={user}
                 userBased={userBased}
                 viewed={user === person}
+                refused={said?.kind === 'last-administrator' && said.userId === user.id}
+                onRole={(role, select) => {
+                  control.current = select;
+                  setSaid(undefined);
+                  setViewed(undefined);
+                  onOwnAccess(undefined);
+                  setPicked({ user, role });
+                }}
                 onView={(button) => {
                   opener.current = button;
                   onOwnAccess(undefined);
@@ -216,6 +256,23 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
         </nav>
       )}
       <RolePermissions />
+      {picked === undefined || !userBased ? null : (
+        <RoleDialog
+          user={picked.user}
+          role={picked.role}
+          onClose={() => {
+            setPicked(undefined);
+            control.current?.focus();
+          }}
+          onSettled={(notice) => {
+            setPicked(undefined);
+            setSaid(notice);
+            control.current?.focus();
+            // a refusal leaves the list as it is; everything else may have changed it
+            if (notice.kind !== 'last-administrator' && notice.kind !== 'elsewhere') reload();
+          }}
+        />
+      )}
       {person === undefined ? null : <AccessDrawer user={person} mode={answer.mode} onClose={close} onSaved={reload} onOwnAccess={onOwnAccess} />}
     </div>
   );

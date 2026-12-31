@@ -43,7 +43,7 @@ export const IDENTITY_LINES = {
   user_based: 'User-based sign-in',
 } as const;
 
-const ROLES = { administrator: 'Administrator', investigator: 'Investigator', viewer: 'Viewer' } as const;
+export const ROLES = { administrator: 'Administrator', investigator: 'Investigator', viewer: 'Viewer' } as const;
 const STATUSES = { active: 'Active', locked: 'Locked', disabled: 'Disabled' } as const;
 
 export const PERMISSION_NAMES = { explore: 'Explore', save: 'Save', export: 'Export', viewSensitive: 'View sensitive properties', manageUsers: 'Manage users' } as const;

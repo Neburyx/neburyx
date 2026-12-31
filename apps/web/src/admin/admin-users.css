@@ -325,3 +325,35 @@
   color: var(--color-accent);
   font-weight: var(--font-weight-medium);
 }
+
+.admin-user-role {
+  min-width: 9.5rem;
+}
+
+.admin-user-role[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.admin-role-refused[role='alert'] {
+  margin: 0;
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-small);
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+  font-family: var(--font-family);
+  font-size: var(--font-size-small);
+}
+
+.changed-elsewhere.admin-role-elsewhere {
+  margin: 0;
+  padding: var(--space-10) var(--space-12);
+  gap: var(--space-8) var(--space-12);
+}
+
+.admin-dialog-recorded {
+  margin: 0;
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-small);
+  background: var(--color-accent-surface);
+  font-size: var(--font-size-small);
+}

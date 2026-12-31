@@ -38,8 +38,10 @@ describe('the Users and access page', () => {
     open(admin, reply(user('1', { name: 'Maya Chen' }), user('2', { name: 'No Mail', email: null, role: null, status: 'disabled' })));
     const table = await screen.findByRole('table', { name: 'Users' });
     const [, first, second] = within(table).getAllByRole('row');
-    expect(first?.textContent).toBe('Maya Chen1@example.testperson.1InvestigatorActiveNever—View access');
-    expect(second?.textContent).toBe('No MailNo emailperson.2No roleDisabledNever—View access');
+    expect(first?.textContent).toBe('Maya Chen1@example.testperson.1AdministratorInvestigatorViewerActiveNever—View access');
+    expect(second?.textContent).toBe('No MailNo emailperson.2No roleAdministratorInvestigatorViewerDisabledNever—View access');
+    const [maya, noMail] = within(table).getAllByRole('combobox') as HTMLSelectElement[];
+    expect([maya?.value, maya?.disabled, noMail?.value, noMail?.disabled]).toEqual(['investigator', false, '', true]);
     expect(within(table).getAllByRole('button').map((button) => button.textContent)).toEqual(['View access', 'View access']);
     expect(within(table).queryByRole('link')).toBeNull();
     expect(screen.getByRole('link', { name: 'Users and access' }).getAttribute('aria-current')).toBe('page');
