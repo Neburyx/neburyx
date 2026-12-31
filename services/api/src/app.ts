@@ -77,6 +77,7 @@ import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
+import { personGrants, savePersonGrants } from './directory/person-grants.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
 import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
@@ -433,7 +434,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true) reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -868,6 +869,42 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     beforeWriteOf,
     enablement: options.aiEnablement ?? { providerConfigured: options.extension !== undefined && options.agentOnly !== true, ask: true, summary: true, assistant: true },
     configured: configuredAi,
+  });
+
+  /** The signed-in Administrator of a console request; anyone else is refused and recorded. */
+  const consoleAdministrator = async (request: FastifyRequest): Promise<Principal> => {
+    const principal = principalOf(request);
+    const seams = options.seams ?? communitySeams();
+    const action = 'access.denied';
+    // as for the other pages of the console: the local workspace principal is no signed-in person
+    if (identity === undefined || identityModeOf(mapping) === 'none' || principal.grantsVersion === undefined) {
+      await seams.audit.record({ actorId: principal.id, actorRole: principal.role, action, result: 'denied', traceId: request.id }).catch(() => undefined);
+      throw new AppError('ACCESS_DENIED');
+    }
+    await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
+    return principal;
+  };
+  const grantsDeps = () => ({
+    accountKind: options.identity?.directoryAccountKind,
+    store: options.identity?.personGrants,
+    // every configured source, by alias: the one list that names sources the caller holds no grant for, so that they can be assigned
+    sources: async (): Promise<readonly { id: string; name: string }[]> => {
+      const ids = mapping.sources.map((source) => source.id);
+      return ids.length === 0 ? [] : (await options.store.listSources(ids)).map((row) => ({ id: row.id, name: row.alias }));
+    },
+    audit: readAuditOf(options.seams ?? communitySeams()),
+    logger: options.logger,
+  });
+  app.get<{ Params: { id: string } }>('/v1/admin/users/:id/grants', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const principal = await consoleAdministrator(request);
+    return personGrants(grantsDeps(), { principal, traceId: request.id, personId: request.params.id });
+  });
+  app.put<{ Params: { id: string } }>('/v1/admin/users/:id/grants', { config: { permission: 'principal' } }, async (request) => {
+    const principal = await consoleAdministrator(request);
+    const saved = await savePersonGrants(grantsDeps(), { principal, traceId: request.id, personId: request.params.id, body: request.body, confirm: beforeWriteOf(request) });
+    // a change of the caller's own grants has moved their access: the answer names no source, and leaves only if they are still an Administrator
+    if (request.params.id.toLowerCase() === principal.id.toLowerCase()) await release.of(request).releaseOwnChange();
+    return saved;
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

@@ -128,6 +128,7 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
     'user.break_glass.replace': [identity('break-glass', 'leaves the sessions and a sign-in in progress usable when it cannot be recorded')],
     'user.break_glass.unlock': [identity('break-glass', 'leaves the limit when its event cannot be stored')],
   },
+  'PUT /v1/admin/users/:id/grants': { 'admin.grants.update': [identity('person-grants', 'gives nothing and changes nothing when the event cannot be stored')] },
   'source rebind': { 'source.rebind': [{ file: 'services/api/src/source-rebind/rebind.integration.test.ts', title: 'changes no investigation and exits 1 when the event cannot be written' }] },
 };
 

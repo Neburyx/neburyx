@@ -387,6 +387,25 @@ const CALLS: Calls = {
       }),
     ],
   },
+  'GET /v1/admin/users/:id/grants': {
+    success: [
+      signed('with the Administrator role', 200, [durable('user.grants.read')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return get(`/v1/admin/users/${world.session.userId}/grants`);
+      }),
+    ],
+    refusal: [unsigned('GET', `/v1/admin/users/${NO_ID}/grants`), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get(`/v1/admin/users/${NO_ID}/grants`))],
+  },
+  'PUT /v1/admin/users/:id/grants': {
+    success: [
+      signed('with the Administrator role', 200, [privileged('admin.grants.update')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const [person] = await world.app.sql('SELECT grants_version FROM users WHERE id = $1', [world.session.userId]);
+        return { method: 'PUT', url: `/v1/admin/users/${world.session.userId}/grants`, payload: { expectedVersion: Number(person?.['grants_version']), changes: [{ sourceId: 'demo', held: false, sensitive: false }] } };
+      }),
+    ],
+    refusal: [unsigned('PUT', `/v1/admin/users/${NO_ID}/grants`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'PUT', url: `/v1/admin/users/${NO_ID}/grants`, payload: {} }))],
+  },
   'GET /v1/sources': {
     success: [
       signed('of a signed-in person', 200, [], async () => get('/v1/sources')),

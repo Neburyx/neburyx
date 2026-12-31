@@ -43,6 +43,8 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'GET /v1/assistant/investigations/{id}/thread': { url: '/v1/assistant/investigations/0192f000-0000-7000-8000-000000000001/thread' },
   'POST /v1/assistant/investigations/{id}/thread/clear': { url: '/v1/assistant/investigations/0192f000-0000-7000-8000-000000000001/thread/clear', payload: '{}' },
   'POST /v1/sources/{id}/test': { url: '/v1/sources/demo/test' },
+  'GET /v1/admin/users/{id}/grants': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/grants' },
+  'PUT /v1/admin/users/{id}/grants': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/grants', payload: '{"expectedVersion":1,"changes":[{"sourceId":"demo","held":false,"sensitive":false}]}', headers: { 'content-type': 'application/json' } },
   'POST /v1/agent/investigations/{id}/runs': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs', payload: JSON.stringify({ sourceId: 'demo', selection: [JSON.stringify(['node', 'demo', 'type-a', 'id-1'])] }), headers: { 'content-type': 'application/json', 'idempotency-key': 'contract-example-0001' } },
   'GET /v1/agent/investigations/{id}/runs/{runId}': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1' },
   'GET /v1/agent/plan': { url: '/v1/agent/plan' },

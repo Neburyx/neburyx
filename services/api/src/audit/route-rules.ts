@@ -55,6 +55,8 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'PUT /v1/admin/settings/:key': { releases: 'application', events: privileged('admin.settings.update'), note: 'the event is written in the change’s own transaction: no source is read' },
   'GET /v1/admin/sources': { releases: 'source', events: durable('source.list'), note: 'for every non-empty page, before release' },
   'GET /v1/admin/users': { releases: 'application', events: durable('user.list'), note: 'for every page, before release' },
+  'GET /v1/admin/users/:id/grants': { releases: 'application', events: durable('user.grants.read'), note: 'before release' },
+  'PUT /v1/admin/users/:id/grants': { releases: 'application', events: privileged('admin.grants.update'), note: 'one for each source changed, in the transaction of the change; a save that changes nothing writes nothing' },
   'GET /v1/sources': { releases: 'source', storedAnswer: 'sources.stored-check' },
   'GET /v1/sources/:id/profile': { releases: 'application', none: 'the mapping of the source: no source is read', refusesHidden: 'source' },
   'POST /v1/sources/:id/test': { releases: 'source', events: SOURCE_TEST_READS },

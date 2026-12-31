@@ -48,3 +48,10 @@ export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', i
   const accounts = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, role: row.role, status: row.status, lastActiveAt: row.last_active_at?.toISOString() ?? null, signInName: row.sign_in_name, locked: row.locked, breakGlass: row.break_glass, grants: row.grants ?? [] }]));
   return { mode, total: first.total, accounts, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
 }
+
+/** Whether the directory of this mode lists the account with this id, and whether it is the emergency one. */
+export async function directoryAccountKind(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, personId: string): Promise<'ordinary' | 'emergency' | undefined> {
+  const found = await pool.query<{ break_glass: boolean }>(`SELECT u.break_glass FROM users u WHERE u.id = $3::uuid AND ${accountsOfMode(1, 2)}`, [mode, issuer ?? null, personId]);
+  const [row] = found.rows;
+  return row === undefined ? undefined : row.break_glass ? 'emergency' : 'ordinary';
+}

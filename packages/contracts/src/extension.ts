@@ -792,6 +792,36 @@ export interface DirectoryAccount {
   readonly grants: readonly { readonly sourceId: string; readonly viewSensitive: boolean }[];
 }
 
+/** A person's grants as stored, of every source, and the version they are at. */
+export interface PersonGrantsRead {
+  readonly role: 'administrator' | 'investigator' | 'viewer' | null;
+  readonly disabled: boolean;
+  readonly version: number;
+  readonly grants: readonly { readonly sourceId: string; readonly viewSensitive: boolean }[];
+}
+
+export interface PersonGrantsSave {
+  readonly personId: string;
+  readonly actorId: string;
+  readonly traceId: string;
+  readonly expectedVersion: number;
+  readonly changes: readonly { readonly sourceId: string; readonly held: boolean; readonly sensitive: boolean }[];
+  /** The sources the application has configured: a change of any other is refused. */
+  readonly configured: readonly string[];
+  /** Called once the rows are locked and before anything is written: it rejects when the caller may no longer make this change. */
+  readonly confirm: () => Promise<void>;
+}
+
+export type PersonGrantsSaveOutcome =
+  | { readonly outcome: 'saved'; readonly version: number }
+  | { readonly outcome: 'refused'; readonly refusal: 'unknown-person' | 'not-allowed' | 'grants-changed' | 'source-not-configured' | 'person-disabled' | 'sensitive-not-allowed' | 'not-recorded' };
+
+/** Reads and changes the grants of one person; every change and its audit event are stored in one transaction. */
+export interface PersonGrantsStore {
+  read(personId: string): Promise<PersonGrantsRead | undefined>;
+  save(request: PersonGrantsSave): Promise<PersonGrantsSaveOutcome>;
+}
+
 export interface DirectoryRequest {
   /** The id of the account the page starts after; absent for the first page. */
   readonly after: string | undefined;
@@ -857,6 +887,9 @@ export interface ProfileExtension {
   readonly userDirectory?: (request: DirectoryRequest) => Promise<DirectoryRead>;
   /** The store of saved limits. With the member absent there are none and limits come from the mapping file; with it present and no store yet, the limits are unavailable. */
   readonly sourceLimits?: () => SourceLimitsStore | undefined;
+  /** Whether the id is an account of the directory of this identity mode, and whether it is the emergency account; undefined when it is neither. */
+  readonly directoryAccountKind?: (personId: string) => Promise<'ordinary' | 'emergency' | undefined>;
+  readonly personGrants?: PersonGrantsStore;
   /** Read once, after `configure`, from the sign-in code alone: the policy that decides every request when an identity mode is set. A start with a mode and without it is refused; with no mode it is never read, and the Community policy answers. */
   readonly policyProvider?: (context: PolicyContext) => PolicyProvider | undefined;
   /** Given by the sign-in code alone, after `configure`: it judges the proofs of every request. A start with a sign-in mode and without it is refused. */

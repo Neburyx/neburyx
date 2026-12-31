@@ -33,6 +33,8 @@ export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'PUT /v1/admin/policies/limits': 'reads no source: saves numbers, each held to its ceiling',
   'GET /v1/sources': 'reads no source: the registry',
   'GET /v1/admin/users': 'reads no source: the application database and the registry',
+  'GET /v1/admin/users/:id/grants': 'reads no source: the application database and the registry',
+  'PUT /v1/admin/users/:id/grants': 'reads no source: the application database and the registry',
   'GET /v1/admin/sources': 'reads no source: the registry and the configuration',
   'GET /v1/sources/:id/profile': 'reads no source: the stored profile',
   'POST /v1/sources/:id/test': 'runs the source tester, which does not go through the gate templates',

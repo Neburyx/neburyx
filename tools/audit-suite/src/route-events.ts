@@ -182,6 +182,8 @@ const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
   'POST /v1/admin/audit/exports': 'the permission check refuses the person before any stored event is read, and the refusal of a repeat under changed access is proved by the tests of the export',
   'GET /v1/admin/sources': 'the permission check refuses the person before any stored list or test result is read',
   'GET /v1/admin/users': 'the permission check refuses the person before any account is read',
+  'GET /v1/admin/users/:id/grants': 'the permission check refuses the person before any grant is read',
+  'PUT /v1/admin/users/:id/grants': 'the permission check refuses the person before any grant is changed',
   'POST /v1/auth/local/links/redeem': 'a link that does not work names no account',
   'POST /v1/auth/logout': 'the only refusal is of a request with no session',
   'POST /v1/me/password': 'a wrong current password is counted towards the lockout, whose own event is written when the account is locked',

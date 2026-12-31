@@ -34,6 +34,11 @@ export interface RequestRelease {
   answersChanged(reason: 'pack-binding-changed'): void;
   /** The request answers changed access as `ACCESS_DENIED`, a lost source included; `sourceId` is the source its event names. */
   answersDenied(reason: AccessDeniedReason | undefined, sourceId?: string): void;
+  /**
+   * For the answer to a change the person made to their own access, which says nothing of any source: it is released where the person, read again, is still active and an Administrator. Otherwise it is refused, a demoted
+   * person as `ACCESS_DENIED`.
+   */
+  releaseOwnChange(): Promise<void>;
   /** The action the refusal of a lost source is recorded under, in place of the one of the request's first read. */
   actsAs(action: string): void;
   /** Whether a look of this request has refused it. */
@@ -200,6 +205,18 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
       answersDenied(reason, sourceId) {
         const state = stateOf(request);
         if (state !== undefined) state.denied = { reason, sourceId };
+      },
+      async releaseOwnChange() {
+        const state = stateOf(request);
+        if (state === undefined) return;
+        const now = await deps.again?.(request);
+        if (now !== undefined && now.id === resolvedPrincipalOf(request)?.id && now.role === 'administrator') {
+          state.released = true;
+          return;
+        }
+        state.denied = { reason: undefined, sourceId: undefined };
+        await confirm(request, undefined, true);
+        taken();
       },
       actsAs(action) {
         const state = stateOf(request);

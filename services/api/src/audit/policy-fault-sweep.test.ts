@@ -58,6 +58,7 @@ const CASES: Readonly<Record<string, (sourceId: string) => Asked>> = {
 const ELSEWHERE: Readonly<Record<string, string>> = {
   'GET /v1/admin/policies/limits': 'asks through `requireView` of the source access, the check every source route asks through, and answers only an Administrator',
   'PUT /v1/admin/policies/limits': 'asks through `requireView` of the source access, the check every source route asks through, and saves only for an Administrator',
+  'PUT /v1/admin/users/{id}/grants': 'the ID in the body names a grant to change: the policy is not asked about it, and one that is not configured is refused from the registry',
   'POST /v1/auth/links/verify': 'checks a signature only, before anyone is signed in, and asks nothing about the source',
   'GET /v1/investigations': 'a filter over the person’s own saved investigations, which asks about the same sources whatever ID is given',
   'POST /v1/ask': 'an extension route, run below; it asks through `askSourceReadable`, which is `require` of the source access',

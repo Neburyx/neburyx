@@ -34,6 +34,7 @@ const SWEEP = api('registry/hidden-sweep.test.ts', 'holds what they may see and 
 const PROFILE = api('registry/hidden-profile.test.ts', 'names no hidden type, row, rule, preset, style rule or excerpt line, and keeps the rest');
 const SOURCE_LIST = api('registry/hidden-source-list.test.ts', 'counts what they may see and names no demo case of a hidden type');
 const ADMIN_TABLE = api('registry/admin-sources.test.ts', 'counts the permitted mapping only and records a single list delivery');
+const GRANT_EDITOR = api('directory/person-grants.test.ts', 'answers every configured source to an Administrator who holds none, with one event that names the person alone');
 const SOURCE_TEST = api('registry/hidden-source-list.test.ts', 'leaves out every finding, verdict and count of what they may not see, and stores all of it');
 const HEALTH = api('registry/hidden-health.test.ts', 'is what a source without the hidden entity type would give');
 const PATTERN_CHECKS = api('patterns/hidden-pattern-checks.test.ts', 'judges %s as one to a type the source does not declare');
@@ -52,7 +53,7 @@ const PROGRESS = ee('assistant/step-events.test.ts', 'tells no value of a read t
 const TYPOLOGY = ee('assistant/agent-turn.test.ts', 'asks for its instructions and the typology without what is hidden from the person');
 
 export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
-  'services/api/src/app.ts': view(31, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST, ADMIN_TABLE),
+  'services/api/src/app.ts': view(32, SWEEP, PROFILE, SOURCE_LIST, SOURCE_TEST, ADMIN_TABLE, GRANT_EDITOR),
   'services/api/src/audit/admin-view.ts': view(1, api('audit/admin-view.integration.test.ts', 'are released whole for a source read whole, and without names and counts where types are hidden')),
   'services/api/src/app-store.ts': operator(2, 'hands the stored check reports to the store, whose rows are judged where they are listed'),
   'services/api/src/ask/ask-runner.ts': view(9, api('ask/ask-runner.hidden-types.test.ts', 'answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not'), api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),

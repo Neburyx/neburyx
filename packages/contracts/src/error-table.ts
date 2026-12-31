@@ -47,6 +47,11 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'setting-pinned': { message: 'This setting is set by the deployment and cannot be changed here.', retryable: false },
   'setting-no-provider': { message: 'No AI provider is configured, so this setting cannot be changed.', retryable: false },
   'setting-not-configured': { message: 'This feature is not configured, so this setting cannot be changed.', retryable: false },
+  'grants-changed': { message: 'These grants changed since they were opened. Reload them and make your change again.', retryable: false },
+  'source-not-configured': { message: 'A source you changed is not configured. Reload the grants.', retryable: false },
+  'person-disabled': { message: 'This person is disabled: access can be removed, not added or changed.', retryable: false },
+  'not-editable': { message: 'This account’s access cannot be edited here.', retryable: false },
+  'sensitive-not-allowed': { message: 'This person’s role cannot be given sensitive properties.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

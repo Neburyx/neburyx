@@ -37,7 +37,8 @@ export async function syncSources(pool: pg.Pool, sources: readonly SourceModel[]
     await client.query('BEGIN');
     await holdRecord(client, condition);
     await client.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK_KEY]);
-    const existing = await client.query<{ id: string; identity_hash: string }>('SELECT id, identity_hash FROM sources WHERE id = ANY($1::text[])', [ids]);
+    // every row is locked in id order, as a save of grants locks the ones it names, so that the two wait and never deadlock
+    const existing = await client.query<{ id: string; identity_hash: string }>('SELECT id, identity_hash FROM sources ORDER BY id FOR NO KEY UPDATE');
     const previous = new Map(existing.rows.map((row) => [row.id, row.identity_hash]));
     const changed: string[] = [];
     for (const source of sources) {

@@ -170,6 +170,7 @@ const ELSEWHERE: Readonly<Record<string, { readonly file: string; readonly title
   'GET /v1/admin/users': { file: '../directory/user-directory.test.ts', title: 'releases no account when the event cannot be written' },
   'GET /v1/admin/policies/limits': { file: '../registry/admin-limits.test.ts', title: 'holds no limit when its event cannot be stored' },
   'PUT /v1/admin/policies/limits': { file: '../registry/admin-limits.test.ts', title: 'keeps nothing when the event cannot be stored' },
+  'GET /v1/admin/users/:id/grants': { file: '../directory/person-grants.test.ts', title: 'releases no grant when the event cannot be written' },
   'POST /v1/sources/:id/test': { file: '../source-test/route.test.ts', title: 'answers AUDIT_UNAVAILABLE, with no report and no stored check, when the event of a read of the test cannot be stored' },
   'POST /v1/investigations/:id/restore': { file: '../investigations/hidden-types-reopen.test.ts', title: 'restores no deleted investigation when the event of its read cannot be stored' },
   'POST /v1/investigations/:id/views/:viewId/restore': { file: '../investigations/hidden-types-reopen.test.ts', title: 'sends nothing and writes nothing when a read cannot be recorded' },

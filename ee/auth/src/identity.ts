@@ -1,5 +1,5 @@
 import { accessTotals } from './accounts/access-totals.js';
-import { userDirectory } from './accounts/user-directory.js';
+import { directoryAccountKind, userDirectory } from './accounts/user-directory.js';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { AuditSink, ExtensionLogger, ProfileExtension, RequestGuard, SignInRoute } from '@neburyx/contracts';
@@ -233,6 +233,10 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     sourceAccessTotals: async (sourceIds) => {
       if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) throw new Error('account storage is unavailable');
       return accessTotals(database.pool, sourceIds, mode, issuer);
+    },
+    directoryAccountKind: async (personId) => {
+      if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) throw new Error('account storage is unavailable');
+      return directoryAccountKind(database.pool, mode, issuer, personId);
     },
     userDirectory: async (request) => {
       if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) throw new Error('account storage is unavailable');

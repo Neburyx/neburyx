@@ -9,7 +9,7 @@ export type { OpenApiDocument } from './openapi.js';
 export { EXTENSION_STREAM_MEDIA_TYPE, INVESTIGATION_LABEL_IDS_MAX, EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, SENSITIVE_TITLE_KEY, extensionRefusalSchema, isAccessChanged, parseExtensionRefusal, isFault, rethrowRulesFailure, rulesFailureOf, sourceVersionNow, withheldByPolicy } from './extension.js';
 export type { RulesFailure } from './extension.js';
 export type { ExtensionCursorBinding, ExtensionCursors, InvestigationLabel, ExtensionRefusalFields } from './extension.js';
-export type { DirectoryAccount, DirectoryRead, DirectoryRequest } from './extension.js';
+export type { DirectoryAccount, DirectoryRead, DirectoryRequest, PersonGrantsRead, PersonGrantsSave, PersonGrantsSaveOutcome, PersonGrantsStore } from './extension.js';
 export type { SavedLimits, SavedLimitsVersion, SourceLimitsStore } from './extension.js';
 export type { ExtensionTask, ExtensionTaskContext } from './extension.js';
 export type { OpenRunRecordRemoval, RunRecordRemoval, RunRecordRemovalContext } from './extension.js';
@@ -51,6 +51,7 @@ export { ADMIN_SOURCES_LIMIT, adminSourcesQuerySchema, adminSourceSchema, adminS
 export { ACTION_NAMES, actionName, AUDIT_RESOURCE_NAMES, AUDIT_ROLE_NAMES, SETTING_NAMES } from './audit-names.js';
 export { ADMIN_AUDIT_EXPORT_MAX_EVENTS, adminAuditExportRequestSchema, type AdminAuditExportRequest } from './admin-audit.js';
 export { ADMIN_AUDIT_DETAIL_FIELDS, ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_CHOICES, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, adminAuditEventSchema, adminAuditQuerySchema, adminAuditResponseSchema, type AdminAuditDetail, type AdminAuditEvent, type AdminAuditResponse } from './admin-audit.js';
+export { ADMIN_GRANTS_MAX_CHANGES, adminUserGrantsRequestSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, grantChangeSchema, grantSourceSchema, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type GrantChange, type GrantSource } from './admin-grants.js';
 export { ADMIN_USERS_DEFAULT_LIMIT, ADMIN_USERS_MAX_LIMIT, ROLE_PERMISSIONS, adminUsersQuerySchema, adminUsersResponseSchema, directorySourceSchema, directoryUserSchema, type AdminUsersResponse, type DirectorySource, type DirectoryUser, type RoleCell } from './admin-users.js';
 export { ADMIN_LIMITS_HISTORY_PAGE, adminLimitChangeSchema, adminLimitKeys, adminLimitKeySchema, adminLimitsQuerySchema, adminLimitSchema, adminLimitsResponseSchema, adminLimitsWriteRequestSchema, adminLimitsWriteResponseSchema, adminLimitVersionSchema, type AdminLimit, type AdminLimitChange, type AdminLimitKey, type AdminLimitsResponse, type AdminLimitsWriteRequest, type AdminLimitsWriteResponse, type AdminLimitVersion } from './admin-limits.js';
 export { SOURCE_STATES, demoCaseSchema, lastTestSchema, mappingSummarySchema, sourceStateSchema, sourceSummaryFieldsSchema, sourceSummarySchema, sourcesResponseSchema } from './sources.js';

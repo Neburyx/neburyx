@@ -8,6 +8,7 @@ import { runExtensionCommand } from '../profile/extension-command.js';
 import { marked, MARKER, markerPaths } from '../testing/audit-markers.js';
 import { createIdentityExtension } from '../testing/identity-build.js';
 import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
+import { baseSource } from '../testing/mapping.js';
 import { codeAt, codeOf, HOST, LOGIN, ORIGIN, useSignInRig, wrongCodeOf } from '../testing/sign-in-rig.js';
 import { TOTP_ENVIRONMENT, TOTP_KEY_ENV, USER_BASED } from '../testing/totp-key.js';
 
@@ -24,13 +25,15 @@ const RULES_PROVED = [
   'POST /v1/auth/local/links/redeem',
   'POST /v1/auth/logout',
   'POST /v1/me/password',
+  'PUT /v1/admin/users/:id/grants',
   'GET /v1/auth/oidc/callback',
 ] as const;
 type Rule = (typeof RULES_PROVED)[number];
 
 const rig = useSignInRig({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 const LIMITS = { sign_in_limits: { per_name: 100, per_address: 1000 }, lockout: { attempts: 3 } };
-const USERS = rig.mappingFile('users', { auth: { ...USER_BASED, ...LIMITS, organization: marked('organization') }, server: { public_url: ORIGIN } });
+const USERS = rig.mappingFile('users', { auth: { ...USER_BASED, ...LIMITS, organization: marked('organization') }, server: { public_url: ORIGIN }, sources: [baseSource()] });
+const SOURCE_ENV = { DEMO_USER: 'synthetic', DEMO_PASSWORD: 'synthetic-only' };
 const SSO = rig.mappingFile('sso', { auth: authBlockOf('sso', { ...LIMITS, totp_key_env: TOTP_KEY_ENV }), server: { public_url: ORIGIN } });
 const REDEEM = '/v1/auth/local/links/redeem';
 const AGENT = { 'user-agent': marked('agent'), 'x-trace-id': marked('trace') };
@@ -72,7 +75,7 @@ const loaderOf = { load: async () => ({ name: 'none', routeGroups: [] }), loadId
 async function hostCommand(api: Api, ...args: readonly string[]): Promise<void> {
   let stderr = '';
   const io = { stdout: { write: () => true }, stderr: { write: (text: string) => (stderr += text) } };
-  const code = await runExtensionCommand([...args], { DATABASE_URL: api.database.appUrl, NEBURYX_CONFIG: USERS, ...TOTP_ENVIRONMENT }, io, loaderOf);
+  const code = await runExtensionCommand([...args], { DATABASE_URL: api.database.appUrl, NEBURYX_CONFIG: USERS, ...TOTP_ENVIRONMENT, ...SOURCE_ENV }, io, loaderOf);
   expect([code, stderr]).toEqual([0, '']);
 }
 
@@ -86,7 +89,6 @@ const linkToken = (printed: string): string => /#t=([A-Za-z0-9_-]{43})$/m.exec(p
 
 async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<void> {
   const record = recorder(api, written);
-  await api.sql("INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('demo', 'demo', 'neo4j', 'bolt://localhost:7687', 'neo4j', 'env:UNUSED', 'x', 'x')");
   const person = await api.browser();
   const redeem = (body: object) => person.post(REDEEM, body, AGENT);
   let id = '';
@@ -117,7 +119,7 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const cookie = String([done.headers['set-cookie']].flat()[0]).split(';')[0] ?? '';
     const me = await api.app().inject({ url: '/v1/me', headers: { host: HOST, cookie } });
     const headers = { host: HOST, origin: ORIGIN, cookie, 'x-neburyx-proof': String(me.headers['x-neburyx-proof']), ...AGENT };
-    return (url: string, payload: object) => api.app().inject({ method: 'POST', url, headers, payload });
+    return (url: string, payload: object, method: 'POST' | 'PUT' = 'POST') => api.app().inject({ method, url, headers, payload });
   };
 
   await record('POST /v1/auth/local/mfa', ['auth.signin'], async () => {
@@ -161,6 +163,15 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
 
   await record('grant', ['admin.grants.update'], () => hostCommand(api, 'grant', '--sensitive', NAME, 'demo'));
   await record('revoke', ['admin.grants.update'], () => hostCommand(api, 'revoke', NAME, 'demo'));
+  // the console's own save, by an Administrator who is also the person changed
+  await api.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [id]);
+  await record('PUT /v1/admin/users/:id/grants', ['admin.grants.update'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const version = Number((await api.sql('SELECT grants_version FROM users WHERE id = $1', [id]))[0]?.['grants_version']);
+    const saved = await send(`/v1/admin/users/${id}/grants`, { expectedVersion: version, changes: [{ sourceId: 'demo', held: true, sensitive: false }] }, 'PUT');
+    expect(saved.statusCode, saved.body).toBe(200);
+  });
+  await api.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [id]);
 
   await record('POST /v1/auth/local/mfa', ['auth.lockout'], async () => {
     const attacker = await api.browser();
@@ -236,7 +247,7 @@ async function singleSignOn(written: Map<Rule, Set<string>>): Promise<Api> {
 describe('what the account commands and the sign-in routes record', () => {
   it('holds every event each of them names, and no name, address, password or other text a person gave', async () => {
     const written = new Map<Rule, Set<string>>();
-    const users = await rig.running(USERS, { env: SSO_SECRET_ENV });
+    const users = await rig.running(USERS, { env: { ...SSO_SECRET_ENV, ...SOURCE_ENV } });
     await userBased(users, written);
     const sso = await rig.running(SSO);
     await breakGlass(sso, written);

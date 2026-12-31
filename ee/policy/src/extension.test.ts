@@ -13,6 +13,7 @@ describe('the policy extension', () => {
     expect(extension.sourceLimits?.()).toBeDefined();
     await stores?.close();
     expect(extension.sourceLimits?.()).toBeUndefined();
+    expect(Object.keys(extension.personGrants ?? {}).sort()).toEqual(['read', 'save']);
     const policy = extension.policyProvider?.({ typeRestrictionsOf: () => undefined });
     expect(policy?.enforcesTypeRules).toBe(true);
     const principal = { id: '00000000-0000-4000-8000-000000000001', displayName: 'A', role: 'viewer' as const, grantsVersion: 0, grants: [{ sourceId: 's', viewSensitive: false }] };

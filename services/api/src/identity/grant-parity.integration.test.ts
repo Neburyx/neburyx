@@ -169,6 +169,8 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/exports/:id': OWN_WORK,
   'GET /v1/admin/settings': 'the switches of the console: who is refused is proved in `identity/admin-settings.integration.test.ts`',
   'PUT /v1/admin/settings/:key': 'writes a switch of the console: who is refused, and that nothing is then written, is proved in `identity/admin-settings.integration.test.ts`',
+  'GET /v1/admin/users/:id/grants': 'an Administrator names every configured source there to assign it, holding no grant of it, and no source is read; who is refused is proved in `identity/person-grants.integration.test.ts`',
+  'PUT /v1/admin/users/:id/grants': 'changes who holds a grant and reads no source; who is refused, and that nothing is then written, is proved in `identity/person-grants.integration.test.ts`',
 };
 
 function plain(answer: { readonly statusCode: number; readonly body: string; readonly headers: Readonly<Record<string, unknown>> }) {

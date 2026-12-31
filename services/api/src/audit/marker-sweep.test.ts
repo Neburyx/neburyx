@@ -120,6 +120,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/me/password', 'user.password.change'),
   ...because('its event is written in the transaction that changes the setting, which needs Postgres; identity/admin-settings.integration.test.ts pins the event', 'PUT /v1/admin/settings/:key', 'admin.settings.update'),
   ...because('its event is written in the transaction that saves the limits, which needs Postgres; identity/source-limits.integration.test.ts pins the event', 'PUT /v1/admin/policies/limits', 'admin.limits.update'),
+  ...because(NEEDS_SIGN_IN_TABLES, 'PUT /v1/admin/users/:id/grants', 'admin.grants.update'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin invite', 'user.invite'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin recovery-link', 'user.password_reset', 'user.authenticator_reset'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin disable', 'user.disable', 'user.invite.revoke'),
@@ -814,7 +815,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
     exportFiles: idleExportDeps().files,
     // the export download sits with the routes that need a gate
     gate: testSourceGate(mapping, { seams }).gate,
-    identity: { ...local.identity, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
+    identity: { ...local.identity, directoryAccountKind: async () => 'ordinary' as const, personGrants: { read: async () => ({ role: 'viewer', disabled: false, version: 1, grants: [] }), save: async () => ({ outcome: 'saved' as const, version: 2 }) }, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
     server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
     mapping: { ...mapping, auth: local.auth },
     store: memoryStoreWith({ sources }),
@@ -837,6 +838,12 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   await scenario('GET /v1/admin/users', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/users', undefined, { host: 'localhost:8080' })).body).toContain(marked('name')));
   await scenario('PUT /v1/admin/policies/limits', () => send(consoleApp, 'PUT', `/v1/admin/policies/limits?${MARKER}=${MARKER}`, { sourceId: MARKER, limits: {}, expectedVersion: 0, [MARKER]: MARKER }, { host: 'localhost:8080' }));
   await scenario('GET /v1/admin/policies/limits', async () => ok(await send(consoleApp, 'GET', '/v1/admin/policies/limits?sourceId=demo', undefined, { host: 'localhost:8080' })));
+  const grantsPath = `/v1/admin/users/${OVERSEER}/grants`;
+  await scenario('GET /v1/admin/users/:id/grants', async () => expect(ok(await send(consoleApp, 'GET', grantsPath, undefined, { host: 'localhost:8080' })).body).toContain(marked('alias')));
+  await scenario('PUT /v1/admin/users/:id/grants', async () => {
+    ok(await send(consoleApp, 'PUT', grantsPath, { expectedVersion: 1, changes: [{ sourceId: inventedSource, held: true, sensitive: false }] }, { host: 'localhost:8080' }));
+    await send(consoleApp, 'PUT', grantsPath, { expectedVersion: 1, changes: [], [marked('field')]: marked('value') }, { host: 'localhost:8080' });
+  });
   const credentials = { name: `${MARKER}@example.test`, password: marked('password phrase') };
   // the shape of a token or a challenge, so the request is read and not only refused for its form
   const token = marked('token').padEnd(43, 'a');
