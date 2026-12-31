@@ -12,6 +12,14 @@ const NEXT_CALL = 'A reply that cannot be used can lead to another call with the
 const KEPT = 'The application database does keep the instructions, the content sent and the reply of each call, for the days';
 const RECORDED = 'Each model call is recorded in the audit log with the model, the name, version and hash of the instructions, the token counts and the result';
 
+/** The sentences that name a drafted summary, which the assistant can draft only while the case summary is on. */
+const DRAFTED: Readonly<Record<string, string>> = {
+  'Tool steps also send the names and descriptions of the reads and what they return, including element titles and properties, the mapping’s type descriptions, stored AI notes and a drafted summary. Where a typology is set, it is in the instructions of every tool step, and can also be read.':
+    'Tool steps also send the names and descriptions of the reads and what they return, including element titles and properties, the mapping’s type descriptions and stored AI notes. Where a typology is set, it is in the instructions of every tool step, and can also be read.',
+  'For the routing call, an answer from the view, an overview and a drafted summary, a reply that cannot be used can lead to another call with the same content and a fixed note.':
+    'For the routing call, an answer from the view and an overview, a reply that cannot be used can lead to another call with the same content and a fixed note.',
+};
+
 const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[]; readonly recorded: string }> = {
   ask: {
     sent: [
@@ -49,6 +57,7 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
 export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<AdminAiDataResponse['policy']>; readonly turnedOff: ReadonlySet<AiDataFeature['feature']> }) {
   const features = policy.features.filter((item) => item.state === 'configured');
   const context = policy.assistantContext;
+  const drafts = features.some((item) => item.feature === 'summary') && !turnedOff.has('summary');
   return (
     <section className="ai-privacy-card ai-privacy-sent" aria-labelledby="ai-sent-title">
       <h2 id="ai-sent-title">Data sent to the model</h2>
@@ -64,9 +73,11 @@ export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<A
               <h3 id={`ai-sent-${feature}`}>{SETTING_NAMES[`features.${feature}`]}</h3>
               {turnedOff.has(feature) ? <p>Turned off here: nothing is sent while it is off. When on, it sends:</p> : null}
               <ul>
-                {SENT[feature].sent.map((sentence) => (
-                  <li key={sentence}>{sentence}</li>
-                ))}
+                {SENT[feature].sent
+                  .map((sentence) => (drafts ? sentence : (DRAFTED[sentence] ?? sentence)))
+                  .map((sentence) => (
+                    <li key={sentence}>{sentence}</li>
+                  ))}
               </ul>
               {feature === 'assistant' && context !== null ? (
                 <>

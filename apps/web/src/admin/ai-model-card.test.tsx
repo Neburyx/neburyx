@@ -171,8 +171,13 @@ describe('the Data sent to the model card', () => {
     const region = await sent();
     expect(within(region).queryByText(off)).toBeNull();
     expect(screen.queryByText('Turned off here')).toBeNull();
+    const drafting = () => within(region).queryAllByText(/drafted summary/u).length;
+    expect(drafting()).toBe(2);
     await userEvent.click(screen.getByRole('switch', { name: 'AI case summary' }));
     expect(await within(region).findByText(off)).toBeTruthy();
+    // the two assistant sentences drop it; the assistant cannot draft one while the summary is off
+    expect(drafting()).toBe(0);
+    expect(within(region).getByText(/stored AI notes\. Where a typology is set/u)).toBeTruthy();
     expect((await rows())[2]).toEqual(['AI case summary', 'model-s', 'Configured', 'Turned off here']);
     expect(within(region).getAllByText(off)).toHaveLength(1);
     await userEvent.click(screen.getByRole('switch', { name: 'AI case summary' }));
@@ -198,6 +203,13 @@ describe('the Data sent to the model card', () => {
     expect((screen.getByRole('switch', { name: 'AI case summary' }) as HTMLInputElement).checked).toBe(true);
     expect(within(region).queryByText(text)).toBeNull();
     expect(screen.queryByText('Turned off here')).toBeNull();
+  });
+
+  it('names no drafted summary where the case summary is not set up', async () => {
+    show(ok({ ...all, features: all.features.filter(({ feature }) => feature !== 'summary') }));
+    const text = (await sent()).textContent ?? '';
+    expect(text).toContain('For the routing call, an answer from the view and an overview,');
+    expect(text).not.toContain('drafted summary');
   });
 
   it('says nothing is sent where no feature is set up', async () => {
