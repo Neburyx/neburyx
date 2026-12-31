@@ -1,0 +1,128 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRolePolicy } from '@neburyx/ee-policy';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { listTrailChoices, listTrailEvents, liveInvestigations } from '../db/audit-view-repository.js';
+import { createExportStore } from '../db/exports-repository.js';
+import { createExportFileStore } from '../exports/store.js';
+import { createCursorCodec } from '../gate/cursor/codec.js';
+import { uuidv7 } from '../identity/uuid.js';
+import type { Principal } from '../seams/seams.js';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { rows, runInProcess, testPool } from '../testing/database.js';
+import { DECLARED, hiddenMapping, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
+import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { createAuditExport } from './admin-export.js';
+import { createAuditView } from './admin-view.js';
+import { createAuditStore, type AuditStore } from './store-sink.js';
+
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
+const uid = (n: number): string => `0192f000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+const ADMIN = uid(1);
+const OTHER = uid(2);
+const TODAY = new Date().toISOString().slice(0, 10);
+const mapping = hiddenMapping({ uri: 'neo4j+s://graph.example.test:7687' }, { mode: 'user_based' });
+const PERSON: Principal = { ...LOCAL_IDENTITY.principal, id: ADMIN, displayName: 'Avery Admin', role: 'administrator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+const declaredTypesOf = (id: string) => ({ ...DECLARED(id), ruleDigestOf: ruleDigestForTest, confirmRules: () => Promise.resolve() });
+
+let postgres: TestPostgres;
+let database: TestDatabase;
+let pool: pg.Pool;
+let audit: AuditStore;
+let directory: string;
+
+const store = () => ({
+  ...createExportStore(pool),
+  listTrailEvents: (query: Parameters<typeof listTrailEvents>[1]) => listTrailEvents(pool, query),
+  listTrailChoices: (range: Parameters<typeof listTrailChoices>[1], limit: number) => listTrailChoices(pool, range, limit),
+  liveInvestigations: (ids: readonly string[]) => liveInvestigations(pool, ids),
+});
+
+const common = () => ({ store: store(), mapping, declaredTypesOf, policy: createRolePolicy(), logger: { warn: () => undefined }, clock: Date.now });
+
+function exportOf(sink: AuditStore['sink'] = audit.sink) {
+  const create = createAuditExport({ ...common(), files: createExportFileStore(directory), audit: sink, retentionDays: 7 });
+  return () => create({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), request: { from: TODAY, to: TODAY } });
+}
+
+/** `count` events of the granted source, one microsecond apart. */
+const seed = (count: number): Promise<unknown> =>
+  rows(
+    database.ownerUrl,
+    `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id)
+     SELECT gen_random_uuid(), $1::timestamptz + n * interval '1 microsecond', $2::uuid, 'investigator', 'graph.expand', 'success', 'demo', 'trace' FROM generate_series(1, $3::int) AS n`,
+    [`${TODAY}T00:00:01Z`, OTHER, count],
+  );
+
+const exportRows = async (): Promise<{ status: string; storage_key: string | null }[]> => (await rows(database.ownerUrl, 'SELECT status, storage_key FROM exports ORDER BY created_at')) as { status: string; storage_key: string | null }[];
+const createdEvents = async () => rows(database.ownerUrl, `SELECT source_id, investigation_id, detail FROM audit_events WHERE action = 'audit.export.create'`);
+const fileLines = async (): Promise<string[]> => {
+  const [row] = await exportRows();
+  return (await createExportFileStore(directory).read(row?.storage_key ?? ''))?.toString('utf8').split('\r\n').filter((line) => line !== '' && !line.includes('"# ')) ?? [];
+};
+
+beforeAll(async () => {
+  postgres = await startPostgres();
+  database = await postgres.newDatabase();
+  const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }, SHIPPED);
+  expect([migrated.code, migrated.stderr]).toEqual([0, '']);
+  pool = testPool(database.appUrl);
+  audit = createAuditStore({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined });
+  for (const [id, name] of [[ADMIN, 'Avery Admin'], [OTHER, 'Sam Synthetic']]) await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name, role) VALUES ($1, 'local', $2, $3, 'investigator')`, [id, id, name]);
+  await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, synthetic, config_hash, identity_hash) VALUES ('demo', 'demo', 'neo4j', 'neo4j://example.test', 'neo4j', 'SECRET', true, 'c', 'i')`);
+});
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), 'nbx-audit-export-'));
+  await rows(database.ownerUrl, 'DELETE FROM audit_events');
+  await rows(database.ownerUrl, 'DELETE FROM exports');
+});
+
+afterAll(async () => {
+  await audit.close();
+  await pool.end();
+  await postgres.stop();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe('an export of the audit log against Postgres', () => {
+  it('holds the events the list shows, in its order, and not its own', async () => {
+    await seed(3);
+    const list = createAuditView({ ...common(), cursors: createCursorCodec({ key: randomBytes(32), clock: Date.now }), audit: { record: () => Promise.resolve() } });
+    const page = await list({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), from: TODAY, to: TODAY });
+    const record = await exportOf()();
+    const [columns, ...lines] = await fileLines();
+    expect(columns).toContain('"Timestamp (UTC)"');
+    expect(lines.map((line) => line.split(',')[0])).toEqual(page.items.map((item) => `"${new Date(item.at).toISOString()}"`));
+    expect(record.status).toBe('ready');
+    expect(await createdEvents()).toEqual([{ source_id: null, investigation_id: null, detail: { export: { format: 'csv', kind: 'audit-csv', from: TODAY, to: TODAY, rows: 3 } } }]);
+  });
+
+  it('keeps no ready export when the database refuses its event', async () => {
+    await seed(1);
+    await rows(database.ownerUrl, `ALTER TABLE audit_events ADD CONSTRAINT refuse_export CHECK (action <> 'audit.export.create') NOT VALID`);
+    try {
+      await expect(exportOf()()).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    } finally {
+      await rows(database.ownerUrl, 'ALTER TABLE audit_events DROP CONSTRAINT refuse_export');
+    }
+    expect(await exportRows()).toEqual([{ status: 'failed', storage_key: null }]);
+    expect(await createdEvents()).toEqual([]);
+  });
+
+  it('writes a file of exactly the limit and refuses one event more', async () => {
+    await seed(10_000);
+    const started = performance.now();
+    await exportOf()();
+    // eslint-disable-next-line no-console -- the measured time is recorded from the test output
+    console.info(`export of 10,000 events: ${Math.round(performance.now() - started)} ms`);
+    expect(await fileLines()).toHaveLength(10_001);
+    await seed(1);
+    await expect(exportOf()()).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-too-large', maxEvents: 10_000 } });
+    expect(await exportRows()).toHaveLength(1);
+  }, 120_000);
+});

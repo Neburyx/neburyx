@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { AdminAuditDetail, AdminAuditEvent, SettingKey } from '@neburyx/contracts';
+import { AUDIT_RESOURCE_NAMES, type AdminAuditDetail, type AdminAuditEvent, type SettingKey } from '@neburyx/contracts';
 import { actionName, detailName, detailValue, roleName, utcClock, utcDay } from './audit-labels.js';
 import { SidePanel } from './side-panel.js';
 import { SETTING_NAMES } from './setting-names.js';
@@ -8,31 +8,13 @@ export function ResultPill({ result }: { readonly result: AdminAuditEvent['resul
   return <span className={`pill audit-result audit-result-${result}`}>{result}</span>;
 }
 
-const RESOURCE_NAMES: Readonly<Record<string, string>> = {
-  'agent-run': 'Agent run',
-  'ask-intent': 'Question',
-  audit_partition: 'Audit partition',
-  'checked-list': 'Checked list',
-  entity: 'Entity',
-  evidence_pack: 'Evidence pack',
-  investigation: 'Investigation',
-  'lookup-approval': 'Lookup approval',
-  pattern: 'Pattern',
-  'ranked-read-too-costly': 'Ranked read',
-  request: 'Request',
-  screening: 'Screening',
-  user: 'User',
-  user_invite: 'Invite',
-  view: 'Saved view',
-};
-
 /** A user account is told by its name; an invite's long id is shown in the panel only. */
 export function resourceName(resource: AdminAuditEvent['resource'], place: 'table' | 'panel' = 'table'): string {
   if (resource === null) return '–';
   if (resource.name !== undefined) return resource.name;
   // a setting is told by its feature’s name, never by its key
   if (resource.type === 'setting' && resource.ref !== null) return Object.hasOwn(SETTING_NAMES, resource.ref) ? SETTING_NAMES[resource.ref as SettingKey] : 'Console setting';
-  const name = Object.hasOwn(RESOURCE_NAMES, resource.type) ? RESOURCE_NAMES[resource.type] ?? resource.type : resource.type;
+  const name = Object.hasOwn(AUDIT_RESOURCE_NAMES, resource.type) ? AUDIT_RESOURCE_NAMES[resource.type] ?? resource.type : resource.type;
   return resource.ref === null || (resource.type === 'user_invite' && place === 'table') ? name : `${name} ${resource.ref}`;
 }
 

@@ -80,3 +80,10 @@ describe('the released details of an event', () => {
     expect(releasedDetails('audit.list', stored, false)).toEqual({ details: [], detailsUnavailable: false });
   });
 });
+
+describe('the event of an audit export', () => {
+  it('releases the format and kind only', () => {
+    const detail = { export: { format: 'csv', kind: 'audit-csv', from: '2026-03-01', to: '2026-03-02', actorId: '0192f000-0000-7000-8000-000000000001', action: 'graph.expand', result: 'denied', rows: 12 } };
+    expect(releasedDetails('audit.export.create', detail, true)).toEqual({ details: [{ field: 'format', value: 'csv' }, { field: 'kind', value: 'audit-csv' }], detailsUnavailable: false });
+  });
+});

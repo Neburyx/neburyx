@@ -21,6 +21,19 @@ export const adminAuditQuerySchema = z.strictObject({
   result: z.enum(AUDIT_RESULTS).optional(),
 });
 
+/** The most events one CSV file holds; a selection with more is refused, never cut. */
+export const ADMIN_AUDIT_EXPORT_MAX_EVENTS = 10_000;
+
+/** What a CSV file is made of: the days and filters of the list. */
+export const adminAuditExportRequestSchema = z.strictObject({
+  from: z.string().max(32),
+  to: z.string().max(32),
+  actorId: z.uuid().optional(),
+  action: z.string().min(1).max(100).optional(),
+  result: z.enum(AUDIT_RESULTS).optional(),
+});
+export type AdminAuditExportRequest = z.infer<typeof adminAuditExportRequestSchema>;
+
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const actorSchema = z.strictObject({ id: z.uuid(), name: z.string() });
 

@@ -2,7 +2,7 @@ export { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR
 export { errorResponseSchema } from './error-response.js';
 export type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, EvidenceUnavailableReason, InvalidRequestReason, ErrorCode, ErrorDetails, ErrorResponse, QueryBudgetExceededReason, RankedReadOffer, SourceUnavailableReason } from './error-codes.js';
 export { ERROR_DETAIL_KEYS, allowedDetails } from './error-details.js';
-export { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, EVIDENCE_UNAVAILABLE_ENTRIES, INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES, findMissingCodes, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
+export { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, AUDIT_EXPORT_TOO_LARGE_MESSAGE, CONFLICT_ENTRIES, ERROR_TABLE, EVIDENCE_UNAVAILABLE_ENTRIES, INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES, findMissingCodes, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
 export type { ErrorEntry } from './error-table.js';
 export { buildOpenApiDocument } from './openapi.js';
 export type { OpenApiDocument } from './openapi.js';
@@ -48,6 +48,8 @@ export type { IconKey, PiiClass, PresetTemplate, StyleEffectKind, StyleOperator,
 export { addressable, addressableTextOfAtMost } from './addressable-text.js';
 export { SETTING_BLOCKERS, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, adminSettingSchema, adminSettingsResponseSchema, settingChangeSchema, settingKeySchema, settingWriteRequestSchema, type SettingWriteRequest, type AdminSetting, type AdminSettingsResponse, type AiFeature, type SettingBlocker, type SettingChange, type SettingKey } from './admin-settings.js';
 export { ADMIN_SOURCES_LIMIT, adminSourcesQuerySchema, adminSourceSchema, adminSourcesResponseSchema, type AdminSource, type AdminSourcesResponse } from './admin-sources.js';
+export { ACTION_NAMES, actionName, AUDIT_RESOURCE_NAMES, AUDIT_ROLE_NAMES, SETTING_NAMES } from './audit-names.js';
+export { ADMIN_AUDIT_EXPORT_MAX_EVENTS, adminAuditExportRequestSchema, type AdminAuditExportRequest } from './admin-audit.js';
 export { ADMIN_AUDIT_DETAIL_FIELDS, ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_CHOICES, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, adminAuditEventSchema, adminAuditQuerySchema, adminAuditResponseSchema, type AdminAuditDetail, type AdminAuditEvent, type AdminAuditResponse } from './admin-audit.js';
 export { ADMIN_USERS_DEFAULT_LIMIT, ADMIN_USERS_MAX_LIMIT, ROLE_PERMISSIONS, adminUsersQuerySchema, adminUsersResponseSchema, directorySourceSchema, directoryUserSchema, type AdminUsersResponse, type DirectorySource, type DirectoryUser, type RoleCell } from './admin-users.js';
 export { ADMIN_LIMITS_HISTORY_PAGE, adminLimitChangeSchema, adminLimitKeys, adminLimitKeySchema, adminLimitsQuerySchema, adminLimitSchema, adminLimitsResponseSchema, adminLimitVersionSchema, type AdminLimit, type AdminLimitChange, type AdminLimitKey, type AdminLimitsResponse, type AdminLimitVersion } from './admin-limits.js';

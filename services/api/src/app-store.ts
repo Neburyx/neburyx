@@ -1,6 +1,6 @@
 import { createPatternStore, type PatternStore } from './db/patterns-repository.js';
 import { createPreferenceStore, type PreferenceStore } from './db/preferences-repository.js';
-import { listTrailChoices, listTrailEvents, type AuditViewStore } from './db/audit-view-repository.js';
+import { listTrailChoices, listTrailEvents, liveInvestigations, type AuditViewStore } from './db/audit-view-repository.js';
 import { createSettingsStore, type SettingsStore } from './db/settings-repository.js';
 import { createLookupApprovalStore, type LookupApprovalStore } from './db/lookup-approvals-repository.js';
 import type { AuditRetention, IdentityMode, ReadyChecks } from '@neburyx/contracts';
@@ -172,6 +172,7 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     ...createSettingsStore(pool),
     ...createLookupApprovalStore(pool),
     listTrailEvents: (query) => listTrailEvents(pool, query),
+    liveInvestigations: (ids) => liveInvestigations(pool, ids),
     listTrailChoices: (range, limit) => listTrailChoices(pool, range, limit),
     readInvestigation: (id, ownerId, alikeFor) => readInvestigation(pool, id, ownerId, alikeFor),
     readOversightTarget: (id) => readOversightTarget(pool, id),

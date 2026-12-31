@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ACTION_NAMES, actionChoiceName, detailName, detailValue } from './audit-labels.js';
+import { ACTION_NAMES } from '@neburyx/contracts';
+import { actionChoiceName, detailName, detailValue } from './audit-labels.js';
 import { resourceName } from './audit-event.js';
 
 const guide = readFileSync(resolve(import.meta.dirname, '../../../../docs/audit-events.md'), 'utf8');

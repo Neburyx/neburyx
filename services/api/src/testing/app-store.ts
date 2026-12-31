@@ -286,6 +286,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     readInvestigation: (id, ownerId, alikeFor) => storedOf(id, liveOf(id, ownerId), alikeFor),
     // the projection is SQL, so it is tested over a real database; here a test sets the rows
     listTrailEvents: () => Promise.resolve([]),
+    liveInvestigations: () => Promise.resolve([]),
     listTrailChoices: () => Promise.resolve({ actors: [], actions: [] }),
     readOversightTarget: (id) => {
       const row = investigations.find((candidate) => candidate.id === id && !deletedAt.has(id));

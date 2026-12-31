@@ -139,6 +139,7 @@ const NOT_RUN_HERE: Readonly<Record<string, string>> = {
   'GET /v1/evidence-packs/:id/download': 'the pack download refuses with its own reason when the grant is gone (`pack-routes.ts`); not run end to end here',
   'GET /v1/admin/policies/limits': 'reads no source; that a source with no grant answers as one that is not configured is proved in `registry/admin-limits.test.ts`, with the refusal of every other role',
   'GET /v1/admin/audit': 'reads no source; that no event of a source with no grant is shown is proved in `audit/admin-view.integration.test.ts`, and the refusal of every other role in `audit/admin-view-route.test.ts`',
+  'POST /v1/admin/audit/exports': 'makes a file of what the audit log lists for the Administrator: that no event of a source with no grant is in it is proved in `audit/admin-export.integration.test.ts`',
 };
 
 /** Routes of a person that name no source and read none, with the reason. */

@@ -7,6 +7,7 @@ import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
+import { idleExportDeps } from '../testing/export-deps.js';
 import { DECLARED, hiddenMapping, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -120,5 +121,41 @@ describe('GET /v1/admin/audit', () => {
     expect(timedOut.result.statusCode, timedOut.result.body).toBe(500);
     expect(timedOut.result.body).not.toContain('items');
     expect(timedOut.events).toEqual([]);
+  });
+});
+
+describe('POST /v1/admin/audit/exports', () => {
+  async function post(role: 'administrator' | 'investigator' | 'viewer', body: object, headers: Record<string, string>) {
+    const webRoot = makeWebRoot();
+    const mapping = hiddenMapping({ uri: 'neo4j+s://graph.example.test:7687' }, { mode: 'user_based' });
+    const events: unknown[] = [];
+    const seams = communitySeams();
+    const principal = { ...actor, role };
+    const exportDeps = idleExportDeps();
+    const app = await buildApp({ ...sessionGuard(), store: { ...memoryStoreWith({ sources: [] }), ...{ listTrailEvents: () => Promise.resolve([]) } }, exportFiles: exportDeps.files, mapping, webRoot, logger: createLogger({ write: () => undefined }), seams: { ...seams, principals: { resolve: async () => principal, current: async () => principal, again: async () => principal }, policy: createRolePolicy(), audit: { record: async (event) => { events.push(event); } } } });
+    try {
+      return { result: await app.inject({ method: 'POST', url: '/v1/admin/audit/exports', headers: { ...HEADERS, ...headers }, payload: body }), events };
+    } finally {
+      await app.close();
+      rmSync(webRoot, { recursive: true, force: true });
+    }
+  }
+  const KEY = { 'idempotency-key': 'audit-export-key-1' };
+  const BODY = { from: '2026-03-01', to: '2026-03-02' };
+
+  it.each(['investigator', 'viewer'] as const)('refuses the %s role with its event', async (role) => {
+    const { result, events } = await post(role, BODY, KEY);
+    expect(result.statusCode, result.body).toBe(403);
+    expect(events).toMatchObject([{ action: 'access.denied', result: 'denied' }]);
+  });
+
+  it.each([
+    ['no key', BODY, {}],
+    ['an unknown field', { ...BODY, limit: 5 }, KEY],
+    ['no range', {}, KEY],
+    ['a range over 31 days', { from: '2026-01-01', to: '2026-03-02' }, KEY],
+  ] as const)('refuses %s', async (_name, body, headers) => {
+    const { result } = await post('administrator', body, headers);
+    expect(result.statusCode, result.body).toBe(400);
   });
 });

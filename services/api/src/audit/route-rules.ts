@@ -50,6 +50,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/evidence-packs/status': { releases: 'application', none: AVAILABILITY },
 
   'GET /v1/admin/audit': { releases: 'application', events: durable('audit.list'), note: 'for every page, before release' },
+  'POST /v1/admin/audit/exports': { releases: 'application', events: privileged('audit.export.create'), note: 'the event is inserted with the completion of the export; no source is read' },
   'GET /v1/admin/settings': { releases: 'application', none: 'the console’s own settings and who changed them: no source is read' },
   'PUT /v1/admin/settings/:key': { releases: 'application', events: privileged('admin.settings.update'), note: 'the event is written in the change’s own transaction: no source is read' },
   'GET /v1/admin/sources': { releases: 'source', events: durable('source.list'), note: 'for every non-empty page, before release' },

@@ -4,7 +4,7 @@ import { ANONYMOUS_ACTOR_ID, SYSTEM_ACTOR_ID, type AdminAuditResponse } from '@n
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { listTrailChoices, listTrailEvents } from '../db/audit-view-repository.js';
+import { listTrailChoices, listTrailEvents, liveInvestigations } from '../db/audit-view-repository.js';
 import { createCursorCodec } from '../gate/cursor/codec.js';
 import type { AuditEvent, Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -68,7 +68,7 @@ function viewOf(options: { readonly restricted?: readonly string[]; readonly aud
   const roles = createRolePolicy();
   const read = createAuditView({
     cursors: createCursorCodec({ key: randomBytes(32), clock: Date.now }),
-    store: { listTrailEvents: async (query) => { const found = await listTrailEvents(pool, query); options.between?.(); return found; }, listTrailChoices: (range, limit) => listTrailChoices(pool, range, limit) },
+    store: { listTrailEvents: async (query) => { const found = await listTrailEvents(pool, query); options.between?.(); return found; }, listTrailChoices: (range, limit) => listTrailChoices(pool, range, limit), liveInvestigations: (ids) => liveInvestigations(pool, ids) },
     mapping,
     declaredTypesOf: (id) => ({ ...DECLARED(id), ruleDigestOf: ruleDigestForTest, confirmRules: () => Promise.resolve() }),
     policy: {

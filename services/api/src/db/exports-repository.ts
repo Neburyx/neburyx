@@ -32,11 +32,12 @@ export interface ExportRow {
 
 interface NewExport {
   readonly id: string;
-  readonly investigationId: string;
+  /** `null` only for an export of the audit log, which also has no source. */
+  readonly investigationId: string | null;
   readonly requestedBy: string;
   readonly policyVersion: string;
-  readonly sourceIdentityHash: string;
-  readonly kind: 'view' | 'table-csv';
+  readonly sourceIdentityHash: string | null;
+  readonly kind: ExportKind;
   readonly format: 'json' | 'csv';
   readonly retentionDays: number;
 }
@@ -48,7 +49,8 @@ interface ReadyExport {
   readonly sha256: string;
   readonly masked: boolean;
   readonly maskedFieldCount: number;
-  readonly heldReferences: StoredElements;
+  /** An export of the audit log names no element; it holds the mark of what decided its scope and the investigations its events point to. */
+  readonly heldReferences: StoredElements & { readonly auditExport?: { readonly mark: string; readonly investigations: readonly { readonly id: string; readonly sourceId: string }[] } };
 }
 
 /** An export of the requester, with what the download's re-check needs of its investigation. `expiredNow` is the database's answer, so the clock of the API process never decides it. */

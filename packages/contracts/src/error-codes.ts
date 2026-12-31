@@ -121,6 +121,8 @@ export const errorDetailsSchema = z.strictObject({
   maxEntities: z.number().int().positive().optional(),
   maxRelationships: z.number().int().positive().optional(),
   maxAggregates: z.number().int().positive().optional(),
+  /** The most events one export of the audit log holds. */
+  maxEvents: z.number().int().positive().optional(),
   /** Which of the three limits the export went over. */
   exceeded: z.enum(EXPORT_LIMIT_NAMES).optional(),
   /** How long a prepared outside lookup waits for its confirmation, in minutes; only with `lookup-approval-expired`. */
@@ -148,7 +150,7 @@ export const errorBodySchema = z.object({
   })
     .refine(({ code, details }) => code !== 'PARTIAL_RESULT' || partialDetailsSchema.safeParse(details).success, { message: 'PARTIAL_RESULT carries retained and requested counts' })
     .refine(({ code, details }) => details?.reason === undefined || reasonsOf(code).some((reason) => reason === details.reason), { message: 'the reason belongs to the code' })
-    .refine(({ code, details }) => (details?.maxEntities === undefined && details?.maxRelationships === undefined && details?.maxAggregates === undefined && details?.exceeded === undefined) || (code === 'INVALID_REQUEST' && (details.reason === 'export-too-large' || details.reason === 'pack-too-large')), { message: 'only an export or a pack that is too large names its limits' })
+    .refine(({ code, details }) => (details?.maxEntities === undefined && details?.maxRelationships === undefined && details?.maxAggregates === undefined && details?.maxEvents === undefined && details?.exceeded === undefined) || (code === 'INVALID_REQUEST' && (details.reason === 'export-too-large' || details.reason === 'pack-too-large')), { message: 'only an export or a pack that is too large names its limits' })
     .refine(({ code, details }) => details?.offer === undefined || (code === 'QUERY_BUDGET_EXCEEDED' && details.reason === 'ranked-read-too-costly'), { message: 'only a ranking that is too costly names an offer' })
     .refine(({ code, details }) => details?.approvalMinutes === undefined || (code === 'CONFLICT' && details.reason === 'lookup-approval-expired'), { message: 'only an expired lookup approval names its lifetime' })
     .refine(({ code, details }) => details?.sent === undefined || code === 'AUDIT_UNAVAILABLE', { message: 'only an unrecorded action says whether it was sent' })

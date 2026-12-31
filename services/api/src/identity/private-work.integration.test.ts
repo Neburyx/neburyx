@@ -314,6 +314,7 @@ const ROUTES_WITHOUT_A_CALL: Readonly<Record<string, string>> = {
   'GET /v1/admin/settings': NO_ID,
   'PUT /v1/admin/settings/:key': NO_ID,
   'GET /v1/admin/audit': 'takes no investigation or child ID: what its events tell of one is proved in `audit/admin-view.integration.test.ts`',
+  'POST /v1/admin/audit/exports': NO_ID,
   'GET /v1/sources/:id/profile': NO_ID,
   'POST /v1/sources/:id/test': NO_ID,
   'GET /v1/entities/:sourceId/:entityType/:stableId': NO_ID,

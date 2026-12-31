@@ -61,12 +61,15 @@ export interface StoredAuditView {
   readonly detail: unknown;
   /** Whether the resource is an investigation that is live on the event's source. */
   readonly resourceIsLive: boolean;
+  /** The investigations the event points to that are not deleted, by its own column or as its resource, each with the source it is on now. */
+  readonly investigations: readonly { readonly id: string; readonly sourceId: string }[];
 }
 
 export interface AuditViewStore {
   listTrailEvents(query: AuditViewQuery): Promise<readonly StoredAuditView[]>;
   /** Who acted and what was done, among the events of the range that may be seen: at most `limit` of each. */
   listTrailChoices(range: AuditViewRange, limit: number): Promise<AuditViewChoices>;
+  liveInvestigations(ids: readonly string[]): Promise<readonly { readonly id: string; readonly sourceId: string }[]>;
 }
 
 export interface AuditViewChoices {
@@ -108,7 +111,9 @@ const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $10`;
 const READ = `
   SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.detail, e.result, e.source_id, e.resource_type, e.resource_ref, t.display_name AS resource_name,
     CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
-    COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live
+    COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live,
+    CASE WHEN i.deleted_at IS NULL THEN i.id END AS investigation_id, i.source_id AS investigation_source_id,
+    CASE WHEN r.deleted_at IS NULL THEN r.id END AS named_id, r.source_id AS named_source_id
   ${SEEN}
     AND ($10::uuid IS NULL OR e.actor_id = $10::uuid)
     AND ($11::text IS NULL OR e.action = $11::text)
@@ -132,7 +137,14 @@ interface Row {
   readonly resource_name: string | null;
   readonly case_ref: string | null;
   readonly resource_is_live: boolean;
+  readonly investigation_id: string | null;
+  readonly investigation_source_id: string | null;
+  readonly named_id: string | null;
+  readonly named_source_id: string | null;
 }
+
+const pointedTo = (row: Row): StoredAuditView['investigations'] =>
+  [[row.investigation_id, row.investigation_source_id], [row.named_id, row.named_source_id]].flatMap(([id, sourceId]) => (typeof id === 'string' && typeof sourceId === 'string' ? [{ id, sourceId }] : []));
 
 const seenBy = (range: AuditViewRange): unknown[] => [range.since, range.before, range.sourceIds, range.checkedActions, range.sourcelessActions, ANONYMOUS_ACTOR_ID, range.restrictedSourceIds, JSON.stringify(range.keptRefusals), range.checkedOnEveryResult];
 
@@ -159,5 +171,12 @@ export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Pro
     caseRef: row.case_ref,
     detail: row.detail,
     resourceIsLive: row.resource_is_live,
+    investigations: pointedTo(row),
   }));
+}
+
+/** Of these investigations, those that are not deleted, with the source each is on now. */
+export async function liveInvestigations(pool: pg.Pool, ids: readonly string[]): Promise<readonly { readonly id: string; readonly sourceId: string }[]> {
+  const { rows } = await pool.query<{ id: string; source_id: string }>(`SELECT id, source_id FROM investigations WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [ids]);
+  return rows.map((row) => ({ id: row.id, sourceId: row.source_id }));
 }

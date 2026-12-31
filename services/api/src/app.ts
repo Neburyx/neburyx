@@ -68,9 +68,11 @@ import { asksForJsonOnly, REFUSAL_PAGE_CSP, refusalPage } from './source-links/r
 import { createSourceLinkService } from './source-links/source-link-service.js';
 import { createSearchService } from './search/search-service.js';
 import { createInvestigationService } from './investigations/investigation-service.js';
-import { adminAuditQuerySchema, adminAuditResponseSchema, adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
+import { adminAuditExportRequestSchema, adminAuditQuerySchema, adminAuditResponseSchema, adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
 import { adminRow } from './registry/admin-projection.js';
+import { createAuditExport } from './audit/admin-export.js';
 import { createAuditView } from './audit/admin-view.js';
+import { retentionOf } from './mapping/retention.js';
 import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
@@ -781,6 +783,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const read = createAuditView({ cursors: listCursors, store: options.store, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: readAuditOf(seams), logger: options.logger, clock: Date.now });
     return adminAuditResponseSchema.parse(await read({ principal, traceId: request.id, ...query.data, confirm: beforeWriteOf(request) }));
   });
+
+  const auditFiles = options.exportFiles;
+  if (auditFiles !== undefined) {
+    const seams = options.seams ?? communitySeams();
+    const exportAudit = createAuditExport({ store: options.store, files: auditFiles, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: privilegedAuditOf(seams), logger: options.logger, clock: Date.now, retentionDays: retentionOf(mapping).exportsDays });
+    app.post('/v1/admin/audit/exports', { config: { permission: 'principal' } }, async (request, reply) => {
+      const principal = principalOf(request);
+      const action = 'access.denied';
+      // as for the list: the local workspace principal is no signed-in person
+      if (identity === undefined || identityModeOf(mapping) === 'none' || principal.grantsVersion === undefined) {
+        await seams.audit.record({ actorId: principal.id, actorRole: principal.role, action, result: 'denied', traceId: request.id }).catch(() => undefined);
+        throw new AppError('ACCESS_DENIED');
+      }
+      await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
+      const body = adminAuditExportRequestSchema.safeParse(request.body);
+      if (!noQuerySchema.safeParse(request.query).success || !body.success || idempotencyKeyOf(request.headers['idempotency-key']) === undefined) throw new AppError('INVALID_REQUEST');
+      return reply.code(201).send(exportRecordSchema.parse(await exportAudit({ principal, traceId: request.id, request: body.data, confirm: beforeWriteOf(request) })));
+    });
+  }
 
   app.get('/v1/admin/users', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     const principal = principalOf(request);

@@ -32,7 +32,7 @@ function dayOf(text: string): number | undefined {
 }
 
 /** The days asked for, both included: today where none is named. A range that cannot be read, ends before it starts or is too long is refused and never cut. */
-function rangeOf(from: string | undefined, to: string | undefined, now: number): AuditRange {
+export function auditRangeOf(from: string | undefined, to: string | undefined, now: number): AuditRange {
   const today = new Date(now).toISOString().slice(0, 10);
   const first = dayOf(from ?? to ?? today);
   const last = dayOf(to ?? today);
@@ -48,11 +48,52 @@ function limitOf(text: string | undefined): number {
   return limit;
 }
 
-interface Scope {
+export interface AuditScope {
   /** The sources whose events the person may see, in order. */
   readonly sourceIds: readonly string[];
   /** Those of them of which something is hidden from the person, or which cannot be decided on. */
   readonly restricted: ReadonlySet<string>;
+}
+
+/** What a person may see of the trail now. */
+export async function auditScopeOf(deps: Pick<AuditViewDeps, 'policy' | 'mapping' | 'declaredTypesOf'>, principal: Principal): Promise<AuditScope> {
+  const { views, unserved } = await listableViews(deps.policy, deps.mapping, principal, deps.declaredTypesOf);
+  const granted = new Set(principal.grants?.map((grant) => grant.sourceId));
+  const sourceIds = [...views.keys(), ...unserved].filter((id) => granted.has(id)).sort();
+  return { sourceIds, restricted: new Set(sourceIds.filter((id) => unserved.has(id) || views.get(id)?.allowlist.hidden !== undefined)) };
+}
+
+/** What the queries of the trail take to leave out what the person may not see. */
+export const seenUnder = (scope: AuditScope) => ({ sourceIds: scope.sourceIds, restrictedSourceIds: [...scope.restricted], keptRefusals: Object.entries(KEPT_REFUSALS).map(([action, detail]) => ({ action, detail })), checkedActions: CHECKED_ACTIONS, checkedOnEveryResult: CHECKED_ON_EVERY_RESULT, sourcelessActions: SOURCELESS_ACTIONS });
+
+function actorName(id: string, name: string | null): string {
+  if (id === SYSTEM_ACTOR_ID) return 'System';
+  if (id === ANONYMOUS_ACTOR_ID) return 'Not signed in';
+  return name ?? 'Unknown account';
+}
+
+function resourceOf(row: StoredAuditView, restricted: boolean): AdminAuditEvent['resource'] {
+  const resource = resourceShown({ type: row.resourceType, ref: row.resourceRef, live: row.resourceIsLive, restricted });
+  return resource?.type === 'user' && resource.ref !== null ? { ...resource, name: actorName(resource.ref, row.resourceName) } : resource;
+}
+
+/** A stored event as the person may be told of it. */
+export function auditEventOf(mapping: MappingModel, row: StoredAuditView, scope: AuditScope): AdminAuditEvent {
+  const source = mapping.sources.find((candidate) => candidate.id === row.sourceId);
+  const restricted = source === undefined || scope.restricted.has(source.id);
+  const role = row.actorRole === 'administrator' || row.actorRole === 'investigator' || row.actorRole === 'viewer' || row.actorRole === 'system' ? row.actorRole : null;
+  return {
+    id: row.id,
+    at: row.at,
+    actor: { id: row.actorId, name: actorName(row.actorId, row.actorName) },
+    role,
+    action: row.action,
+    result: row.result,
+    caseRef: row.caseRef,
+    source: source === undefined ? null : { id: source.id, name: source.id },
+    resource: resourceOf(row, restricted),
+    ...releasedDetails(row.action, row.detail, restricted),
+  };
 }
 
 export interface AuditViewDeps {
@@ -80,20 +121,7 @@ export interface AuditViewCall extends AuditViewFilters {
 
 /** The events a signed-in Administrator may see, newest first. The caller has already decided that the person is one. */
 export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => Promise<AdminAuditResponse> {
-  async function scopeOf(principal: Principal): Promise<Scope> {
-    const { views, unserved } = await listableViews(deps.policy, deps.mapping, principal, deps.declaredTypesOf);
-    const granted = new Set(principal.grants?.map((grant) => grant.sourceId));
-    const sourceIds = [...views.keys(), ...unserved].filter((id) => granted.has(id)).sort();
-    return { sourceIds, restricted: new Set(sourceIds.filter((id) => unserved.has(id) || views.get(id)?.allowlist.hidden !== undefined)) };
-  }
-
-  const stampOf = (scope: Scope): string => JSON.stringify([scope.sourceIds, [...scope.restricted].sort()]);
-
-  function actorName(id: string, name: string | null): string {
-    if (id === SYSTEM_ACTOR_ID) return 'System';
-    if (id === ANONYMOUS_ACTOR_ID) return 'Not signed in';
-    return name ?? 'Unknown account';
-  }
+  const stampOf = (scope: AuditScope): string => JSON.stringify([scope.sourceIds, [...scope.restricted].sort()]);
 
   function choicesOf({ actors, actions }: AuditViewChoices): AdminAuditResponse['choices'] {
     const named = actors.slice(0, ADMIN_AUDIT_MAX_CHOICES).map(({ id, name }) => ({ id, name: actorName(id, name) }));
@@ -103,34 +131,11 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
     };
   }
 
-  function resourceOf(row: StoredAuditView, restricted: boolean): AdminAuditEvent['resource'] {
-    const resource = resourceShown({ type: row.resourceType, ref: row.resourceRef, live: row.resourceIsLive, restricted });
-    return resource?.type === 'user' && resource.ref !== null ? { ...resource, name: actorName(resource.ref, row.resourceName) } : resource;
-  }
-
-  function eventOf(row: StoredAuditView, scope: Scope): AdminAuditEvent {
-    const source = deps.mapping.sources.find((candidate) => candidate.id === row.sourceId);
-    const restricted = source === undefined || scope.restricted.has(source.id);
-    const role = row.actorRole === 'administrator' || row.actorRole === 'investigator' || row.actorRole === 'viewer' || row.actorRole === 'system' ? row.actorRole : null;
-    return {
-      id: row.id,
-      at: row.at,
-      actor: { id: row.actorId, name: actorName(row.actorId, row.actorName) },
-      role,
-      action: row.action,
-      result: row.result,
-      caseRef: row.caseRef,
-      source: source === undefined ? null : { id: source.id, name: source.id },
-      resource: resourceOf(row, restricted),
-      ...releasedDetails(row.action, row.detail, restricted),
-    };
-  }
-
   return async (call) => {
     const { principal, traceId, cursor, actorId, action, result } = call;
-    const range = rangeOf(call.from, call.to, deps.clock());
+    const range = auditRangeOf(call.from, call.to, deps.clock());
     const limit = limitOf(call.limit);
-    const scope = await scopeOf(principal);
+    const scope = await auditScopeOf(deps, principal);
     const binding: CursorBinding = {
       source: null,
       principal: principal.id,
@@ -141,7 +146,7 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
       targetVersion: '1',
     };
     const after = cursor === undefined ? undefined : positionOf(deps.cursors.verify(cursor, binding));
-    const seen = { sourceIds: scope.sourceIds, restrictedSourceIds: [...scope.restricted], keptRefusals: Object.entries(KEPT_REFUSALS).map(([action, detail]) => ({ action, detail })), checkedActions: CHECKED_ACTIONS, checkedOnEveryResult: CHECKED_ON_EVERY_RESULT, sourcelessActions: SOURCELESS_ACTIONS, since: range.since, before: range.before };
+    const seen = { ...seenUnder(scope), since: range.since, before: range.before };
     const found = await deps.store.listTrailEvents({ ...seen, actorId, action, result, after, limit: limit + 1 });
     const choices = choicesOf(await deps.store.listTrailChoices(seen, ADMIN_AUDIT_MAX_CHOICES + 1));
     const rows = found.slice(0, limit);
@@ -149,12 +154,12 @@ export function createAuditView(deps: AuditViewDeps): (call: AuditViewCall) => P
     const page: AdminAuditResponse = {
       from: range.from,
       to: range.to,
-      items: rows.map((row) => eventOf(row, scope)),
+      items: rows.map((row) => auditEventOf(deps.mapping, row, scope)),
       nextCursor: found.length > limit && last !== undefined ? deps.cursors.mint(binding, { at: last.at, id: last.id }) : null,
       choices,
     };
     await call.confirm();
-    if (stampOf(await scopeOf(principal)) !== stampOf(scope)) throw new AppError('CURSOR_INVALIDATED');
+    if (stampOf(await auditScopeOf(deps, principal)) !== stampOf(scope)) throw new AppError('CURSOR_INVALIDATED');
     await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: 'audit.list', result: 'success', traceId }, deps.logger);
     return page;
   };

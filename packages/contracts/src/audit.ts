@@ -452,7 +452,13 @@ export const auditDetailSchema = z.union([
     export: z.strictObject({
       format: z.enum(EXPORT_REQUEST_FORMATS),
       /** Present only for an export of the table: which tab, and how many rows and columns the file holds. */
-      kind: z.literal('table-csv').optional(),
+      kind: z.enum(['table-csv', 'audit-csv']).optional(),
+      /** Only of an export of the audit log: the days, what it was narrowed to (a person by ID only). */
+      from: z.iso.date().optional(),
+      to: z.iso.date().optional(),
+      actorId: z.uuid().optional(),
+      action: z.string().min(1).max(100).optional(),
+      result: z.enum(AUDIT_RESULTS).optional(),
       tab: z.enum(TABLE_TABS).optional(),
       rows: wholeCount.optional(),
       columns: wholeCount.optional(),
@@ -517,7 +523,7 @@ export type AuditDetail =
       readonly membershipChange?: never;
       readonly cut?: never;
       readonly step?: never;
-      readonly export: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly refusal?: 'access-changed' | 'export-source-changed' | 'summary-refused' | 'export-not-allowed' | 'support-not-listed' | 'ends-not-matching'; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } };
+      readonly export: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv' | 'audit-csv'; readonly from?: string; readonly to?: string; readonly actorId?: string; readonly action?: string; readonly result?: AuditResult; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly refusal?: 'access-changed' | 'export-source-changed' | 'summary-refused' | 'export-not-allowed' | 'support-not-listed' | 'ends-not-matching'; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } };
       readonly counts?: never;
       readonly reason?: never;
       readonly target?: never;
