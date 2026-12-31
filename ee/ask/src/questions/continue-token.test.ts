@@ -6,7 +6,7 @@ import { issueContinueToken, openContinueToken, verifyContinueToken, type Contin
 
 const sign = (text: string): string => createHmac('sha256', 'a-key').update(text).digest('hex');
 const ACCESS = { policyVersion: 'investigator.g1.s0.m0', sourceIdentity: 'first-identity' };
-const BINDING: ContinueBinding = { principalId: 'p-1', sourceId: 'demo', intent: 'shared', definition: 'd-1', entities: { id: 'A-1', other: 'B' }, mask: false, access: ACCESS };
+const BINDING: ContinueBinding = { principalId: 'p-1', sourceId: 'demo', intent: 'shared', definition: 'd-1', entities: { id: 'A~1', other: 'B' }, mask: false, access: ACCESS };
 const NOW = 1_800_000_000_000;
 
 describe('the Continue token', () => {
@@ -17,7 +17,7 @@ describe('the Continue token', () => {
     expect(token.startsWith(`${NOW + ASK_CONTINUE_LIFETIME_MS}.`)).toBe(true);
     expect(verifyContinueToken(sign, token, BINDING, NOW + 1)).toBe(true);
     expect(verifyContinueToken(sign, token, BINDING, NOW + 1000)).toBe(true);
-    expect(verifyContinueToken(sign, token, { ...BINDING, entities: { other: 'B', id: 'A-1' } }, NOW + 1)).toBe(true);
+    expect(verifyContinueToken(sign, token, { ...BINDING, entities: { other: 'B', id: 'A~1' } }, NOW + 1)).toBe(true);
   });
 
   it.each([
@@ -26,7 +26,7 @@ describe('the Continue token', () => {
     ['another intent', { intent: 'byId' }],
     ['another definition of the intent', { definition: 'd-2' }],
     ['other entities', { entities: { id: 'A-2', other: 'B' } }],
-    ['an entity less', { entities: { id: 'A-1' } }],
+    ['an entity less', { entities: { id: 'A~1' } }],
     ['the other mask', { mask: true }],
     ['another grant of access', { access: { ...ACCESS, policyVersion: 'investigator.g2.s0.m0' } }],
     ['another role', { access: { ...ACCESS, policyVersion: 'viewer.g1.s0.m0' } }],
@@ -44,7 +44,7 @@ describe('the Continue token', () => {
     for (const altered of [`${Number(expiry) + 1}.${print}.${signature}`, `${expiry}.${flipped(print)}.${signature}`, `${expiry}.${print}.${flipped(signature)}`]) expect(verifyContinueToken(sign, altered, BINDING, NOW + 1), altered).toBe(false);
     for (const bad of ['', 'x', signature, `${expiry}.`, `${expiry}.${signature}`, `.${print}.${signature}`, `${expiry}.${print}.${signature.toUpperCase()}`, `${expiry}.${print}.${signature}0`, `-1.${print}.${signature}`]) expect(verifyContinueToken(sign, bad, BINDING, NOW + 1), bad).toBe(false);
     const far = NOW + 10 * ASK_CONTINUE_LIFETIME_MS;
-    const longLived = `${far}.${print}.${sign(canonicalText(['ask-continue', 2, 'p-1', 'demo', 'shared', print, { id: 'A-1', other: 'B' }, false, ACCESS.policyVersion, ACCESS.sourceIdentity, far]))}`;
+    const longLived = `${far}.${print}.${sign(canonicalText(['ask-continue', 2, 'p-1', 'demo', 'shared', print, { id: 'A~1', other: 'B' }, false, ACCESS.policyVersion, ACCESS.sourceIdentity, far]))}`;
     expect(verifyContinueToken(sign, longLived, BINDING, NOW + 1)).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe('the Continue token', () => {
   it('does not verify when it was signed with no record of the access it was made under', () => {
     const expiry = NOW + 1000;
     const print = token.split('.')[1] ?? '';
-    const before = `${expiry}.${print}.${sign(canonicalText(['ask-continue', 2, 'p-1', 'demo', 'shared', print, { id: 'A-1', other: 'B' }, false, expiry]))}`;
+    const before = `${expiry}.${print}.${sign(canonicalText(['ask-continue', 2, 'p-1', 'demo', 'shared', print, { id: 'A~1', other: 'B' }, false, expiry]))}`;
     expect(verifyContinueToken(sign, before, BINDING, NOW + 1)).toBe(false);
   });
 
@@ -69,6 +69,6 @@ describe('the Continue token', () => {
   });
 
   it('holds no entity text', () => {
-    expect(token).not.toContain('A-1');
+    expect(token).not.toContain('A~1');
   });
 });

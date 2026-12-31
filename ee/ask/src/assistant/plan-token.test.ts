@@ -9,7 +9,7 @@ const sign = (text: string): string => createHmac('sha256', 'a-test-key').update
 const NOW = 2_000_000;
 const ACCESS = { policyVersion: 'investigator.g1.s0.m0', sourceIdentity: 'a'.repeat(64) };
 const BINDING: PlanBinding = { principalId: 'u-1', sourceId: 'demo', investigationId: 'inv-1', definition: 'd'.repeat(64), mask: false, access: ACCESS };
-const PLAN: Plan = { messageHash: hashText('who else?'), viewHash: hashKeys(['n1', 'n2']), fromView: false, steps: [{ tool: 'shared', values: { id: 'A-1' } }], wait: { tool: 'shared-attribute', values: { entityType: 'widget', stableId: 'DEV-884' } }, counters: { steps: 2, rows: 5, calls: 3, elapsedMs: 900 } };
+const PLAN: Plan = { messageHash: hashText('who else?'), viewHash: hashKeys(['n1', 'n2']), fromView: false, steps: [{ tool: 'shared', values: { id: 'A~synthetic~1' } }], wait: { tool: 'shared-attribute', values: { entityType: 'widget', stableId: 'DEV-884' } }, counters: { steps: 2, rows: 5, calls: 3, elapsedMs: 900 } };
 
 describe('the plan of a confirmation', () => {
   it.each([
@@ -76,7 +76,7 @@ describe('the plan of a confirmation', () => {
     const token = issuePlan(sign, BINDING, PLAN, NOW) ?? '';
     const [, payload = ''] = token.split('.');
     const text = `${token} ${Buffer.from(payload, 'base64url').toString('latin1')}`;
-    for (const part of ['A-1', 'DEV-884', 'shared', 'widget', 'messageHash', PLAN.messageHash]) expect(text).not.toContain(part);
+    for (const part of ['A~synthetic~1', 'DEV-884', 'shared', 'widget', 'messageHash', PLAN.messageHash]) expect(text).not.toContain(part);
   });
 
   it('is refused, though its signature holds, when its payload was not sealed under this key', () => {
