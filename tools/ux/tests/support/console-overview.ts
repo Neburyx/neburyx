@@ -144,7 +144,7 @@ export async function signedInForAiPrivacy(context: BrowserContext) {
       { key: 'features.summary', on: false, available: false, changeable: true, reason: 'console', origin: 'console', saved: false, version: 2 },
       { key: 'features.assistant', on: false, available: false, changeable: false, reason: 'deployment', origin: 'deployment', saved: null, version: 1 },
     ],
-    retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true },
+    retention: { days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: '2026-12-30T10:00:00.000Z' },
     changes: [{ key: 'features.summary', version: 2, from: true, to: false, by: 'Avery Quinn', at: '2026-12-30T14:02:00.000Z' }],
   };
   const aiData: AdminAiDataResponse = {

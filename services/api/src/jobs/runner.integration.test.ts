@@ -105,7 +105,13 @@ describe('the job runner of the API', () => {
     }
   });
 
-  it.each(['no sign-in mode', 'a sign-in mode'])('runs the shipped removal of pattern history, with the retention of the setting, with %s', async (mode) => {
+  it.each([
+    { mode: 'no sign-in mode', variable: '90', saved: '365', removes: true },
+    { mode: 'no sign-in mode', variable: undefined, saved: '90', removes: true },
+    { mode: 'a sign-in mode', variable: undefined, saved: '90', removes: true },
+    { mode: 'no sign-in mode', variable: undefined, saved: '89', removes: false },
+    { mode: 'a sign-in mode', variable: undefined, saved: '89', removes: false },
+  ])('runs the shipped removal of pattern history by the retention in force, with $mode, the variable $variable and $saved saved', async ({ mode, variable, saved, removes }) => {
     const signed = mode === 'a sign-in mode' ? await signedInDatabase(postgres) : undefined;
     const database = signed?.database ?? (await migrated());
     const actor = '0192f000-0000-7000-8000-000000000001';
@@ -115,12 +121,22 @@ describe('the job runner of the API', () => {
     for (const [id, age] of [[gone, 100], [kept, 80]] as const) {
       await rows(database.ownerUrl, `INSERT INTO pattern_events (id, source_id, pattern_id, actor_id, action, pattern_version, created_at) VALUES ($1, 'alpha', gen_random_uuid(), $2, 'saved', 1, now() - make_interval(days => $3))`, [id, actor, age]);
     }
-    const { result } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_AUDIT_RETENTION_DAYS: '90', ...signed?.env }, undefined, { ...signed?.io });
+    await rows(database.ownerUrl, `INSERT INTO settings (key, version, value, updated_by) VALUES ('retention.audit_days', 2, $1::jsonb, $2)`, [saved, actor]);
+    const lines: string[] = [];
+    const logger = createLogger({ write: (chunk: string) => lines.push(chunk) });
+    const pin = variable === undefined ? {} : { NEBURYX_AUDIT_RETENTION_DAYS: variable };
+    const { result } = await startApi({ DATABASE_URL: database.appUrl, ...pin, ...signed?.env }, undefined, { ...signed?.io, logger });
     if (result.exitCode !== 0) throw new Error('the API did not start');
     try {
       await vi.waitFor(async () => expect((await rows(database.ownerUrl, 'SELECT identifier FROM graphile_worker._private_known_crontabs')).map((row) => row['identifier'])).toContain('purge-pattern-history'), WAIT);
       await enqueue(database, 'purge-pattern-history');
-      await vi.waitFor(async () => expect((await rows(database.ownerUrl, 'SELECT id::text AS id FROM pattern_events')).map((row) => row['id'])).toEqual([kept]), WAIT);
+      const left = async () => (await rows(database.ownerUrl, 'SELECT id::text AS id FROM pattern_events ORDER BY id')).map((row) => row['id']);
+      if (removes) await vi.waitFor(async () => expect(await left()).toEqual([kept]), WAIT);
+      else {
+        await vi.waitFor(() => expect(lines.join('')).toContain('settings.retention_unreadable'), WAIT);
+        await vi.waitFor(async () => expect((await queued(database)).filter((job) => job['locked'] === true || job['attempts'] === 0)).toEqual([]), WAIT);
+        expect(await left()).toEqual([gone, kept]);
+      }
     } finally {
       await stopApi(result);
     }

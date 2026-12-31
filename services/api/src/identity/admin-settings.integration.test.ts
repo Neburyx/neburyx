@@ -81,7 +81,7 @@ describe('the settings of the console', () => {
     const put = (value: unknown, expectedVersion: number) => site.call(admin, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value, expectedVersion } });
     const rows = () => site.sql("SELECT version, value FROM settings WHERE key = 'retention.audit_days' ORDER BY version");
     const events = () => site.sql("SELECT resource_ref, detail FROM audit_events WHERE action = 'admin.settings.update' ORDER BY (detail->'setting'->>'version')::int");
-    expect((await shown()).retention).toEqual({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true });
+    expect((await shown()).retention).toEqual({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: expect.any(String) });
 
     for (const value of [89, 90.5, true, 2_147_483_648]) expect((await put(value, 1)).statusCode, String(value)).toBe(400);
     // the value in force writes nothing
@@ -90,7 +90,7 @@ describe('the settings of the console', () => {
 
     const saved = await put(730, 1);
     expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json()).toEqual({ days: 730, origin: 'console', saved: 730, savedUnreadable: false, version: 2, changeable: true });
+    expect(saved.json()).toEqual({ days: 730, origin: 'console', saved: 730, savedUnreadable: false, version: 2, changeable: true, asOf: expect.any(String) });
     expect((await put(90, 1)).statusCode).toBe(409);
     expect((await put(90, 2)).statusCode).toBe(200);
     expect(await rows()).toEqual([{ version: 2, value: 730 }, { version: 3, value: 90 }]);
@@ -274,8 +274,18 @@ describe('a change of a setting of the console', () => {
     const refused = await pinned.call(other, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value: 730, expectedVersion: 1 } });
     expect([refused.statusCode, refused.json().error.details]).toEqual([409, { reason: 'setting-pinned' }]);
     const shown = adminSettingsResponseSchema.parse((await pinned.call(other, page)).json()).retention;
-    expect(shown).toEqual({ days: 400, origin: 'deployment', saved: null, savedUnreadable: false, version: 1, changeable: false });
+    expect(shown).toEqual({ days: 400, origin: 'deployment', saved: null, savedUnreadable: false, version: 1, changeable: false, asOf: expect.any(String) });
     expect(await pinned.sql("SELECT 1 FROM settings WHERE key = 'retention.audit_days'")).toEqual([]);
+  });
+
+  it('of the audit retention stores and records nothing over a saved value that cannot be read', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    await site.sql("INSERT INTO settings (key, version, value, updated_by) VALUES ('retention.audit_days', 2, '89'::jsonb, $1)", [admin.userId]);
+    const answer = await site.call(admin, { method: 'PUT', url: `${page.url}/retention.audit_days`, payload: { value: 730, expectedVersion: 2 } });
+    expect([answer.statusCode, answer.json().error.code]).toEqual([500, 'INTERNAL_ERROR']);
+    expect(await site.sql("SELECT version FROM settings WHERE key = 'retention.audit_days'")).toEqual([{ version: 2 }]);
+    expect(await changeEvents(site)).toEqual([]);
   });
 
   it('is not made when its event cannot be written or the commit fails', async () => {

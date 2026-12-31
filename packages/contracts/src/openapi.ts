@@ -1143,7 +1143,7 @@ export function buildOpenApiDocument(
         get: {
           operationId: 'getAdminSettings',
           summary: 'The console settings, for a signed-in Administrator',
-          description: 'Each AI feature switch with whether it is on, whether the feature is available and why not, where the value comes from (the default, the console or the deployment), whether the console may change it, its version and the saved value; with the 10 latest changes of all settings, newest first. A feature the environment turns off cannot be turned on here. Takes no query parameters.',
+          description: 'Each AI feature switch with whether it is on, whether the feature is available and why not, where the value comes from (the default, the console or the deployment), whether the console may change it, its version and the saved value; with the 10 latest changes of all settings, newest first. A feature the environment turns off cannot be turned on here. Takes no query parameters. `retention` is the audit retention in force, where it comes from, the saved value and whether it can be changed.',
           responses: {
             '200': { description: 'The settings', content: jsonBody('AdminSettingsResponse') },
             '400': { description: 'INVALID_REQUEST', content: jsonBody('ErrorResponse') },

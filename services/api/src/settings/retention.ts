@@ -42,7 +42,7 @@ export async function shownRetention(pinned: number | undefined, store: Pick<Set
   } catch {
     savedUnreadable = true;
   }
-  const held = { saved: saved?.days ?? null, savedUnreadable, version: saved?.version ?? 1, changeable: pinned === undefined && !savedUnreadable };
+  const held = { saved: saved?.days ?? null, savedUnreadable, version: saved?.version ?? 1, changeable: pinned === undefined && !savedUnreadable, asOf: new Date().toISOString() };
   if (pinned !== undefined) return { days: pinned, origin: 'deployment', ...held };
   if (savedUnreadable) return { days: null, origin: null, ...held };
   return saved === undefined ? { days: DEFAULT_AUDIT_RETENTION_DAYS, origin: 'default', ...held } : { days: saved.days, origin: 'console', ...held };

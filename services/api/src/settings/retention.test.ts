@@ -44,16 +44,16 @@ describe('the audit retention the console shows', () => {
   const unreadable = () => Promise.reject(new Error('bad row'));
 
   it('shows the default, then a saved value', async () => {
-    await expect(shownRetention(undefined, store(() => Promise.resolve(undefined)))).resolves.toEqual({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true });
-    await expect(shownRetention(undefined, store(held))).resolves.toEqual({ days: 730, origin: 'console', saved: 730, savedUnreadable: false, version: 2, changeable: true });
+    await expect(shownRetention(undefined, store(() => Promise.resolve(undefined)))).resolves.toEqual({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: expect.any(String) });
+    await expect(shownRetention(undefined, store(held))).resolves.toEqual({ days: 730, origin: 'console', saved: 730, savedUnreadable: false, version: 2, changeable: true, asOf: expect.any(String) });
   });
 
   it('shows the variable when it is set, with what is saved or that it cannot be read', async () => {
-    await expect(shownRetention(400, store(held))).resolves.toEqual({ days: 400, origin: 'deployment', saved: 730, savedUnreadable: false, version: 2, changeable: false });
-    await expect(shownRetention(400, store(unreadable))).resolves.toEqual({ days: 400, origin: 'deployment', saved: null, savedUnreadable: true, version: 1, changeable: false });
+    await expect(shownRetention(400, store(held))).resolves.toEqual({ days: 400, origin: 'deployment', saved: 730, savedUnreadable: false, version: 2, changeable: false, asOf: expect.any(String) });
+    await expect(shownRetention(400, store(unreadable))).resolves.toEqual({ days: 400, origin: 'deployment', saved: null, savedUnreadable: true, version: 1, changeable: false, asOf: expect.any(String) });
   });
 
   it('shows no number when the saved value cannot be read and no variable is set', async () => {
-    await expect(shownRetention(undefined, store(unreadable))).resolves.toEqual({ days: null, origin: null, saved: null, savedUnreadable: true, version: 1, changeable: false });
+    await expect(shownRetention(undefined, store(unreadable))).resolves.toEqual({ days: null, origin: null, saved: null, savedUnreadable: true, version: 1, changeable: false, asOf: expect.any(String) });
   });
 });

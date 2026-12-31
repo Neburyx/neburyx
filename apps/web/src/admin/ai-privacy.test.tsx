@@ -1,13 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AdminSetting, AdminSettingsResponse, SettingBlocker, SettingKey } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 
 const admin = me({ identityMode: 'user_based' });
 const setting = (key: SettingKey, reason: SettingBlocker | null = null): AdminSetting => ({ key, on: reason !== 'console' && reason !== 'deployment', available: reason === null, reason, origin: reason === 'deployment' ? 'deployment' : reason === 'console' ? 'console' : 'default', changeable: reason === null || reason === 'console', version: 1, saved: null });
-const kept = (over: Partial<AdminSettingsResponse['retention']> = {}): AdminSettingsResponse['retention'] => ({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, ...over });
+const kept = (over: Partial<AdminSettingsResponse['retention']> = {}): AdminSettingsResponse['retention'] => ({ days: 365, origin: 'default', saved: null, savedUnreadable: false, version: 1, changeable: true, asOf: '2026-12-29T10:00:00.000Z', ...over });
 const settings = (over: Partial<AdminSettingsResponse> = {}): AdminSettingsResponse => ({ items: [setting('features.ask'), setting('features.summary', 'deployment'), setting('features.assistant', 'console')], changes: [], retention: kept(), ...over });
 type Reply = ApiResult<AdminSettingsResponse>;
 const ok = (value = settings()): Reply => ({ ok: true, value });
@@ -233,52 +233,93 @@ describe('the retention card', () => {
   }
   const at = (days: number, version: number) => ok(settings({ retention: kept({ days, version, origin: 'console', saved: days }) }));
 
-  it('saves a longer value at once, on the version read', async () => {
+  const choose = async (days: string) => {
+    await userEvent.selectOptions(await list(), days);
+  };
+  const saveChoice = () => userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  const shorten = () => userEvent.click(screen.getByRole('button', { name: 'Shorten retention' }));
+
+  it('holds a choice until it is saved, and saves a longer one without asking, on the version read', async () => {
     const { sent } = changing([at(365, 2), at(730, 3)], [answered(730, 3)]);
-    await userEvent.selectOptions(await list(), '730');
+    await choose('730');
+    expect(sent).toEqual([]);
+    await saveChoice();
     await waitFor(() => expect(sent).toEqual([{ value: 730, expectedVersion: 2 }]));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(text(await list())).toBe('730 days (minimum 90)');
   });
 
-  it('asks before it shortens, naming the date, and sends nothing on Cancel', async () => {
-    const { sent } = changing([at(365, 2)], []);
-    await userEvent.selectOptions(await list(), '90');
-    const dialog = within(screen.getByRole('dialog', { name: 'Keep audit events for 90 days?' }));
-    const date = new Date(Date.now() - 90 * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-    expect(dialog.getByText(/cannot be brought back/).textContent).toContain(`from before ${date}`);
-    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
-    expect(sent).toEqual([]);
-    expect(text(await list())).toBe('365 days (minimum 90)');
+  it('asks before it shortens, naming a day the next run cannot reach past, and sends nothing on Cancel', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-29T10:00:00.000Z') });
+    try {
+      const { sent } = changing([at(365, 2)], []);
+      await choose('90');
+      await saveChoice();
+      const dialog = within(screen.getByRole('dialog', { name: 'Keep audit events for 90 days?' }));
+      // the run of the next night reaches into 1 October, so the whole of that day is named
+      expect(dialog.getByText(/cannot be brought back/).textContent).toContain('from before 2 October 2026');
+      await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(sent).toEqual([]);
+      expect(document.activeElement).toBe(await list());
+      await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(text(await list())).toBe('365 days (minimum 90)');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('sends a shorter value once it is confirmed', async () => {
-    const { sent } = changing([at(365, 2), at(90, 3)], [answered(90, 3)]);
-    await userEvent.selectOptions(await list(), '90');
-    await userEvent.click(screen.getByRole('button', { name: 'Shorten retention' }));
-    await waitFor(() => expect(sent).toEqual([{ value: 90, expectedVersion: 2 }]));
+  it('sends a shorter value once it is confirmed, and asks again before a retry of it', async () => {
+    const { sent } = changing([at(365, 2)], [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }, answered(90, 3)]);
+    await choose('90');
+    await saveChoice();
+    await shorten();
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again to save the setting' }));
+    expect(sent).toHaveLength(1);
+    await shorten();
+    await waitFor(() => expect(sent).toEqual([{ value: 90, expectedVersion: 2 }, { value: 90, expectedVersion: 2 }]));
+  });
+
+  it('sends what was confirmed with the version it was asked against, whatever is read while the dialog is open', async () => {
+    const { sent } = changing([at(365, 2), at(1825, 3)], [{ ok: false, failure: { code: 'CONFLICT', message: 'Changed.', retryable: false, traceId: 'synthetic' } }]);
+    await choose('90');
+    await saveChoice();
+    await userEvent.click(screen.getByRole('switch', { name: 'Ask', hidden: true }));
+    await shorten();
+    await waitFor(() => expect(sent).toContainEqual({ value: 90, expectedVersion: 2 }));
   });
 
   it('keeps a refused choice, and asks before Save changes sends it when it is shorter than the value read by then', async () => {
     const { sent } = changing([at(365, 2), at(1825, 3), at(730, 4)], [{ ok: false, failure: { code: 'CONFLICT', message: 'Changed.', retryable: false, traceId: 'synthetic' } }, answered(730, 4)]);
-    await userEvent.selectOptions(await list(), '730');
+    await choose('730');
+    await saveChoice();
     expect(screen.queryByRole('dialog')).toBeNull();
     await userEvent.click(await screen.findByRole('button', { name: 'Reload' }));
     await screen.findByText('Your unsaved value · was 1825 days');
     expect(text(await list())).toBe('730 days (minimum 90)');
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await saveChoice();
     expect(sent).toHaveLength(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Shorten retention' }));
+    await shorten();
     await waitFor(() => expect(sent).toEqual([{ value: 730, expectedVersion: 2 }, { value: 730, expectedVersion: 3 }]));
   });
 
-  it('shows the failure of a save with the value still in force, and retries it', async () => {
-    const { sent } = changing([at(365, 2)], [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }, answered(730, 3)]);
-    await userEvent.selectOptions(await list(), '730');
+  it('shows the failure of a save with the value still in force, and reads again when the deployment has pinned it since', async () => {
+    const pinned = ok(settings({ retention: kept({ days: 400, origin: 'deployment', version: 2, changeable: false }) }));
+    const { sent } = changing([at(365, 2), pinned], [{ ok: false, failure: { code: 'CONFLICT', message: 'Pinned.', retryable: false, traceId: 'synthetic', details: { reason: 'setting-pinned' } } }]);
+    await choose('730');
+    await saveChoice();
     expect((await screen.findByRole('alert')).textContent).toContain('Could not save the setting.');
-    expect(text(await list())).toBe('365 days (minimum 90)');
-    await userEvent.click(screen.getByRole('button', { name: 'Try again to save the setting' }));
-    await waitFor(() => expect(sent).toHaveLength(2));
+    await waitFor(async () => expect((await list()).disabled).toBe(true));
+    expect(text(await list())).toBe('400 days (minimum 90)');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('gives up what a save answered when a later read says the saved value cannot be read', async () => {
+    const unreadable = ok(settings({ retention: kept({ days: null, origin: null, savedUnreadable: true, version: 1, changeable: false }) }));
+    changing([at(365, 2), unreadable], [answered(730, 3)]);
+    await choose('730');
+    await saveChoice();
+    expect((await screen.findByRole('alert')).textContent).toContain('cannot be read');
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('lists a change of the retention in days', async () => {

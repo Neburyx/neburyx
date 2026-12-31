@@ -46,7 +46,7 @@ async function changeRetention(deps: SettingsRoutesDeps, request: FastifyRequest
   // answered from the write itself, as for a switch: nothing to write leaves the version the change was made from
   const version = written ?? expectedVersion;
   const saved = version === 1 ? null : value;
-  return { days: value, origin: saved === null ? 'default' : 'console', saved, savedUnreadable: false, version, changeable: true };
+  return { days: value, origin: saved === null ? 'default' : 'console', saved, savedUnreadable: false, version, changeable: true, asOf: new Date().toISOString() };
 }
 
 async function stateNow(deps: SettingsRoutesDeps, key: SettingKey): Promise<AdminSetting> {

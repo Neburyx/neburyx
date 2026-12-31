@@ -60,6 +60,8 @@ export const auditRetentionSettingSchema = z.strictObject({
   /** The version a change is made from: 1 while nothing is saved. */
   version: z.number().int().positive(),
   changeable: z.boolean(),
+  /** The server's time of this answer, from which the page names the day a shorter value reaches back to. */
+  asOf: z.iso.datetime(),
 });
 export type AuditRetentionSetting = z.infer<typeof auditRetentionSettingSchema>;
 

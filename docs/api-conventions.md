@@ -253,20 +253,20 @@ A limit that is not sent keeps what the newest version holds, or, with nothing s
 
 `GET /v1/admin/settings` answers the feature switches of the console and who changed them. It is for a signed-in Administrator, with or without a source grant; anyone else, and a deployment where nobody signs in, gets `ACCESS_DENIED` or `UNAUTHENTICATED` and no setting. It takes no query and is `no-store`. It reads no source.
 
-`items` has one entry for each of `features.ask`, `features.summary` and `features.assistant`: whether it is `on`, whether it is `available` and, if not, the `reason` (`deployment` when the environment switches it off, `no-provider`, `not-configured` when something else it needs is missing, `console`), its `origin` (`default`, `console` or `deployment`), whether it is `changeable`, its `version` (1 while nothing is saved) and the `saved` value. `retention` is the audit retention: `days` in force and its `origin` (`default`, `console` or `deployment`), the `saved` value, `savedUnreadable` when the saved value cannot be read (with no deployment value, `days` and `origin` are then `null`), its `version` and whether it is `changeable`. `changes` holds the 10 latest saved changes of the switches and the retention: key, version, old and new value, the name of the person, and the time; a retention change that cannot be read is left out. The page **AI and privacy** (`/admin/ai-privacy`) shows both.
+`items` has one entry for each of `features.ask`, `features.summary` and `features.assistant`: whether it is `on`, whether it is `available` and, if not, the `reason` (`deployment` when the environment switches it off, `no-provider`, `not-configured` when something else it needs is missing, `console`), its `origin` (`default`, `console` or `deployment`), whether it is `changeable`, its `version` (1 while nothing is saved) and the `saved` value. `retention` is the audit retention: `days` in force and its `origin` (`default`, `console` or `deployment`), the `saved` value, `savedUnreadable` when the saved value cannot be read (with no deployment value, `days` and `origin` are then `null`), its `version` and whether it is `changeable`. `changes` holds the 10 latest saved changes of the switches and the retention: key, version, old and new value, the name of the person, and the time; a retention change that cannot be read is left out. The page **AI and privacy** (`/admin/ai-privacy`) shows all of it.
 
 The case summary switched off stops drafting, reading and copying summary notes; the assistant can still read notes already stored in an investigation.
 
 `PUT /v1/admin/settings/{key}` switches one of the three features on or off. The body is `{ value, expectedVersion }`: `value` is `true` or `false` and `expectedVersion` is the `version` last read. It takes no query and answers the setting as the read gives it. A saved value goes up one version; a `value` the setting already has saves and records nothing. It is for the same people as the read.
 
-`PUT /v1/admin/settings/retention.audit_days` saves the audit retention the same way: `value` is a whole number of days from 90, and the answer is the retention as the read gives it. A shorter value takes effect at the next daily removal ([audit storage](audit-storage.md#retention)); the page asks before it sends one, the API does not. While `NEBURYX_AUDIT_RETENTION_DAYS` is set it answers `CONFLICT`, `setting-pinned`.
+`PUT /v1/admin/settings/retention.audit_days` saves the audit retention the same way: `value` is a whole number of days from 90, and the answer is the retention as the read gives it. A shorter value takes effect at the next daily removal ([audit storage](audit-storage.md#retention)); the page asks before it sends one, the API does not. While `NEBURYX_AUDIT_RETENTION_DAYS` is set it answers `CONFLICT`, `setting-pinned`. Over a saved value that cannot be read it stores nothing and answers `INTERNAL_ERROR`; setting that variable is the way out.
 
 | Refusal | When |
 |---|---|
 | `NOT_FOUND` | no setting has the key |
 | `INVALID_REQUEST` | the body is not `{ value, expectedVersion }`, or there is a query |
 | `CONFLICT`, no reason | the setting has another version by now; read it again |
-| `CONFLICT`, `setting-pinned` | the environment switches the feature off, so the console cannot change it |
+| `CONFLICT`, `setting-pinned` | the environment switches the feature off, or sets the audit retention, so the console cannot change it |
 | `CONFLICT`, `setting-no-provider` | no model provider is set |
 | `CONFLICT`, `setting-not-configured` | the feature needs something else that is not configured |
 | `AUDIT_UNAVAILABLE` | the event could not be written; nothing is changed |

@@ -50,6 +50,8 @@ function changeOf(row: ChangeRow): readonly SettingChange[] {
   const before = row.previous === null ? unsavedOf(row.key) : row.previous;
   const entry = { version: row.version, by: row.display_name, at: row.updated_at.toISOString() };
   if (row.key === AUDIT_RETENTION_KEY) {
+    // only the first change was made from the default: nothing before a later one is a value that cannot be read
+    if (row.previous === null && row.version !== 2) return [];
     const from = auditRetentionValueSchema.safeParse(before);
     const to = auditRetentionValueSchema.safeParse(row.value);
     return from.success && to.success ? [{ ...entry, key: row.key, from: from.data, to: to.data }] : [];

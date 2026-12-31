@@ -15,6 +15,7 @@ import { ChangedElsewhere } from './changed-elsewhere.js';
 import { ModelCard } from './ai-model-card.js';
 import { RetentionCard } from './retention-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
+import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 
 const FEATURES: Readonly<Record<SettingKey, { readonly name: string; readonly about: string }>> = {
   'features.ask': { name: SETTING_NAMES['features.ask'], about: 'Typed questions answered from the source, with citations' },
@@ -214,7 +215,7 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
     return after !== undefined && after.version > item.version ? after : item;
   });
   return (
-    <div className="ai-privacy">
+    <div className="ai-privacy" {...{ [DIALOG_BEHIND_ATTRIBUTE]: '' }}>
       <ModelCard
         settings={items}
         features={<Features items={items} onSaved={(item) => setSaved((held) => ({ ...held, [item.key]: item }))} reload={reload} />}
