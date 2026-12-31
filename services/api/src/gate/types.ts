@@ -339,6 +339,8 @@ export interface GateContext {
   readonly role: ReadRole;
   readonly sourceId: string;
   readonly budgets: Budgets;
+  /** A read of the system that holds no saved answer: it runs under the file's settings and says nothing of what people's reads ask for. */
+  readonly fileSettings?: true;
   readonly allowlist: SourceAllowlist;
   /** What the person's decision hides on the source; absent when nothing is hidden, and for a system read that no person's read caused. */
   readonly restriction?: Restriction;

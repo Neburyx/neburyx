@@ -1,3 +1,4 @@
+import type { SavedLimitsReader } from '../mapping/limits-in-force.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
 import type { ReferenceKeys } from '../reference/keys.js';
@@ -26,6 +27,8 @@ export interface SourceGateOptions {
   readonly schemaReadTally?: SchemaReadTally;
   /** The types each source of the mapping declares, which a decision may restrict; absent, a decision that restricts any type is refused. */
   readonly declaredTypesOf?: DeclaredTypesOf;
+  /** The limits saved for the sources, which reads are held to beside the mapping's. */
+  readonly savedLimits?: SavedLimitsReader;
 }
 
 export interface SourceGate {
@@ -58,6 +61,7 @@ export function createSourceGate(options: SourceGateOptions): SourceGate {
       ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }),
       ...(options.schemaReadTally === undefined ? {} : { schemaReadTally: options.schemaReadTally }),
       ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }),
+      ...(options.savedLimits === undefined ? {} : { savedLimits: options.savedLimits }),
     });
     return { gate, system, indexes, catalog, close: () => executor.close() };
   } catch (error) {

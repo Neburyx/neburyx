@@ -14,6 +14,8 @@ export interface ExecuteCall {
   /** True for a template that keeps the rows streamed before a timeout: the outcome of a timed-out read then carries them. */
   readonly partialOnTimeout?: true;
   readonly timeoutMs: number;
+  /** The slot wait and slots of the source this read is held to; absent, those of its mapping. */
+  readonly slots?: { readonly queueWaitMs: number; readonly sourceConcurrency: number };
   readonly rowLimit: number;
   readonly deadlineAt: number;
   readonly traceId: string;

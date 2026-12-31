@@ -175,6 +175,7 @@ export async function executeRead(
       ...(template.partialOnTimeout === true ? { partialOnTimeout: true as const } : {}),
       accessMode: 'READ',
       timeoutMs: context.budgets.timeoutMs,
+      ...(context.fileSettings === true ? {} : { slots: { queueWaitMs: context.budgets.queueWaitMs, sourceConcurrency: context.budgets.sourceConcurrency } }),
       rowLimit: limit + 1,
       deadlineAt: context.deadlineAt,
       traceId: context.traceId,

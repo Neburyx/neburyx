@@ -45,6 +45,7 @@ import { communitySeams } from './seams/community-seams.js';
 import { privilegedAuditOf } from './seams/seams.js';
 import { fileQueryDepsOf } from './gate/file-query.js';
 import { createSourceGate, type SourceGate, type SourceGateOptions } from './gate/source-gate.js';
+import { createSavedLimitsReader } from './mapping/limits-in-force.js';
 import { SourceGateError } from './gate/allowlist.js';
 import { createReachabilityCache, seedFromStartup } from './source-ping/cache.js';
 import { createPingOutcomeLog } from './source-ping/outcome-log.js';
@@ -535,7 +536,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }), ...(policy === undefined ? {} : { policy }) };
     copyQueue = audit.copyQueue;
     const schemaReadTally = createSchemaReadTally();
-    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesFor(mapping), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
+    const savedLimits = createSavedLimitsReader(identity?.sourceLimits, (traceId) => io.logger.warn({ event: 'gate.saved_limits_unavailable', traceId }, 'saved source limits are unavailable'));
+    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, savedLimits, declaredTypesOf: declaredTypesFor(mapping), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
     const initialGate = sourceGate;
     // in dev mode the gate can be replaced by a reload as the mapping can, so what the app, the checks and the ping hold is a switchable gate; otherwise it is the gate made here
     const switchable = config.dev ? createSwitchableGate(initialGate) : undefined;
@@ -651,7 +653,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           path: config.mappingPath,
           live,
           gate: switchable,
-          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesFor(next), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
+          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, savedLimits, declaredTypesOf: declaredTypesFor(next), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
           recordedRules: (sourceIds) => openedStore.recordedTypeRules(sourceIds),
           syncSources: (sources, condition) => openedStore.syncSources(sources, condition),
           reachability,

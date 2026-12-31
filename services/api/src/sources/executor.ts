@@ -42,20 +42,30 @@ const startNow = (work: () => Promise<void>): Promise<void> => {
   }
 };
 
+/** One driver of a source, made for one set of connection settings, and the reads that still hold a connection of it. */
+interface Pool {
+  readonly sourceId: string;
+  readonly settings: string;
+  readonly driver: SourceDriver;
+  reads: number;
+}
+
 export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecutor {
   const clock = options.clock ?? Date.now;
   const createDriver = options.createDriver ?? neo4jDriverFactory;
   const sources = new Map(options.sources.map((source) => [source.id, source]));
-  const drivers = new Map<string, SourceDriver>();
+  const drivers = new Set<Pool>();
+  /** Per source, the connection settings the newest read asked for. */
+  const newest = new Map<string, string>();
   const pending = new Set<Promise<void>>();
   let closing: Promise<void> | undefined;
 
-  /** Runs a piece of cleanup, bounded by the source's timeout; `now` starts the work in this call and not in the next microtask, for a close that must be asked before the caller goes on. */
-  function cleanUp(source: SourceModel, work: () => Promise<void>, now = false): Promise<void> {
+  /** Runs a piece of cleanup, bounded by a timeout, the source's own unless a read gives its own; `now` starts the work in this call and not in the next microtask, for a close that must be asked before the caller goes on. */
+  function cleanUp(source: SourceModel, work: () => Promise<void>, now = false, timeoutMs = source.budgets.timeoutMs): Promise<void> {
     const run = (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const tooSlow = new Promise<'slow'>((resolve) => {
-        timer = setTimeout(() => resolve('slow'), source.budgets.timeoutMs);
+        timer = setTimeout(() => resolve('slow'), timeoutMs);
       });
       const started = now ? startNow(work) : Promise.resolve().then(work);
       const done = started
@@ -73,18 +83,41 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
     return run;
   }
 
-  function driverFor(source: SourceModel): SourceDriver | undefined {
-    const existing = drivers.get(source.id);
-    if (existing !== undefined) return existing;
+  /** The driver for a read: one per set of settings, so that a read is never ended earlier or let run longer by the settings of another. */
+  function poolFor(source: SourceModel, call: ExecuteCall): Pool | undefined {
+    const queueWaitMs = call.slots?.queueWaitMs ?? source.budgets.queueWaitMs;
+    const timeoutMs = call.slots === undefined ? source.budgets.timeoutMs : call.timeoutMs;
+    // the read slots bound the reads that run; a slot can also have one connection still closing behind the read that holds it, as when the next page of an expansion starts
+    const poolSize = (call.slots?.sourceConcurrency ?? source.budgets.sourceConcurrency) * 2;
+    const settings = settingsFor(queueWaitMs, timeoutMs, call.slots?.sourceConcurrency ?? source.budgets.sourceConcurrency);
+    // a read of the system itself runs under the file's settings and says nothing of what people's reads ask for now
+    if (call.slots !== undefined) newest.set(source.id, settings);
+    const existing = [...drivers].find((pool) => pool.sourceId === source.id && pool.settings === settings);
+    if (existing !== undefined) {
+      retire(source);
+      return existing;
+    }
     const credentials = credentialsOf(source, options.env);
     if (credentials === undefined) {
       options.logger.warn({ event: 'source.credentials_missing', sourceId: source.id }, 'source credentials are not set');
       return undefined;
     }
-    // the read slots bound the reads that run; a slot can also have one connection still closing behind the read that holds it, as when the next page of an expansion starts
-    const driver = createDriver(driverSettingsOf(source, credentials, source.budgets.sourceConcurrency * 2));
-    drivers.set(source.id, driver);
-    return driver;
+    const driver = createDriver(driverSettingsOf({ ...source, budgets: { ...source.budgets, queueWaitMs, timeoutMs } }, credentials, poolSize));
+    const pool: Pool = { sourceId: source.id, settings, driver, reads: 0 };
+    drivers.add(pool);
+    retire(source);
+    return pool;
+  }
+
+  const settingsFor = (queueWaitMs: number, timeoutMs: number, sourceConcurrency: number): string => JSON.stringify([queueWaitMs, timeoutMs, sourceConcurrency * 2]);
+
+  /** Closes the drivers of settings that neither the source's newest read nor the file asks for, once no read holds them. */
+  function retire(source: SourceModel): void {
+    for (const pool of drivers) {
+      if (pool.sourceId !== source.id || pool.reads > 0 || pool.settings === newest.get(source.id) || pool.settings === settingsFor(source.budgets.queueWaitMs, source.budgets.timeoutMs, source.budgets.sourceConcurrency)) continue;
+      drivers.delete(pool);
+      void cleanUp(source, () => pool.driver.close());
+    }
   }
 
   /**
@@ -111,13 +144,19 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
     await session.close();
   }
 
-  function discard(source: SourceModel, driver: SourceDriver): void {
-    if (drivers.get(source.id) === driver) drivers.delete(source.id);
-    void cleanUp(source, () => driver.close());
+  function discard(source: SourceModel, pool: Pool): void {
+    drivers.delete(pool);
+    void cleanUp(source, () => pool.driver.close());
   }
 
-  function read(source: SourceModel, driver: SourceDriver, call: ExecuteCall, remainingMs: number): Promise<ExecuteOutcome> {
+  function read(source: SourceModel, pool: Pool, call: ExecuteCall, remainingMs: number): Promise<ExecuteOutcome> {
+    const { driver } = pool;
     return new Promise<ExecuteOutcome>((resolve, reject) => {
+      pool.reads += 1;
+      const release = (): void => {
+        pool.reads -= 1;
+        retire(source);
+      };
       const rows: Row[] = [];
       let settled = false;
       let guard: ReturnType<typeof setTimeout> | undefined;
@@ -134,9 +173,11 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
         // said before the outcome, so the gate keeps the read's slots until its connection is back and a slot holder does not wait for a connection
         if (toClose !== undefined) {
           // a cancel closes the session at once, with no rollback first: a rollback of a running query does not free the caller (TAS §13), and the session's close stops the query
-          const closed = cancelled ? cleanUp(source, () => toClose.close(), true) : cleanUp(source, () => endRead(source, toClose, toRollBack));
+          const timeoutMs = call.slots === undefined ? source.budgets.timeoutMs : call.timeoutMs;
+          const closed = cancelled ? cleanUp(source, () => toClose.close(), true, timeoutMs) : cleanUp(source, () => endRead(source, toClose, toRollBack), false, timeoutMs);
+          void closed.then(release, release);
           call.onClosed?.(closed);
-        }
+        } else release();
         finish();
       };
       const onAbort = (): void => settle(() => resolve(CANCELLED), true);
@@ -147,7 +188,7 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
           else if (kind === 'unreachable' || kind === 'pool-full') resolve(unavailable(kind));
           else if (kind === 'authentication') {
             options.logger.warn({ event: 'source.sign_in_refused', sourceId: source.id, serverCode: serverCodeOf(error) }, 'source sign-in refused');
-            discard(source, driver);
+            discard(source, pool);
             resolve(unavailable('authentication'));
           } else if (kind === 'database' || kind === 'refused') {
             const serverCode = serverCodeOf(error);
@@ -230,24 +271,24 @@ export function createNeo4jExecutor(options: Neo4jExecutorOptions): Neo4jExecuto
       if (call.signal?.aborted === true) return CANCELLED;
       const remainingMs = call.deadlineAt - clock();
       if (remainingMs <= 0) return TIMEOUT;
-      let driver: SourceDriver | undefined;
+      let pool: Pool | undefined;
       try {
-        driver = driverFor(source);
+        pool = poolFor(source, call);
       } catch (error) {
         options.logger.warn({ event: 'source.read_failed', sourceId: source.id, serverCode: serverCodeOf(error) }, 'source read failed');
         throw new AdapterError('READ_FAILED');
       }
-      if (driver === undefined) return unavailable('credentials');
-      return await read(source, driver, call, remainingMs);
+      if (pool === undefined) return unavailable('credentials');
+      return await read(source, pool, call, remainingMs);
     },
     close() {
       closing ??= (async () => {
         await Promise.all([...pending]);
         const open = [...drivers];
         drivers.clear();
-        const results = await Promise.allSettled(open.map(([, driver]) => driver.close()));
+        const results = await Promise.allSettled(open.map((pool) => pool.driver.close()));
         results.forEach((result, index) => {
-          if (result.status === 'rejected') options.logger.warn({ event: 'source.driver_close_failed', sourceId: open[index]?.[0] }, 'source driver did not close');
+          if (result.status === 'rejected') options.logger.warn({ event: 'source.driver_close_failed', sourceId: open[index]?.sourceId }, 'source driver did not close');
         });
       })();
       return closing;

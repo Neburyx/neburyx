@@ -13,7 +13,10 @@ export interface GateDeps {
   readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'>;
   readonly catalog: TemplateCatalog;
   readonly executor: ReadExecutor;
+  /** The budgets the mapping file gives the source, with no saved limits. */
   readonly budgetsFor: (sourceId: string) => Budgets;
+  /** The budgets a read is held to under the source's saved limits, `unavailable` where they cannot be read, and undefined for a read of the system that holds no answer of them. Absent, nothing is ever saved. */
+  readonly budgetsInForce?: (sourceId: string, read: { readonly system: boolean; readonly traceId: string }) => Promise<Budgets | 'unavailable' | undefined>;
   /** What the gate validates, writes and reads the answer with: the source's mapping without what the restriction hides. */
   readonly allowlistFor: (sourceId: string, restriction?: Restriction) => SourceAllowlist;
   readonly modelFor: (sourceId: string, restriction?: Restriction) => NormalizeModel;

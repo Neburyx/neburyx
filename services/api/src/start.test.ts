@@ -232,7 +232,7 @@ describe('a mode in a build with sign-in code', () => {
     return { ...started, lines, steps, openStore, loads: () => loads, env: { ...DATABASE_ENV, NEBURYX_CONFIG: fileWith(mode), ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV, ...env } };
   }
 
-  // no database is behind these starts, so the check of what one holds is left out
+  // no database is behind these starts, so the check of what one holds is left out, and no source has saved limits
   const identityWith = (more: Partial<ProfileExtension>): (() => Promise<ProfileExtension>) => async () => {
     const real = createIdentityExtension();
     return {
@@ -241,6 +241,7 @@ describe('a mode in a build with sign-in code', () => {
         const stores = real.openStores?.(context);
         return { close: async () => stores?.close() };
       },
+      sourceLimits: () => ({ current: async () => new Map(), versions: async () => [] }),
       ...more,
     };
   };

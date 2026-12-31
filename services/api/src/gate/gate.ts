@@ -6,6 +6,7 @@ import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from 
 import { noteSourceOf } from '../identity/request-sources.js';
 import { sourceDecisionOf } from '../identity/source-decision.js';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
+import { keepingLimits } from '../mapping/limits-in-force.js';
 import { holdDecision } from './one-decision.js';
 import { viewChanged } from './planned-from.js';
 import { isRevealed } from '../masking/reveal-permit.js';
@@ -90,7 +91,7 @@ function refuseAnotherView(request: GateRequest, context: GateContext): void {
 }
 
 async function resolveContext(deps: GateDeps, request: InternalRequest, system: boolean, role: ReadRole, progress: Progress): Promise<GateContext> {
-  const budgets = deps.budgetsFor(request.sourceId);
+  const configured = deps.budgetsFor(request.sourceId);
   const principal = system ? request.principal : await personOfRead(request.principal);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
   const decision = system ? undefined : await decisionFor(deps, { ...request, principal });
@@ -103,6 +104,10 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
   // a person who may reveal is masked until they ask otherwise in so many words and the reveal is on record
   const mayReveal = decision?.allowed === true && decision.mayReveal === true;
   const revealed = decision !== undefined && isRevealed(decision, principal, request.sourceId, request.mask);
+  // a refused read reads nothing, so it asks for no saved limits and is answered as it would be without any
+  const inForce = decision?.allowed === false ? undefined : await deps.budgetsInForce?.(request.sourceId, { system, traceId: request.traceId });
+  if (inForce === 'unavailable') throw new AppError('INTERNAL_ERROR');
+  const budgets = inForce ?? configured;
   return {
     traceId: request.traceId,
     principal,
@@ -110,6 +115,7 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
     role,
     sourceId: request.sourceId,
     budgets,
+    ...(system && inForce === undefined ? { fileSettings: true as const } : {}),
     allowlist: deps.allowlistFor(request.sourceId, restriction),
     ...(restriction === undefined ? {} : { restriction }),
     policyVersion: decision?.allowed === true ? decision.policyVersion : COMMUNITY_POLICY_VERSION,
@@ -400,14 +406,17 @@ async function runManyGate(deps: Runtime, requests: readonly GateRequest[]): Pro
 }
 
 /** The request of the file-query template for a run: the intent and the values as its parameters, and the source's `max_page` as its limit. */
-function fileQueryRequestOf(deps: GateDeps, request: FileQueryRequest): GateRequest {
+async function fileQueryRequestOf(deps: GateDeps, request: FileQueryRequest): Promise<GateRequest> {
+  const configured = deps.budgetsFor(request.sourceId);
+  // limits that cannot be read are refused by the read itself, after the decision on the person
+  const inForce = await deps.budgetsInForce?.(request.sourceId, { system: false, traceId: request.traceId });
   return {
     traceId: request.traceId,
     principal: request.principal,
     sourceId: request.sourceId,
     templateId: FILE_QUERY_ID,
     params: { intent: request.intent, values: request.values },
-    limit: deps.budgetsFor(request.sourceId).maxPage,
+    limit: (inForce === undefined || inForce === 'unavailable' ? configured : inForce).maxPage,
     ...(request.mask === undefined ? {} : { mask: request.mask }),
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   };
@@ -417,12 +426,12 @@ export function createGates(gateDeps: GateDeps): { readonly gate: Gate; readonly
   const deps: Runtime = { ...gateDeps, schemaReads: createSchemaReadReuse(gateDeps.clock, gateDeps.schemaReadReuseMs) };
   return {
     gate: {
-      run: (request) => runGate(deps, request, false, 'data'),
-      runMany: (requests) => runManyGate(deps, requests),
-      fileQuery: async (request) => {
+      run: (request) => keepingLimits(() => runGate(deps, request, false, 'data')),
+      runMany: (requests) => keepingLimits(() => runManyGate(deps, requests)),
+      fileQuery: (request) => keepingLimits(async () => {
         let built: GateRequest;
         try {
-          built = fileQueryRequestOf(deps, request);
+          built = await fileQueryRequestOf(deps, request);
         } catch (error) {
           // building the request (the source's budgets) can fail before any stage runs: the failure is audited like every other failed read, and keeps its own error
           const failure = asAppError(deps, error, 'resolve');
@@ -431,7 +440,7 @@ export function createGates(gateDeps: GateDeps): { readonly gate: Gate; readonly
           throw failure;
         }
         return runGate(deps, built, false, 'data');
-      },
+      }),
     },
     indexes: {
       async read({ plannedFrom, ...request }) {

@@ -21,6 +21,7 @@ export function testSourceGate(mapping: MappingModel, overrides: Partial<Omit<As
     ...(overrides.redact === undefined ? {} : { redact: overrides.redact }),
     ...(overrides.referenceKeys === undefined ? {} : { referenceKeys: overrides.referenceKeys }),
     ...(overrides.fileQueries === undefined ? {} : { fileQueries: overrides.fileQueries }),
+    ...(overrides.savedLimits === undefined ? {} : { savedLimits: overrides.savedLimits }),
     ...(overrides.schemaReadReuseMs === undefined ? {} : { schemaReadReuseMs: overrides.schemaReadReuseMs }),
     ...(overrides.declaredTypesOf === undefined ? {} : { declaredTypesOf: overrides.declaredTypesOf }),
     ...(overrides.schemaReadTally === undefined ? {} : { schemaReadTally: overrides.schemaReadTally }),

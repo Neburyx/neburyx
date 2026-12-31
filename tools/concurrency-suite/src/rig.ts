@@ -4,6 +4,7 @@ import { Agent, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { buildApp, registeredRoutesOf } from '../../../services/api/src/app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
+import type { SavedLimitsReader } from '../../../services/api/src/mapping/limits-in-force.js';
 import { edgeRefSegmentOf, sourceLinkSegmentOf, type AskClassifier, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
 import { DERIVED_EDGE_SUPPORT_ID } from '../../../services/api/src/gate/templates/derived-edge-support.js';
 import { DERIVED_RULE_RUN_ID } from '../../../services/api/src/gate/templates/derived-rule-run.js';
@@ -96,6 +97,8 @@ export interface RigOptions {
   /** The classifier Ask's questions are answered with, for the route `ask`. */
   readonly askClassifier?: AskClassifier;
   readonly summary?: boolean;
+  /** The limits saved for the sources; absent, the mapping's alone. */
+  readonly savedLimits?: SavedLimitsReader;
   /** Wraps the coordinator, for a read that never releases. */
   readonly wrap?: (inner: Coordinator) => Coordinator;
   /** The share of each pool of slots that AI reads may hold; absent, they may hold all of it. */
@@ -209,7 +212,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
     });
   };
   const executor = new TestExecutor((call) => withSchema(() => schemaAnswer(onlineIndexesOf(schemaOf(call.sourceId))), respond)(call));
-  const parts = testSourceGate(mapping, { executor, seams, clock: () => clock.now });
+  const parts = testSourceGate(mapping, { executor, seams, clock: () => clock.now, ...(options.savedLimits === undefined ? {} : { savedLimits: options.savedLimits }) });
   const webRoot = makeWebRoot();
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams: { ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.askClassifier === undefined ? {} : { askClassifier: options.askClassifier }) }, limiter, ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: true }), sourceTester: { run: () => Promise.resolve({ sourceId: SOURCE } as never) } });
   // a Unix socket, not a port: a port a run has just used can be given out again while its old connections are still closing, and a connect to it then stalls
