@@ -112,7 +112,7 @@ export const OVERSIGHT_BANNER = "Oversight · read-only. No entity or relationsh
 export const OVERSIGHT_EMPTY_TITLE = 'No investigation on your granted sources';
 export const OVERSIGHT_EMPTY_TEXT = 'When someone opens an investigation on a source granted to you, it appears here for read-only oversight.';
 export const DELETED_CHIP = 'Deleted';
-export const retentionLine = (days: number): string => `Investigations you delete now stay restorable for ${days} days.`;
+export const retentionLine = (days: number): string => `Investigations you delete now stay restorable for ${days === 1 ? '1 day' : `${days} days`}.`;
 export const DELETED_FOOTNOTE = 'Restoring puts an investigation back as it was, with its named views and notes. Views deleted earlier stay deleted.';
 export const DELETED_TABLE_CAPTION = 'Your deleted investigations, most recently deleted first';
 export const COLUMN_DELETED = 'Deleted (UTC)';

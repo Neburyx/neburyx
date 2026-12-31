@@ -101,8 +101,7 @@ export interface PatternDeletion {
   readonly id: string;
   readonly ownerId: string;
   readonly expectedVersion: number;
-  /** Days from now to the purge: `retention.deleted_investigations_days`. */
-  /** Asked on the delete's own transaction, once the pattern is known to be theirs and unchanged. */
+  /** Days from now to the purge (`retention.deleted_investigations_days`), asked on the delete's own transaction once the pattern is known to be theirs and unchanged. */
   readonly retentionDays: (transaction: AuditTransaction) => Promise<number>;
 }
 

@@ -29,3 +29,25 @@ test('the audit retention is shortened only after it is saved and confirmed, by 
   await expect(save).toBeHidden();
   expect(sent).toEqual([{ value: 90, expectedVersion: 1 }]);
 });
+
+test('the restore window and the export retention are saved from their own rows, without a confirmation', async ({ page, context }) => {
+  await signedInForAiPrivacy(context);
+  const sent: [string, unknown][] = [];
+  await context.route((url) => url.pathname.startsWith('/v1/admin/settings/retention.'), (route) => {
+    const key = new URL(route.request().url()).pathname.split('/').at(-1) ?? '';
+    const body = route.request().postDataJSON() as { value: number };
+    sent.push([key, body]);
+    return route.fulfill({ json: { days: body.value, origin: 'console', saved: body.value, savedUnreadable: false, version: 2, changeable: true } });
+  });
+  await page.goto('/admin/ai-privacy');
+  for (const [name, value] of [['Deleted investigations', '7'], ['Exports', '30']] as const) {
+    await page.getByRole('combobox', { name }).selectOption(value);
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeHidden();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  expect(sent).toEqual([
+    ['retention.deleted_investigations_days', { value: 7, expectedVersion: 1 }],
+    ['retention.exports_days', { value: 30, expectedVersion: 1 }],
+  ]);
+});

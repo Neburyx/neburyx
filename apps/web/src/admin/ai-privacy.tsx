@@ -13,7 +13,7 @@ import { ChangeRow } from './change-list.js';
 import './ai-privacy.css';
 import { ChangedElsewhere } from './changed-elsewhere.js';
 import { ModelCard } from './ai-model-card.js';
-import { DayRetentionRow, DELETED_WORDS, EXPORT_WORDS } from './day-retention-row.js';
+import { DayRetentionRow, DELETED_WORDS, EXPORT_WORDS, daysOf } from './day-retention-row.js';
 import { RetentionCard } from './retention-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
@@ -238,7 +238,7 @@ function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse;
                   <li>
                     {change.key === 'retention.audit_days' || change.key === 'retention.exports_days' || change.key === 'retention.deleted_investigations_days' ? (
                       <>
-                        {SETTING_NAMES[change.key]}: {change.from} days → {change.to} days
+                        {SETTING_NAMES[change.key]}: {daysOf(change.from)} → {daysOf(change.to)}
                       </>
                     ) : (
                       <>

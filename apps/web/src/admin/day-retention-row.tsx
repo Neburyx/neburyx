@@ -6,7 +6,7 @@ import { RETRY_NAMES } from '../failure-copy.js';
 import { ChangedElsewhere } from './changed-elsewhere.js';
 import { useRetentionChoice, UnsavedRetention } from './retention-choice.js';
 
-const daysOf = (days: number): string => (days === 1 ? '1 day' : `${days} days`);
+export const daysOf = (days: number): string => (days === 1 ? '1 day' : `${days} days`);
 
 export interface DayRetentionWords {
   readonly key: DayRetentionKey;

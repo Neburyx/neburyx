@@ -105,8 +105,8 @@ The `retention` block is optional, and so is each key in it. Each of the first t
 <!-- keys: retention -->
 | Key | Required | What it does |
 |---|---|---|
-| `deleted_investigations_days` | no | How many days after a person deletes an investigation it can still be restored. The default is 30 |
-| `exports_days` | no | How many days a file made by an export is kept. The default is 7 |
+| `deleted_investigations_days` | no | How many days after a person deletes an investigation it can still be restored. The default is 30; a value saved on **AI and privacy** is used while the key is left out |
+| `exports_days` | no | How many days a file made by an export is kept. The default is 7; a value saved on **AI and privacy** is used while the key is left out |
 | `evidence_packs_days` | no | How many days a stored evidence pack is kept before a daily task removes it. There is no default: left out, packs are kept for ever |
 
 ### The ai section

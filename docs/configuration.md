@@ -136,7 +136,7 @@ A value that is not a whole number of milliseconds in its range is refused when 
 How long deleted things are kept. The block is optional, and so is each key in it.
 
 ```yaml
-retention:
+# retention:
   # deleted_investigations_days: 30
   # exports_days: 7
   # evidence_packs_days: 730   # no default: left out, evidence packs are kept for ever

@@ -288,7 +288,32 @@ describe('a change of a setting of the console', () => {
     expect(await changeEvents(site)).toEqual([]);
   });
 
-  it('of the export retention is versioned and recorded, and not made without its event or over the file', async () => {
+  it('of a day retention the mapping file sets is refused, and nothing is stored', async () => {
+    const site = await install('user_based', { retention: { exports_days: 7, deleted_investigations_days: 45 } });
+    const admin = await administrator(site);
+    for (const key of ['retention.exports_days', 'retention.deleted_investigations_days']) {
+      const answer = await site.call(admin, { method: 'PUT', url: `${page.url}/${key}`, payload: { value: 90, expectedVersion: 1 } });
+      expect([answer.statusCode, answer.json().error.code, answer.json().error.details.reason], key).toEqual([409, 'CONFLICT', 'setting-pinned']);
+    }
+    expect(await site.sql("SELECT 1 FROM settings WHERE key LIKE 'retention.%'")).toEqual([]);
+    expect(await changeEvents(site)).toEqual([]);
+    const shown = adminSettingsResponseSchema.parse((await site.call(admin, page)).json());
+    expect([shown.exportRetention, shown.deletedRetention]).toMatchObject([{ days: 7, origin: 'deployment', changeable: false }, { days: 45, origin: 'deployment', changeable: false }]);
+  });
+
+  it('gives no number and no audit export while a saved day retention cannot be read', async () => {
+    const site = await install('user_based');
+    const admin = await administrator(site);
+    await site.sql("INSERT INTO settings (key, version, value, updated_by) SELECT k, 2, '0'::jsonb, $1 FROM unnest(ARRAY['retention.exports_days', 'retention.deleted_investigations_days']) k", [admin.userId]);
+    const shown = adminSettingsResponseSchema.parse((await site.call(admin, page)).json());
+    expect([shown.exportRetention, shown.deletedRetention]).toMatchObject([{ days: null, savedUnreadable: true }, { days: null, savedUnreadable: true }]);
+    expect(shown.changes).toEqual([]);
+    const made = await site.call(admin, { method: 'POST', url: '/v1/admin/audit/exports', payload: { from: '2026-01-01T00:00:00.000Z', to: '2026-01-02T00:00:00.000Z' }, headers: { 'idempotency-key': 'retention-unreadable' } });
+    expect([made.statusCode, made.json().error.code]).toEqual([503, 'RETENTION_UNAVAILABLE']);
+    expect(await site.sql('SELECT 1 FROM exports')).toEqual([]);
+  });
+
+  it('of the export retention is versioned and recorded, and not made without its event', async () => {
     const site = await install('user_based');
     const admin = await administrator(site);
     const url = `${page.url}/retention.exports_days`;

@@ -1085,7 +1085,7 @@ export function buildOpenApiDocument(
             '404': { description: 'NOT_FOUND: this server keeps no export files', content: jsonBody('ErrorResponse') },
             '409': { description: 'CONFLICT: the person or their access changed while the file was made; or the key was used with another request, its first call is still running, or the file it made may no longer be downloaded', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR or EXPORT_FAILED', content: jsonBody('ErrorResponse') },
-            '503': { description: 'AUDIT_UNAVAILABLE', content: jsonBody('ErrorResponse') },
+            '503': { description: 'AUDIT_UNAVAILABLE; RETENTION_UNAVAILABLE when the saved export retention cannot be read, so no file was made', content: jsonBody('ErrorResponse') },
           },
         },
       },
@@ -1144,7 +1144,7 @@ export function buildOpenApiDocument(
         get: {
           operationId: 'getAdminSettings',
           summary: 'The console settings, for a signed-in Administrator',
-          description: 'Each AI feature switch with whether it is on, whether the feature is available and why not, where the value comes from (the default, the console or the deployment), whether the console may change it, its version and the saved value; with the 10 latest changes of all settings, newest first. A feature the environment turns off cannot be turned on here. Takes no query parameters. `retention` is the audit retention in force, where it comes from, the saved value and whether it can be changed.',
+          description: 'Each AI feature switch with whether it is on, whether the feature is available and why not, where the value comes from (the default, the console or the deployment), whether the console may change it, its version and the saved value; with the 10 latest changes of all settings, newest first. A feature the environment turns off cannot be turned on here. Takes no query parameters. `retention` is the audit retention in force, where it comes from, the saved value and whether it can be changed; `exportRetention` and `deletedRetention` are the same for the days export files and deleted items are kept, with `days` null while the saved value cannot be read.',
           responses: {
             '200': { description: 'The settings', content: jsonBody('AdminSettingsResponse') },
             '400': { description: 'INVALID_REQUEST', content: jsonBody('ErrorResponse') },
@@ -1160,7 +1160,7 @@ export function buildOpenApiDocument(
         put: {
           operationId: 'putAdminSetting',
           summary: 'Change one console setting, for a signed-in Administrator',
-          description: 'Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; every other key takes `true` or `false` and answers the setting.',
+          description: 'Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; the keys `retention.exports_days` and `retention.deleted_investigations_days` take a whole number of days from 1 to 365 and answer that retention; every other key takes `true` or `false` and answers the setting.',
           parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string', enum: [...SETTING_KEYS, AUDIT_RETENTION_KEY, EXPORT_RETENTION_KEY, DELETED_RETENTION_KEY] } }],
           requestBody: { required: true, content: { 'application/json': { schema: { anyOf: [{ $ref: '#/components/schemas/SettingWriteRequest' }, { $ref: '#/components/schemas/AuditRetentionWriteRequest' }, { $ref: '#/components/schemas/DayRetentionWriteRequest' }] } } } },
           responses: {
@@ -1446,7 +1446,7 @@ export function buildOpenApiDocument(
             '415': { description: 'The body is not JSON', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests', headers: RETRY_AFTER_HEADER, content: jsonBody('ErrorResponse') },
             '500': { description: 'EXPORT_FAILED: the file could not be written', content: jsonBody('ErrorResponse') },
-            '503': { description: 'The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; AUDIT_UNAVAILABLE also when the record of the export could not be kept (a view, a PNG or a table), so no file was made', content: jsonBody('ErrorResponse'), headers: RETRY_AFTER_HEADER },
+            '503': { description: 'The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; AUDIT_UNAVAILABLE also when the record of the export could not be kept (a view, a PNG or a table), so no file was made; RETENTION_UNAVAILABLE when the saved export retention cannot be read, so no file was made', content: jsonBody('ErrorResponse'), headers: RETRY_AFTER_HEADER },
             '504': { description: 'The source did not answer in time (QUERY_TIMEOUT)', content: jsonBody('ErrorResponse') },
           },
         },

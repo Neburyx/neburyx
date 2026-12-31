@@ -142,6 +142,8 @@ export function refusalText(failure: ApiFailure): string {
       return SAVED_COPY.gone;
     case 'ACCESS_DENIED':
       return isRoleRefusal(failure) ? SAVED_COPY.viewerOnly : SAVED_COPY.notAllowed;
+    case 'RETENTION_UNAVAILABLE':
+      return 'The retention setting could not be read, so nothing was deleted. You can try again.';
     case 'AUDIT_UNAVAILABLE':
       return 'The change could not be recorded, so nothing was changed. Try again later.';
     case 'RATE_LIMITED':
