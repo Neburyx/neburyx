@@ -70,7 +70,7 @@ import { createSearchService } from './search/search-service.js';
 import { createInvestigationService } from './investigations/investigation-service.js';
 import { adminAuditExportRequestSchema, adminAuditQuerySchema, adminAuditResponseSchema, adminSourcesQuerySchema, adminSourcesResponseSchema } from '@neburyx/contracts';
 import { adminRow } from './registry/admin-projection.js';
-import { createAuditExport } from './audit/admin-export.js';
+import { createAuditExport, createAuditFileCheck } from './audit/admin-export.js';
 import { createAuditView } from './audit/admin-view.js';
 import { retentionOf } from './mapping/retention.js';
 import { readSavedLimits } from './mapping/limits.js';
@@ -1190,6 +1190,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         declaredTypesOf: options.declaredTypesOf,
         audit: privilegedAuditOf(seams),
         refusalAudit: seams.audit,
+        auditFiles: createAuditFileCheck({ store: options.store, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf }),
         logger: options.logger,
         // the installed summarizer as the extension routes get it: the seams' own first, then the extension's, then the Community one
         summarizer: () => (seams.caseSummarizer !== undefined && seams.caseSummarizer !== communityCaseSummarizer ? seams.caseSummarizer : (options.extension?.caseSummarizer?.() ?? communityCaseSummarizer)),

@@ -91,6 +91,8 @@ export interface ExportStore {
   expireExport(id: string): Promise<boolean>;
   /** The `ready` exports whose expiry has passed by the database's clock. */
   listExpiredExports(): Promise<readonly ExpiredExport[]>;
+  /** Removes the rows of audit exports 30 days past their expiry, once their files are gone. */
+  deleteOldAuditExports(): Promise<number>;
   /** The `pending` rows older than `olderThanMs`. */
   listStalePendingExports(olderThanMs: number): Promise<readonly string[]>;
   /** Which of these file names a row keeps: a `ready` row's storage key, or the ID of a `pending` row, whose file may not be named yet. Only a `pending` row can become `ready`, so no other file is ever named again. */
@@ -222,6 +224,11 @@ export function createExportStore(pool: pg.Pool): ExportStore {
     },
 
     expireExport: (id) => releaseExport(pool, id, ['ready', 'pending'], `UPDATE exports SET status = 'expired', storage_key = NULL WHERE id = $1`, [id]),
+
+    async deleteOldAuditExports() {
+      const result = await pool.query(`DELETE FROM exports WHERE kind = 'audit-csv' AND status IN ('expired', 'failed') AND expires_at <= now() - interval '30 days'`);
+      return result.rowCount ?? 0;
+    },
 
     async listExpiredExports() {
       const result = await pool.query<{ id: string; storage_key: string | null }>(`SELECT id, storage_key FROM exports WHERE status = 'ready' AND expires_at <= now() ORDER BY expires_at, id`);

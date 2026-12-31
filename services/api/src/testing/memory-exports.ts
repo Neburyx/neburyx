@@ -105,6 +105,11 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
       return Promise.resolve(answer);
     },
     expireExport: (id) => Promise.resolve(release(id, ['ready', 'pending'], { status: 'expired' })),
+    deleteOldAuditExports: () => {
+      const old = rows.filter((row) => row.kind === 'audit-csv' && (row.status === 'expired' || row.status === 'failed') && Date.parse(row.expiresAt) <= clock.now - 30 * DAY_MS);
+      for (const row of old) rows.splice(rows.indexOf(row), 1);
+      return Promise.resolve(old.length);
+    },
     listExpiredExports: () => Promise.resolve(rows.filter((row) => row.status === 'ready' && Date.parse(row.expiresAt) <= clock.now).map((row) => ({ id: row.id, storageKey: row.storageKey }))),
     listStalePendingExports: (olderThanMs) => Promise.resolve(rows.filter((row) => row.status === 'pending' && Date.parse(row.createdAt) <= clock.now - olderThanMs).map((row) => row.id)),
     exportFilesKept: (names) => Promise.resolve(names.filter((name) => rows.some((row) => (row.status === 'ready' && row.storageKey === name) || (row.status === 'pending' && row.id === name)))),

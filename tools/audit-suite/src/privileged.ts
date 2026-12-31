@@ -89,11 +89,18 @@ export interface NamedTest {
 }
 
 const identity = (file: string, title: string, holds?: string): NamedTest => ({ file: `services/api/src/identity/${file}.integration.test.ts`, title, ...(holds === undefined ? {} : { holds }) });
+const auditExport = (title: string): NamedTest => ({ file: 'services/api/src/audit/admin-export.integration.test.ts', title });
 const recoveryLink = identity('recovery-link', 'changes nothing and prints no link for a new %s when its event cannot be written', "it.each(['password', 'authenticator'])('changes nothing and prints no link for a new %s");
 const disabledNothing = (row: string) => identity('account-commands', 'changes nothing of %s', row);
 
 /** The events that need no case here, by row and event: a test of their own has the database refuse that event. */
 const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[]>>>> = {
+  'POST /v1/admin/audit/exports': {
+    'audit.export.create': [auditExport('keeps no ready export when the database refuses its event')],
+  },
+  'GET /v1/exports/:id/download': {
+    'audit.export.download': [auditExport('sends no byte of a download when the database refuses its event')],
+  },
   'GET /v1/auth/oidc/callback': {
     'user.role.changed': [identity('sso-sign-in', 'leaves everything as it was when %s cannot be stored', "WHEN (NEW.action = 'user.role.changed')")],
   },

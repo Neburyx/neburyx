@@ -16,7 +16,8 @@ import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
 import { DECLARED, hiddenMapping, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
-import { createAuditExport } from './admin-export.js';
+import { createExportService } from '../exports/export-service.js';
+import { createAuditExport, createAuditFileCheck } from './admin-export.js';
 import { createAuditView } from './admin-view.js';
 import { createAuditStore, type AuditStore } from './store-sink.js';
 
@@ -105,10 +106,11 @@ describe('an export of the audit log against Postgres', () => {
     const [columns, ...lines] = await fileLines();
     expect(columns).toContain('"Timestamp (UTC)"');
     expect(lines.map((line) => [line.split(',')[0], line.split(',')[4], line.split(',')[5]])).toEqual(page.items.map((item) => [`"${new Date(item.at).toISOString()}"`, `"${item.action}"`, `"${item.caseRef ?? ''}"`]));
-    expect(page.items).toHaveLength(5);
+    // the three of the source and the sign-in: the source with no grant and the deleted investigation are left out
+    expect(page.items).toHaveLength(4);
     expect(lines.join()).not.toMatch(/ungranted|CASE-DELETED/);
     expect(record.record.status).toBe('ready');
-    expect(await createdEvents()).toEqual([{ source_id: null, investigation_id: null, detail: { export: { format: 'csv', kind: 'audit-csv', from: TODAY, to: TODAY, rows: 5 } } }]);
+    expect(await createdEvents()).toEqual([{ source_id: null, investigation_id: null, detail: { export: { format: 'csv', kind: 'audit-csv', from: TODAY, to: TODAY, rows: 4 } } }]);
   });
 
   it('makes one export of two calls with one key at once, and lists the event of a repeat', async () => {
@@ -127,6 +129,23 @@ describe('an export of the audit log against Postgres', () => {
     expect(await actions()).not.toContain('request.replay');
   });
 
+  it('still hands out a file after a late event and a rename, and removes the row 30 days after its expiry', async () => {
+    await seed(1);
+    const { record } = await exportOf()();
+    await seed(1);
+    await rows(database.ownerUrl, `UPDATE users SET display_name = 'Renamed' WHERE id = $1`, [OTHER]);
+    const exports = createExportStore(pool);
+    const row = (await exports.readExport(record.id, ADMIN))?.row;
+    const check = createAuditFileCheck({ ...common(), store: store() });
+    expect(row === undefined ? 'no row' : await check(PERSON, row)).toBeUndefined();
+    await rows(database.ownerUrl, `UPDATE exports SET created_at = now() - interval '40 days', expires_at = now() - interval '29 days'`);
+    await exports.expireExport(record.id);
+    expect(await exports.deleteOldAuditExports()).toBe(0);
+    await rows(database.ownerUrl, `UPDATE exports SET expires_at = now() - interval '31 days'`);
+    expect(await exports.deleteOldAuditExports()).toBe(1);
+    expect(await exportRows()).toEqual([]);
+  });
+
   it('keeps no ready export when the database refuses its event', async () => {
     await seed(1);
     await rows(database.ownerUrl, `ALTER TABLE audit_events ADD CONSTRAINT refuse_export CHECK (action <> 'audit.export.create') NOT VALID`);
@@ -137,6 +156,22 @@ describe('an export of the audit log against Postgres', () => {
     }
     expect(await exportRows()).toEqual([{ status: 'failed', storage_key: null }]);
     expect(await createdEvents()).toEqual([]);
+  });
+
+  it('sends no byte of a download when the database refuses its event', async () => {
+    await seed(1);
+    const { record } = await exportOf()();
+    const files = createExportFileStore(directory);
+    // the download of an audit export uses the store, the files, the two sinks and the check of the file, and nothing that reads a source
+    const service = createExportService({ store: createExportStore(pool), files, mapping, audit: audit.sink, refusalAudit: audit.sink, auditFiles: createAuditFileCheck({ ...common(), store: store() }), logger: { warn: () => undefined } } as unknown as Parameters<typeof createExportService>[0]);
+    const download = () => service.download({ traceId: 'trace', principal: PERSON, id: record.id });
+    await rows(database.ownerUrl, `ALTER TABLE audit_events ADD CONSTRAINT refuse_download CHECK (action <> 'audit.export.download') NOT VALID`);
+    try {
+      await expect(download()).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    } finally {
+      await rows(database.ownerUrl, 'ALTER TABLE audit_events DROP CONSTRAINT refuse_download');
+    }
+    expect((await download()).bytes.length).toBeGreaterThan(0);
   });
 
   it('writes a file of exactly the limit and refuses one event more', async () => {

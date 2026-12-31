@@ -19,7 +19,7 @@ interface PurgeStore {
 
 export interface MaintenanceDeps {
   readonly store: PurgeStore & AuditPartitionStore;
-  readonly exports: Pick<ExportStore, 'recordFileCleanup' | 'fileCleanupKeys' | 'fileCleanupAmong' | 'queueFileCleanup' | 'forgetFileCleanup' | 'listExpiredExports' | 'listStalePendingExports' | 'exportFilesKept' | 'expireExport' | 'failExport' | 'deleteStaleIdempotent'>;
+  readonly exports: Pick<ExportStore, 'recordFileCleanup' | 'fileCleanupKeys' | 'fileCleanupAmong' | 'queueFileCleanup' | 'forgetFileCleanup' | 'listExpiredExports' | 'deleteOldAuditExports' | 'listStalePendingExports' | 'exportFilesKept' | 'expireExport' | 'failExport' | 'deleteStaleIdempotent'>;
   readonly files: ExportFileStore;
   readonly audit: AuditSink;
   readonly logger: FastifyBaseLogger;
@@ -121,6 +121,8 @@ export async function expireExports(deps: MaintenanceDeps): Promise<ExpiredExpor
     failed += 1;
     await remove(id);
   }
+  // the rows of audit exports are kept a while past their expiry and then removed: no investigation's purge ever takes them
+  await deps.exports.deleteOldAuditExports();
   const temporaryFiles = await deps.files.sweepTemporary(STALE_EXPORT_MS);
   // the files are listed before the database is asked, and a row is written before its file, so the row of every listed file is there to be seen
   const old = await deps.files.listOlderThan(ORPHAN_FILE_AGE_MS);

@@ -811,6 +811,8 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   const sources = [{ id: 'demo', alias: marked('alias'), state: 'unknown' as const, stateReason: null, lastTestAt: null, synthetic: true }];
   const consoleApp = await appOf({
     exportFiles: idleExportDeps().files,
+    // the export download sits with the routes that need a gate
+    gate: testSourceGate(mapping, { seams }).gate,
     identity: { ...local.identity, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, grants: [] }] }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
     server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
     mapping: { ...mapping, auth: local.auth },
@@ -822,11 +824,15 @@ async function sweepSignIn(webRoot: string): Promise<void> {
     ok(await send(consoleApp, 'GET', '/v1/admin/audit', undefined, { host: 'localhost:8080' }));
     await send(consoleApp, 'GET', `/v1/admin/audit?action=${marked('asked-action')}&actorId=${marked('asked-actor')}&cursor=${marked('cursor')}`, undefined, { host: 'localhost:8080' });
   });
+  let auditExportId = '';
   await scenario('POST /v1/admin/audit/exports', async () => {
     const today = new Date().toISOString().slice(0, 10);
-    ok(await send(consoleApp, 'POST', '/v1/admin/audit/exports', { from: today, to: today }, { host: 'localhost:8080', 'idempotency-key': 'audit-export-key-1' }));
-    await send(consoleApp, 'POST', '/v1/admin/audit/exports', { from: today, to: today, action: marked('asked-action') }, { host: 'localhost:8080', 'idempotency-key': marked('key') });
+    const made = await send(consoleApp, 'POST', '/v1/admin/audit/exports', { from: today, to: today }, { host: 'localhost:8080', 'idempotency-key': 'audit-export-key-1' });
+    ok(made);
+    auditExportId = (JSON.parse(made.body) as { id: string }).id;
+    ok(await send(consoleApp, 'POST', '/v1/admin/audit/exports', { from: today, to: today, action: marked('asked-action') }, { host: 'localhost:8080', 'idempotency-key': marked('key').padEnd(16, 'k') }));
   });
+  await scenario('GET /v1/exports/:id/download', async () => ok(await send(consoleApp, 'GET', `/v1/exports/${auditExportId}/download`, undefined, { host: 'localhost:8080' })));
   await scenario('GET /v1/admin/users', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/users', undefined, { host: 'localhost:8080' })).body).toContain(marked('name')));
   await scenario('GET /v1/admin/policies/limits', async () => ok(await send(consoleApp, 'GET', '/v1/admin/policies/limits?sourceId=demo', undefined, { host: 'localhost:8080' })));
   const credentials = { name: `${MARKER}@example.test`, password: marked('password phrase') };

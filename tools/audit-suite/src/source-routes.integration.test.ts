@@ -25,7 +25,7 @@ import { facetRowOf } from '../../../services/api/src/testing/search-fixtures.js
 import { SERVER_ROW } from '../../../services/api/src/testing/source-tester.js';
 import { expectNothingMarked } from './marked-events.js';
 import { RECORDS_HOST, useMarkedInstallations } from './marked-installations.js';
-import { callsOf, DENIED, durable, expectUnrecorded, proveCall, waitedOn, proveWaits, queued, settled, unsigned, type Call, type Calls } from './route-calls.js';
+import { callsOf, DENIED, durable, expectUnrecorded, proveCall, waitedOn, proveWaits, queued, settled, unsigned, type Call, type Calls, privileged } from './route-calls.js';
 import { documentProblems, eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
@@ -329,6 +329,8 @@ const SEND_UNRECORDED: Call['unrecorded'] = {
   'lookup.outcome success': (answer) => expectUnrecorded(answer, 'lookup.outcome success', { sent: true, dispatched: 'yes' }),
 };
 
+const today = (): string => new Date().toISOString().slice(0, 10);
+
 const INDEXES = durable('source.schema_indexes');
 const times = (count: number, event: Expected): readonly Expected[] => Array.from({ length: count }, () => event);
 
@@ -341,6 +343,15 @@ const CALLS: Calls = {
       }),
     ],
     refusal: [unsigned('GET', '/v1/admin/audit'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/audit'))],
+  },
+  'POST /v1/admin/audit/exports': {
+    success: [
+      signed('with the Administrator role', 201, [privileged('audit.export.create')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return post('/v1/admin/audit/exports', { from: today(), to: today() }, newKey());
+      }),
+    ],
+    refusal: [unsigned('POST', '/v1/admin/audit/exports', {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => post('/v1/admin/audit/exports', { from: today(), to: today() }, newKey()))],
   },
   'GET /v1/admin/sources': {
     success: [

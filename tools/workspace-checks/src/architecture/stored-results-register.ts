@@ -167,6 +167,7 @@ const STORES: Readonly<Record<string, StoreRow>> = {
     home: [`${API}/db/exports-repository.ts`],
     callers: {
       [`${API}/exports/export-service.ts`]: { checks: ['downloadRefusal', 'heldRefusal'] },
+      [`${API}/audit/admin-export.ts`]: { checks: ['stillHeld'] },
       [`${API}/masking/reveal.ts`]: { none: 'takes the source of the record only, to know what a reveal would be of' },
       [`${API}/app.ts`]: { none: 'takes the source of the record only, to decide the request on it' },
     },
@@ -179,6 +180,7 @@ const STORES: Readonly<Record<string, StoreRow>> = {
     home: [`${API}/db/exports-repository.ts`],
     callers: {
       [`${API}/exports/idempotency.ts`]: { passesOn: 'runOnce', checks: ['stillReadable', 'shownUnderRestriction'] },
+      [`${API}/audit/admin-export.ts`]: { checks: ['stillSo'] },
       [`${API}/app.ts`]: { checks: ['storedElementsShown', 'storedRunShown'] },
       [`${API}/profile/mount.ts`]: { checks: ['stillShown'] },
     },

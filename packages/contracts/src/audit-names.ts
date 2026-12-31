@@ -47,6 +47,8 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'assistant.turn.part': 'Showed assistant step',
   'assistant.turn.step': 'Assistant step',
   'assistant.view': 'Assistant answer from view',
+  'audit.export.create': 'Exported audit log',
+  'audit.export.download': 'Downloaded audit export',
   'audit.list': 'Read audit log',
   'audit.partition.drop': 'Removed old audit events',
   'audit.pattern_events.purge': 'Removed old pattern events',
@@ -167,8 +169,6 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
 export const actionName = (action: string): string => (Object.hasOwn(ACTION_NAMES, action) ? (ACTION_NAMES[action] ?? action) : action);
 
 export const AUDIT_ROLE_NAMES = { administrator: 'Administrator', investigator: 'Investigator', viewer: 'Viewer', system: 'System' } as const;
-
-export const AUDIT_RESULT_NAMES = { success: 'Success', denied: 'Denied', refused: 'Refused', partial: 'Partial', failed: 'Failed' } as const;
 
 /** What kind of thing an event names. */
 export const AUDIT_RESOURCE_NAMES: Readonly<Record<string, string>> = {

@@ -287,7 +287,21 @@ const CALLS: Calls = {
     ],
   },
   'GET /v1/exports/:id/download': {
-    success: [own('by its owner', 200, [privileged('export.download')], exportDownload, holds(MARKED_PROPERTY))],
+    success: [
+      own('by its owner', 200, [privileged('export.download')], exportDownload, holds(MARKED_PROPERTY)),
+      {
+        what: 'of the audit log, by the Administrator who made it',
+        arrange: async (app) => {
+          const world: World = { app, session: await app.signIn(app.people.first) };
+          await app.sql(`UPDATE users SET role = 'administrator' WHERE id = $1`, [world.session.userId]);
+          const today = new Date().toISOString().slice(0, 10);
+          const made = await ok(world, { method: 'POST', url: '/v1/admin/audit/exports', headers: { 'idempotency-key': 'audit-export-download' }, payload: { from: today, to: today } });
+          return () => app.call(world.session, { method: 'GET', url: `/v1/exports/${(made.json() as { readonly id: string }).id}/download` });
+        },
+        status: 200,
+        events: [privileged('audit.export.download')],
+      },
+    ],
     refusal: [
       another(exportDownload),
       lost(exportDownload, [queued('export.download', 'denied')], 403),

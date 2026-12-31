@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { Principal } from '../seams/seams.js';
+import type { AuditEvent, Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
+import { testSourceGate } from '../testing/source-gate.js';
 import { idleExportDeps } from '../testing/export-deps.js';
 import { DECLARED, hiddenMapping, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 import { PROVED, sessionGuard } from '../testing/session-guard.js';
@@ -157,5 +158,85 @@ describe('POST /v1/admin/audit/exports', () => {
   ] as const)('refuses %s', async (_name, body, headers) => {
     const { result } = await post('administrator', body, headers);
     expect(result.statusCode, result.body).toBe(400);
+  });
+});
+
+describe('GET an export of the audit log', () => {
+  /** One application kept over the requests, with the person and the audit writer as the case sets them. */
+  async function started() {
+    const webRoot = makeWebRoot();
+    const mapping = hiddenMapping({ uri: 'neo4j+s://graph.example.test:7687' }, { mode: 'user_based' });
+    const state = { principal: actor as Principal, events: [] as AuditEvent[], refuse: undefined as string | undefined };
+    const seams = communitySeams();
+    const record = async (event: AuditEvent): Promise<void> => {
+      if (event.action === state.refuse) throw new Error('not stored');
+      state.events.push(event);
+    };
+    const whole = { ...seams, principals: { resolve: async () => state.principal, current: async () => state.principal, again: async () => state.principal }, policy: createRolePolicy(), audit: { record }, readAudit: { record } };
+    const store = memoryStoreWith({ sources: [] });
+    const exportDeps = idleExportDeps();
+    const app = await buildApp({ ...sessionGuard(), store: { ...store, listTrailEvents: () => Promise.resolve([]), liveInvestigations: () => Promise.resolve([]) }, exportFiles: exportDeps.files, gate: testSourceGate(mapping, { seams: whole }).gate, mapping, webRoot, logger: createLogger({ write: () => undefined }), seams: whole });
+    const made = await app.inject({ method: 'POST', url: '/v1/admin/audit/exports', headers: { ...HEADERS, 'idempotency-key': 'audit-export-key-1' }, payload: { from: '2026-03-01', to: '2026-03-02' } });
+    expect(made.statusCode, made.body).toBe(201);
+    const { id } = made.json() as { readonly id: string };
+    const get = (suffix = '') => app.inject({ method: 'GET', url: `/v1/exports/${id}${suffix}`, headers: HEADERS });
+    const close = async (): Promise<void> => {
+      await app.close();
+      rmSync(webRoot, { recursive: true, force: true });
+    };
+    return { get, close, state, id };
+  }
+
+  it('gives the maker the record and the bytes, with an event before the bytes', async () => {
+    const { get, close, state } = await started();
+    try {
+      expect((await get()).json()).toMatchObject({ status: 'ready', format: 'csv' });
+      const file = await get('/download');
+      expect(file.statusCode, file.body).toBe(200);
+      expect(file.headers).toMatchObject({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': expect.stringMatching(/^attachment; filename="neburyx-audit-\d{8}T\d{6}Z\.csv"$/) });
+      expect(file.body).toContain('audit log export');
+      expect(state.events.at(-1)).toMatchObject({ action: 'audit.export.download', result: 'success', detail: { export: { format: 'csv', kind: 'audit-csv' } } });
+      expect(state.events.at(-1)?.sourceId).toBeUndefined();
+    } finally {
+      await close();
+    }
+  });
+
+  it('sends nothing when the event of the download cannot be written', async () => {
+    const { get, close, state } = await started();
+    try {
+      state.refuse = 'audit.export.download';
+      const file = await get('/download');
+      expect(file.statusCode, file.body).toBe(503);
+      expect(file.body).not.toContain('audit log export');
+    } finally {
+      await close();
+    }
+  });
+
+  it.each(['', '/download'])('refuses%s once the access differs, and the file is gone for the person as they were too', async (suffix) => {
+    const { get, close, state } = await started();
+    try {
+      state.principal = { ...actor, grantsVersion: 2, grants: [] };
+      const refused = await get(suffix);
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.json()).toMatchObject({ error: { details: { reason: 'access-changed' } } });
+      expect(state.events.at(-1)).toMatchObject({ action: 'audit.export.download', result: 'denied' });
+      state.principal = actor;
+      // only a download drops the file
+      expect((await get('/download')).statusCode).toBe(suffix === '' ? 200 : 404);
+    } finally {
+      await close();
+    }
+  });
+
+  it('answers another person as for an id there is none of', async () => {
+    const { get, close, state } = await started();
+    try {
+      state.principal = { ...actor, id: '0192f000-0000-7000-8000-00000000000a' };
+      expect([(await get()).statusCode, (await get('/download')).statusCode]).toEqual([404, 404]);
+    } finally {
+      await close();
+    }
   });
 });

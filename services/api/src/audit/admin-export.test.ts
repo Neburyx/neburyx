@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { TransactionNotCommittedError } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterEach, describe, expect, it } from 'vitest';
+import { UnrecordedRules } from '../errors.js';
 import type { StoredAuditView } from '../db/audit-view-repository.js';
 import { createExportFileStore } from '../exports/store.js';
 import type { AuditEvent, Principal } from '../seams/seams.js';
@@ -9,7 +10,8 @@ import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { makeExportDirectory } from '../testing/export-directory.js';
 import { DECLARED, hiddenMapping, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 import { memoryExports } from '../testing/memory-exports.js';
-import { createAuditExport } from './admin-export.js';
+import { createExportService } from '../exports/export-service.js';
+import { createAuditExport, createAuditFileCheck } from './admin-export.js';
 
 const ADMIN: Principal = { ...LOCAL_IDENTITY.principal, id: '0192f000-0000-7000-8000-000000000001', displayName: 'Avery Admin', role: 'administrator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
 const CASE = '0192f000-0000-7000-8000-000000000101';
@@ -32,6 +34,10 @@ interface Options {
   /** Runs once the event of the export is written, before the commit. */
   readonly afterEvent?: (state: { live: { id: string; sourceId: string }[]; hidden: string[] }) => void;
   readonly commit?: 'rolled back';
+  /** The process may not serve the source by its rules. */
+  readonly unrecorded?: boolean;
+  /** The first answer saved for the key fails. */
+  readonly keyFailsOnce?: boolean;
 }
 
 function rig(options: Options = {}) {
@@ -42,6 +48,7 @@ function rig(options: Options = {}) {
   const events: AuditEvent[] = [];
   const state = { live: [{ id: CASE, sourceId: 'demo' }], hidden: [] as string[] };
   const roles = createRolePolicy();
+  let saves = 0;
   const create = createAuditExport({
     store: {
       ...exports,
@@ -53,10 +60,11 @@ function rig(options: Options = {}) {
       listTrailEvents: (query) => Promise.resolve((options.rows ?? [stored()]).slice(0, query.limit)),
       listTrailChoices: () => Promise.resolve({ actors: [], actions: [] }),
       liveInvestigations: () => Promise.resolve(state.live),
+      finishIdempotent: (...args: Parameters<typeof exports.finishIdempotent>) => ((saves += 1) === 1 && options.keyFailsOnce === true ? Promise.reject(new Error('not saved')) : exports.finishIdempotent(...args)),
     },
     files: createExportFileStore(directory),
     mapping,
-    declaredTypesOf: (id) => ({ ...DECLARED(id), ruleDigestOf: ruleDigestForTest, confirmRules: () => Promise.resolve() }),
+    declaredTypesOf: (id) => ({ ...DECLARED(id), ruleDigestOf: ruleDigestForTest, confirmRules: () => (options.unrecorded === true ? Promise.reject(new UnrecordedRules()) : Promise.resolve()) }),
     policy: {
       ...roles,
       decideSource: async (request) => {
@@ -111,8 +119,8 @@ describe('the CSV file of the audit log', () => {
     const { run, fileText, events } = rig({ rows: [stored({ actorName: '=2+2', caseRef: 'A, "quoted"' }), stored({ actorName: 'Line\nbreak', action: 'auth.signin', sourceId: null, caseRef: null, actorRole: null, investigations: [] })] });
     await run({ actorId: ADMIN.id, action: 'graph.expand', result: 'success' });
     const text = await fileText();
-    expect(text).toContain(quoted('2026-03-02T05:33:22.123Z', "'=2+2", 'Administrator', 'Expanded graph', 'graph.expand', 'A, "quoted"', 'demo', '', '', 'Success'));
-    expect(text).toContain(quoted('2026-03-02T05:33:22.123Z', 'Line\nbreak', 'No role', 'Sign-in', 'auth.signin', '', '', '', '', 'Success'));
+    expect(text).toContain(quoted('2026-03-02T05:33:22.123Z', "'=2+2", 'Administrator', 'Expanded graph', 'graph.expand', 'A, "quoted"', 'demo', '', '', 'success'));
+    expect(text).toContain(quoted('2026-03-02T05:33:22.123Z', 'Line\nbreak', 'No role', 'Sign-in', 'auth.signin', '', '', '', '', 'success'));
     expect(text).toContain(quoted('# action: Expanded graph (graph.expand)'));
     expect(events[0]?.detail).toEqual({ export: { format: 'csv', kind: 'audit-csv', from: TODAY, to: TODAY, actorId: ADMIN.id, action: 'graph.expand', result: 'success', rows: 2 } });
   });
@@ -156,10 +164,25 @@ describe('the CSV file of the audit log', () => {
     expectNothingKept(state);
   });
 
+  it('makes no file where the rules of a source cannot be told', async () => {
+    const state = rig({ unrecorded: true });
+    await expect(state.run()).rejects.toMatchObject({ code: 'CONFLICT' });
+    expectNothingKept(state);
+  });
+
   it('keeps nothing when the person changed while the file was made', async () => {
     const state = rig();
     await expect(state.run({}, () => Promise.reject(new Error('changed')))).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
     expectNothingKept(state);
+  });
+});
+
+describe('what an audit export keeps of its request', () => {
+  it('records a filter for an action only where it is the code of a known one', async () => {
+    const { run, events } = rig();
+    await run({ action: 'graph.expand' });
+    await run({ action: 'Jane Example 555-0100' });
+    expect(events.map((event) => event.detail?.export?.action)).toEqual(['graph.expand', 'unrecognized']);
   });
 });
 
@@ -204,10 +227,121 @@ describe('a repeated create of an audit export', () => {
     await expect(call(KEY)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
   });
 
+  it('keeps the answer for the key when saving it fails once', async () => {
+    const { call, exports } = rig({ keyFailsOnce: true });
+    const first = await call(KEY);
+    expect(await call(KEY)).toEqual({ record: first.record, replayed: true });
+    expect(exports.rows).toHaveLength(1);
+  });
+
   it('frees the key of a call that made nothing', async () => {
     const { call, exports } = rig();
     await expect(call(KEY, {}, () => Promise.reject(new Error('changed')))).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
     expect((await call(KEY)).replayed).toBe(false);
     expect(exports.rows.map((row) => row.status)).toEqual(['failed', 'ready']);
+  });
+});
+
+describe('the download of an audit export', () => {
+  const held = async () => {
+    const made = rig();
+    await made.run();
+    const [row] = made.exports.rows;
+    if (row === undefined) throw new Error('no export');
+    return { ...made, row };
+  };
+  const check = (made: Awaited<ReturnType<typeof held>>, principal: Principal = ADMIN, options: { readonly unrecorded?: boolean } = {}) =>
+    createAuditFileCheck({
+      store: { liveInvestigations: () => Promise.resolve(made.state.live) },
+      mapping,
+      declaredTypesOf: (id) => ({ ...DECLARED(id), ruleDigestOf: ruleDigestForTest, confirmRules: () => (options.unrecorded === true ? Promise.reject(new UnrecordedRules()) : Promise.resolve()) }),
+      policy: {
+        ...createRolePolicy(),
+        decideSource: async (request) => {
+          const answer = await createRolePolicy().decideSource?.(request);
+          if (answer === undefined) throw new Error('expected a decision');
+          return answer.allowed ? { ...answer, restrictedEntityTypes: [...made.state.hidden] } : answer;
+        },
+      },
+    })(principal, made.row);
+  const gone = { reason: 'access-changed', keepsFile: false, result: 'denied' };
+
+  it('is allowed while nothing that decided the file has changed, a renamed person included', async () => {
+    const made = await held();
+    expect(await check(made)).toBeUndefined();
+    expect(await check(made, { ...ADMIN, displayName: 'Another Name' })).toBeUndefined();
+  });
+
+  it.each([
+    ['the role is lost', { ...ADMIN, role: 'investigator' as const }],
+    ['a grant is removed', { ...ADMIN, grantsVersion: 2, grants: [] }],
+  ])('is refused and the file dropped where %s', async (_name, principal) => {
+    expect(await check(await held(), principal)).toEqual(gone);
+  });
+
+  it.each([
+    ['a type is hidden since', (state: { hidden: string[] }) => void state.hidden.push('vault')],
+    ['an investigation is deleted or purged', (state: { live: unknown[] }) => void state.live.splice(0)],
+    ['an investigation moved to another source', (state: { live: { id: string; sourceId: string }[] }) => void state.live.splice(0, 1, { id: CASE, sourceId: 'second' })],
+  ])('is refused and the file dropped where %s', async (_name, change) => {
+    const made = await held();
+    change(made.state);
+    expect(await check(made)).toEqual(gone);
+  });
+
+  it('keeps the file and hands out nothing where the rules of a source cannot be told', async () => {
+    expect(await check(await held(), ADMIN, { unrecorded: true })).toEqual({ reason: 'access-changed', keepsFile: true, result: 'refused' });
+  });
+});
+
+describe('the download of an audit export while something changes', () => {
+  interface During {
+    /** Runs while the event of the download is written. */
+    readonly event?: (made: ReturnType<typeof rig>) => void;
+    readonly stillAllowed?: () => Promise<boolean>;
+    readonly masked?: boolean;
+    readonly fails?: boolean;
+  }
+  const download = async (during: During = {}) => {
+    const made = rig();
+    await made.run();
+    const roles = createRolePolicy();
+    const service = createExportService({
+      store: made.exports, files: createExportFileStore(made.directory), mapping,
+      audit: { record: () => { during.event?.(made); return Promise.resolve(); } },
+      refusalAudit: { record: () => Promise.resolve() },
+      auditFiles: createAuditFileCheck({
+        store: { liveInvestigations: () => (during.fails === true ? Promise.reject(new Error('database')) : Promise.resolve(made.state.live)) },
+        mapping,
+        // a property of the source marked as personal since the file was made
+        declaredTypesOf: (id) => ({ ...DECLARED(id), ruleDigestOf: ruleDigestForTest, confirmRules: () => Promise.resolve(), ...(during.masked === true ? { personalMarks: { digestOf: () => 'marked-since' } } : {}) }),
+        policy: roles,
+      }),
+      logger: { warn: () => undefined },
+    } as unknown as Parameters<typeof createExportService>[0]);
+    const id = made.exports.rows[0]?.id ?? '';
+    const sent = service.download({ traceId: 'trace', principal: ADMIN, id, ...(during.stillAllowed === undefined ? {} : { stillAllowed: during.stillAllowed }) });
+    return { sent, row: () => made.exports.rows[0]?.status };
+  };
+  const refused = { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } };
+
+  it('sends the file while nothing changes', async () => {
+    expect((await (await download()).sent).bytes.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['an investigation of the file goes while the event is written', { event: (made: ReturnType<typeof rig>) => void made.state.live.splice(0) }, 'expired'],
+    ['a masking rule changed', { masked: true }, 'expired'],
+    ['the person was disabled or signed out', { stillAllowed: () => Promise.resolve(false) }, 'ready'],
+  ] as const)('sends nothing where %s', async (_name, during, status) => {
+    const { sent, row } = await download(during);
+    await expect(sent).rejects.toMatchObject(refused);
+    expect(row()).toBe(status);
+  });
+
+  it('sends nothing and keeps the file where the check cannot be made', async () => {
+    const { sent, row } = await download({ fails: true });
+    await expect(sent).rejects.toThrow('database');
+    expect(row()).toBe('ready');
   });
 });

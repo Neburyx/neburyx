@@ -37,6 +37,7 @@ export const ROUTE_GROUPS = {
     calls: 'source-routes.integration.test.ts',
     rows: [
       'GET /v1/admin/audit',
+      'POST /v1/admin/audit/exports',
       'GET /v1/admin/sources',
       'GET /v1/admin/users',
       'GET /v1/admin/policies/limits',
