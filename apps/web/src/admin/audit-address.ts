@@ -8,7 +8,8 @@ type Narrowing = Pick<AdminAuditFilters, 'from' | 'to' | 'action' | 'result'>;
 /** The address of the Audit log showing these days, action and status. */
 export const auditAddress = (narrowing: Narrowing): string => `${ADMIN_AUDIT_PATH}?${new URLSearchParams(Object.entries(narrowing)).toString()}`;
 
-const isDay = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text);
+// the years the server reads as a day
+const isDay = (text: string) => /^(19[7-9]\d|[2-9]\d{3})-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text);
 
 /** What an address asks the Audit log to show. One that cannot be read in every part asks for nothing: today, unfiltered. */
 export function narrowingOfAddress(search: string): Narrowing {

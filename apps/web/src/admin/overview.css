@@ -72,6 +72,32 @@
   background: var(--color-surface);
 }
 
+.overview-panel h2 {
+  font-size: var(--font-size-dialog-title);
+}
+
+/* as the design draws them: the rows' links are not underlined until pointed at, and a change reads as text */
+.overview-panel a {
+  text-decoration: none;
+}
+
+.overview-panel a:hover {
+  text-decoration: underline;
+}
+
+.overview-change a {
+  color: inherit;
+}
+
+.overview-change time {
+  color: var(--color-text-muted);
+}
+
+.overview-panel .overview-notice-pill {
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
+}
+
 .overview-quiet {
   margin: 0;
   color: var(--color-text-muted);
@@ -115,6 +141,7 @@
 }
 
 .overview-months {
+  color: var(--color-text-muted);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);

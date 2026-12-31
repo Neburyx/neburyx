@@ -55,7 +55,7 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     }
   }
 
-  const users = await part('users', async (): Promise<OverviewUsers> => {
+  const usersRead = part('users', async (): Promise<OverviewUsers> => {
     if (deps.directory === undefined) throw new Error('no user directory');
     const activeSince = new Date(deps.clock() - ADMIN_OVERVIEW_ACTIVE_DAYS * DAY_MS).toISOString();
     const read = await deps.directory({ after: undefined, limit: 0, readable: [], activeSince, timeoutMs });
@@ -69,31 +69,31 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
   const rangeOf = async (since: number, before: number) => ({ ...seenUnder(await scopeNow()), since: new Date(since).toISOString(), before: new Date(before).toISOString() });
 
-  const readsToday = await part('reads', async (): Promise<number> => (await deps.store.countTrail({ ...(await rangeOf(today, today + DAY_MS)), actions: READ_ACTIONS, results: ['success', 'partial'], timeoutMs })).requests);
+  const readsTodayRead = part('reads', async (): Promise<number> => (await deps.store.countTrail({ ...(await rangeOf(today, today + DAY_MS)), actions: READ_ACTIONS, results: ['success', 'partial'], peopleOnly: true, timeoutMs })).requests);
 
-  const denied = await part('denied', async (): Promise<OverviewDenied> => {
+  const deniedRead = part('denied', async (): Promise<OverviewDenied> => {
     // an event stored this millisecond is inside the last day
     const range = await rangeOf(now - DAY_MS, now + 1);
     const { events } = await deps.store.countTrail({ ...range, results: ['denied'], timeoutMs });
-    const [newest] = await deps.store.listTrailEvents({ ...range, result: 'denied', after: undefined, limit: 1 });
+    const [newest] = await deps.store.listTrailEvents({ ...range, result: 'denied', after: undefined, limit: 1, timeoutMs });
     if (newest === undefined) return { count: events, last: null };
     const { role, action, at } = auditEventOf(deps.mapping, newest, await scopeNow());
     return { count: events, last: { role, action, at } };
   });
 
-  const recentChanges = await part('changes', async (): Promise<AdminAuditEvent[]> => {
+  const recentChangesRead = part('changes', async (): Promise<AdminAuditEvent[]> => {
     // the days the Audit log can show at once, so that each change can be opened there
     const range = await rangeOf(today - (ADMIN_AUDIT_MAX_DAYS - 1) * DAY_MS, today + DAY_MS);
-    const found = await deps.store.listTrailEvents({ ...range, actions: CHANGE_ACTIONS, result: 'success', after: undefined, limit: ADMIN_OVERVIEW_CHANGES });
+    const found = await deps.store.listTrailEvents({ ...range, actions: CHANGE_ACTIONS, result: 'success', after: undefined, limit: ADMIN_OVERVIEW_CHANGES, timeoutMs });
     const seen = await scopeNow();
     return found.map((row) => auditEventOf(deps.mapping, row, seen));
   });
 
-  const emergencySignIns = await part('emergency-sign-ins', async (): Promise<OverviewEmergencySignIns> => {
+  const emergencySignInsRead = part('emergency-sign-ins', async (): Promise<OverviewEmergencySignIns> => {
     // the whole retained history: an old sign-in with the emergency account is no less one to have noticed
     const range = await rangeOf(0, now + DAY_MS);
     const months = await deps.store.listTrailMonths({ ...range, actions: [EMERGENCY_SIGN_IN], results: ['success'], timeoutMs });
-    const [newest] = await deps.store.listTrailEvents({ ...range, action: EMERGENCY_SIGN_IN, result: 'success', after: undefined, limit: 1 });
+    const [newest] = await deps.store.listTrailEvents({ ...range, action: EMERGENCY_SIGN_IN, result: 'success', after: undefined, limit: 1, timeoutMs });
     if (newest === undefined) return { newest: null, months: [] };
     const { at, details } = auditEventOf(deps.mapping, newest, await scopeNow());
     const address = details.find((detail) => detail.field === 'clientAddress')?.value;
@@ -101,6 +101,8 @@ export async function adminOverview(deps: Deps, { principal, traceId, confirm }:
     return { newest: { at, clientAddress: typeof address === 'string' ? address : null }, months: more ? months.map(({ month }) => month) : [] };
   });
 
+  // the parts are read together: the whole answer takes no longer than the slowest, well within what a browser waits
+  const [users, readsToday, denied, recentChanges, emergencySignIns] = await Promise.all([usersRead, readsTodayRead, deniedRead, recentChangesRead, emergencySignInsRead]);
   const answer = adminOverviewResponseSchema.parse({ users, readsToday, denied, recentChanges, emergencySignIns });
   await confirm();
   if (scope !== undefined) {

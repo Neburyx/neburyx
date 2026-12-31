@@ -28,7 +28,7 @@ test('opens Overview by keyboard, reads source health and shows a retry if that 
   await expect(page.getByRole('region', { name: 'Reads today' })).toContainText('1,284');
   await expect(page.getByRole('region', { name: 'Access denied · 24 h' })).toContainText('Last: Viewer · Exported evidence · 09:12 UTC');
   const changes = page.getByRole('region', { name: 'Recent changes' });
-  await expect(changes.getByRole('link', { name: 'Invited Jordan Pike' })).toHaveAttribute('href', '/admin/audit?from=2026-03-02&to=2026-03-02&action=user.invite&result=success');
+  await expect(changes.getByRole('link', { name: 'Account · Jordan Pike · disabled' })).toHaveAttribute('href', '/admin/audit?from=2026-03-02&to=2026-03-02&action=user.disable&result=success');
   const attention = page.getByRole('region', { name: 'Needs attention' });
   await expect(attention).toContainText('2 Mar 2026 07:02 UTC · from 192.0.2.7');
   await expect(attention.getByRole('link', { name: 'Nov 2025' })).toBeVisible();

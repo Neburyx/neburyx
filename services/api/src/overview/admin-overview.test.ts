@@ -127,6 +127,33 @@ describe('the overview of the console', () => {
     expect(answer.json()).toMatchObject({ readsToday: 0, recentChanges: null, emergencySignIns: null });
   });
 
+  it('answers within one part\u2019s time when every part hangs, so a browser still gets what it can', async () => {
+    vi.useFakeTimers();
+    try {
+      const never = () => new Promise<never>(() => undefined);
+      const pending = adminOverview(
+        { directory: never, store: { ...memoryStoreWith({ sources: [] }), countTrail: never, listTrailEvents: never, listTrailMonths: never }, mapping: hiddenMapping(undefined, { mode: 'user_based' }), policy: createRolePolicy(), audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => 0 },
+        { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
+      );
+      await vi.advanceTimersByTimeAsync(OVERVIEW_PART_TIMEOUT_MS);
+      await expect(pending).resolves.toEqual({ users: null, readsToday: null, denied: null, recentChanges: null, emergencySignIns: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts reads from UTC midnight and refusals from exactly 24 hours before now', async () => {
+    const asked: { since: string; before: string; results: readonly string[] }[] = [];
+    await adminOverview(
+      { directory: undefined, store: { ...memoryStoreWith({ sources: [] }), countTrail: async (query) => { asked.push(query); return { events: 0, requests: 0 }; } }, mapping: hiddenMapping(undefined, { mode: 'user_based' }), policy: createRolePolicy(), audit: { record: async () => undefined }, logger: { warn: () => undefined }, clock: () => Date.parse('2026-03-02T10:15:30.500Z') },
+      { principal: ADMIN, traceId: 'tr-1', confirm: async () => undefined },
+    );
+    expect(asked.map(({ since, before, results }) => [since, before, results])).toEqual([
+      ['2026-03-02T00:00:00.000Z', '2026-03-03T00:00:00.000Z', ['success', 'partial']],
+      ['2026-03-01T10:15:30.500Z', '2026-03-02T10:15:30.501Z', ['denied']],
+    ]);
+  });
+
   it('gives a part that takes too long as unknown', async () => {
     vi.useFakeTimers();
     try {

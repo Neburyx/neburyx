@@ -15,6 +15,7 @@ describe('the address of the Audit log', () => {
     'from=2026-03-02&to=2026-03-01',
     'from=2026-01-01&to=2026-03-01',
     'from=today&to=today',
+    'from=1969-12-31&to=1969-12-31',
     'action=nothing.known&result=success',
     'action=constructor',
     'result=maybe&action=user.invite',

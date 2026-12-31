@@ -41,6 +41,8 @@ export interface AuditViewQuery extends AuditViewRange, AuditViewFilters {
   readonly actions?: readonly string[] | undefined;
   readonly after: AuditViewPosition | undefined;
   readonly limit: number;
+  /** The longest the database may take; the connection's own limit where absent. */
+  readonly timeoutMs?: number | undefined;
 }
 
 export interface StoredAuditView {
@@ -71,6 +73,8 @@ export interface AuditViewCount extends AuditViewRange {
   /** Only events of these actions; every action where absent. */
   readonly actions?: readonly string[] | undefined;
   readonly results: readonly AuditResult[];
+  /** Leaves out what the application did itself. */
+  readonly peopleOnly?: boolean | undefined;
   /** The longest the database may take. */
   readonly timeoutMs: number;
 }
@@ -139,16 +143,15 @@ const READ = `
   ORDER BY e.at DESC, e.id DESC
   LIMIT $15`;
 
-// the application's own work is nobody's
 const COUNT = `SELECT count(*)::int AS events, count(DISTINCT e.trace_id)::int AS requests ${SEEN}
     AND ($10::text[] IS NULL OR e.action = ANY($10::text[]))
     AND e.result = ANY($11::text[])
-    AND e.actor_id <> $12::uuid`;
+    AND ($12::uuid IS NULL OR e.actor_id <> $12::uuid)`;
 
 const MONTHS = `SELECT to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM') AS month, count(*)::int AS events ${SEEN}
     AND ($10::text[] IS NULL OR e.action = ANY($10::text[]))
     AND e.result = ANY($11::text[])
-    AND e.actor_id <> $12::uuid
+    AND ($12::uuid IS NULL OR e.actor_id <> $12::uuid)
   GROUP BY 1 ORDER BY 1 DESC`;
 
 interface Row {
@@ -183,14 +186,14 @@ export async function listTrailChoices(pool: pg.Pool, range: AuditViewRange, lim
   return { actors: actors.rows.map((row) => ({ id: row.actor_id, name: row.display_name })), actions: actions.rows.map((row) => row.action) };
 }
 
-/** A read of the whole of a range, given up by the database after `timeoutMs`. */
-async function aggregated<T extends pg.QueryResultRow>(pool: pg.Pool, sql: string, query: AuditViewCount): Promise<T[]> {
+/** One read, given up by the database after `timeoutMs`. */
+async function bounded<T extends pg.QueryResultRow>(pool: pg.Pool, timeoutMs: number, sql: string, values: unknown[]): Promise<T[]> {
   const client = await pool.connect();
   let failed: Error | undefined;
   try {
     await client.query('BEGIN READ ONLY');
-    await client.query("SELECT set_config('statement_timeout', $1, true)", [String(query.timeoutMs)]);
-    const { rows } = await client.query<T>(sql, [...seenBy(query), query.actions ?? null, query.results, SYSTEM_ACTOR_ID]);
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [String(timeoutMs)]);
+    const { rows } = await client.query<T>(sql, values);
     await commitTransaction(client);
     return rows;
   } catch (error) {
@@ -201,6 +204,9 @@ async function aggregated<T extends pg.QueryResultRow>(pool: pg.Pool, sql: strin
     client.release(failed);
   }
 }
+
+const aggregated = <T extends pg.QueryResultRow>(pool: pg.Pool, sql: string, query: AuditViewCount): Promise<T[]> =>
+  bounded<T>(pool, query.timeoutMs, sql, [...seenBy(query), query.actions ?? null, query.results, query.peopleOnly === true ? SYSTEM_ACTOR_ID : null]);
 
 export async function countTrail(pool: pg.Pool, query: AuditViewCount): Promise<{ readonly events: number; readonly requests: number }> {
   const [counted] = await aggregated<{ events: number; requests: number }>(pool, COUNT, query);
@@ -213,7 +219,8 @@ export async function listTrailMonths(pool: pg.Pool, query: AuditViewCount): Pro
 }
 
 export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Promise<readonly StoredAuditView[]> {
-  const { rows } = await pool.query<Row>(READ, [...seenBy(query), query.actorId ?? null, query.action ?? null, query.result ?? null, query.after?.at ?? null, query.after?.id ?? null, query.limit, query.actions ?? null]);
+  const values = [...seenBy(query), query.actorId ?? null, query.action ?? null, query.result ?? null, query.after?.at ?? null, query.after?.id ?? null, query.limit, query.actions ?? null];
+  const rows = query.timeoutMs === undefined ? (await pool.query<Row>(READ, values)).rows : await bounded<Row>(pool, query.timeoutMs, READ, values);
   return rows.map((row) => ({
     id: row.id,
     at: row.at,

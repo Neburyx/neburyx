@@ -843,23 +843,27 @@ describe('the recent changes', () => {
   const setting = { type: 'setting', ref: 'features.ask' };
   const detail = (field: AdminAuditEvent['details'][number]['field'], value: string | number) => ({ field, value });
 
+  const invite = { type: 'user_invite', ref: 'i1' };
+
   it.each<[string, Partial<AdminAuditEvent>, string]>([
-    ['admin.settings.update', { resource: setting, details: [detail('settingBefore', 'on'), detail('settingAfter', 'off')] }, `${SETTING_NAMES['features.ask']} turned off`],
-    ['admin.limits.update', { source: demo, details: [detail('limitsVersion', 3), detail('maxHops', '4 to 3')] }, 'Query limits of demo changed: Max hops for paths 4 to 3'],
-    ['admin.grants.update', { source: demo, resource: jordan, details: [detail('change', 'granted')] }, 'Jordan Pike was given access to demo'],
-    ['user.role.changed', { resource: jordan, details: [detail('fromRole', 'viewer'), detail('toRole', 'investigator')] }, 'Role of Jordan Pike changed from viewer to investigator'],
-    ['user.invite', { resource: jordan }, 'Invited Jordan Pike'],
-    ['user.invite.revoke', { resource: jordan }, 'Withdrew the invitation of Jordan Pike'],
-    ['user.invite.redeem', { resource: jordan }, 'Jordan Pike accepted their invitation'],
-    ['user.disable', { resource: jordan }, 'Disabled Jordan Pike'],
-    ['user.enable', { resource: jordan }, 'Enabled Jordan Pike'],
-    ['user.password_reset', { resource: jordan }, 'Reset the password of Jordan Pike'],
-    ['user.authenticator_reset', { resource: jordan }, 'Reset the authenticator of Jordan Pike'],
-    ['user.break_glass.create', { resource: jordan }, 'Created the emergency account Jordan Pike'],
-    ['user.break_glass.replace', { resource: jordan }, 'Replaced the emergency account Jordan Pike'],
-    ['user.break_glass.unlock', { resource: jordan }, 'Unlocked the emergency account Jordan Pike'],
-    ['source.type_rules.record', { source: demo }, 'Type rules of demo recorded'],
-    ['source.rebind', { source: demo }, 'Saved investigations of demo moved to its new identity'],
+    ['admin.settings.update', { resource: setting, details: [detail('settingBefore', 'on'), detail('settingAfter', 'off')] }, `Feature switch · ${SETTING_NAMES['features.ask']} · off`],
+    ['admin.limits.update', { source: demo, details: [detail('limitsVersion', 3), detail('maxHops', '4 to 3')] }, 'Query budget · demo · Max hops for paths 4 → 3'],
+    ['admin.grants.update', { source: demo, resource: jordan, details: [detail('change', 'granted'), { field: 'viewSensitive', value: false }] }, 'Role grant · Jordan Pike · added demo'],
+    ['admin.grants.update', { source: demo, resource: jordan, details: [detail('change', 'granted'), { field: 'viewSensitive', value: true }] }, 'Role grant · Jordan Pike · added demo with sensitive values'],
+    // a sign-in and an acceptance are the person's own event, on themselves or on the link
+    ['user.role.changed', { details: [detail('fromRole', 'viewer'), detail('toRole', 'investigator')] }, 'Role · Avery Quinn · viewer → investigator'],
+    ['user.invite.redeem', { resource: invite }, 'Invitation · Avery Quinn · accepted'],
+    ['user.invite', { resource: invite }, actionName('user.invite')],
+    ['user.invite.revoke', { resource: invite }, actionName('user.invite.revoke')],
+    ['user.password_reset', { resource: invite }, actionName('user.password_reset')],
+    ['user.authenticator_reset', { resource: invite }, actionName('user.authenticator_reset')],
+    ['user.disable', { resource: jordan }, 'Account · Jordan Pike · disabled'],
+    ['user.enable', { resource: jordan }, 'Account · Jordan Pike · enabled'],
+    ['user.break_glass.create', { resource: jordan }, 'Emergency account · Jordan Pike · created'],
+    ['user.break_glass.replace', { resource: jordan }, 'Emergency account · Jordan Pike · replaced'],
+    ['user.break_glass.unlock', { resource: jordan }, 'Emergency account · Jordan Pike · unlocked'],
+    ['source.type_rules.record', { source: demo }, 'Type rules · demo · recorded'],
+    ['source.rebind', { source: demo }, 'Source identity · demo · saved investigations moved'],
   ])('says what %s did and by whom, and opens it in the Audit log', async (action, over, sentence) => {
     show(answering(numbers({ recentChanges: [change(action, over)] })));
     await overview();

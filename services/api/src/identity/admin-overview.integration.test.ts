@@ -1,7 +1,7 @@
 import { SYSTEM_ACTOR_ID, adminOverviewResponseSchema, type AdminOverviewResponse } from '@neburyx/contracts';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { countTrail, listTrailMonths } from '../db/audit-view-repository.js';
+import { countTrail, listTrailEvents, listTrailMonths } from '../db/audit-view-repository.js';
 import { READ_ACTIONS } from '../overview/read-actions.js';
 import { MODES, useInstallations, type Session } from '../testing/installation.js';
 
@@ -129,7 +129,7 @@ describe('the overview of the console', () => {
     expect(Date.now() - Date.parse(emergencySignIns?.newest?.at ?? '')).toBeLessThan(3 * 86_400_000);
   });
 
-  it('reads both counts through an index on a long trail', async () => {
+  it('reads the trail through an index on a long trail', async () => {
     const { site, admin, source } = await trail();
     await site.sql("SELECT audit_create_partition(date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'UTC')::date)");
     await site.sql(
@@ -144,7 +144,7 @@ describe('the overview of the console', () => {
       connect: async () => {
         const client = await pool.connect();
         const query = async (text: string, values?: unknown[]) => {
-          if (!text.startsWith('SELECT count(*)') && !text.startsWith('SELECT to_char')) return client.query(text, values);
+          if (!/^\s*SELECT (count|to_char|e\.id)\b/.test(text)) return client.query(text, values);
           plans.push(JSON.stringify((await client.query(`EXPLAIN (FORMAT JSON) ${text}`, values)).rows));
           return { rows: [{ events: 0, requests: 0 }] };
         };
@@ -156,10 +156,12 @@ describe('the overview of the console', () => {
       await countTrail(explaining, { ...range, actions: READ_ACTIONS, results: ['success', 'partial'] });
       await countTrail(explaining, { ...range, results: ['denied'] });
       await listTrailMonths(explaining, { ...range, since: new Date(0).toISOString(), actions: ['auth.break_glass.signin'], results: ['success'] });
+      await listTrailEvents(explaining, { ...range, result: 'denied', after: undefined, limit: 1 });
+      await listTrailEvents(explaining, { ...range, actions: ['admin.limits.update'], result: 'success', after: undefined, limit: 3 });
     } finally {
       await pool.end();
     }
-    expect(plans).toHaveLength(3);
+    expect(plans).toHaveLength(5);
     // an empty month is read as it is; a month that holds the trail is read through an index
     const long = await site.sql('SELECT tableoid::regclass::text AS name FROM audit_events GROUP BY 1 HAVING count(*) > 1000');
     expect(long.length).toBeGreaterThan(0);

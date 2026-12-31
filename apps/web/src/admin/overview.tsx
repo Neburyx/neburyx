@@ -67,7 +67,7 @@ function EmergencySignIn({ signIns }: { readonly signIns: OverviewEmergencySignI
   const day = newest.at.slice(0, 10);
   return (
     <li className="overview-row">
-      <span className="pill pill-degraded">Notice</span>
+      <span className="pill overview-notice-pill">Notice</span>
       <div>
         <h3>Break-glass sign-in</h3>
         <p className="overview-quiet">
