@@ -53,6 +53,13 @@ async function summarize(rig: AssistantRig, replies: readonly string[], mask = f
 let token: string | undefined;
 
 const EDGE_KEY = JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'L-1']);
+/** The line of the elements in view that a routing request holds for the widget. */
+const widgetLine = (body: string): string =>
+  (JSON.parse(body) as { messages: { content: string | { text?: string }[] }[] }).messages
+    .flatMap(({ content }) => (typeof content === 'string' ? [content] : content.map((block) => block.text ?? '')))
+    .join('\n')
+    .split('\n')
+    .find((line) => / \| "widget" \| "W-1"/u.test(line)) ?? '';
 /** The text of each result of a read a request of a tool step holds. */
 const toolResults = (body: string): string[] => (JSON.parse(body) as { messages: { content: unknown }[] }).messages.flatMap(({ content }) => (Array.isArray(content) ? (content as { type: string; content?: unknown }[]).filter((block) => block.type === 'tool_result').map((block) => JSON.stringify(block.content)) : []));
 const isStep = (body: string): boolean => 'tools' in (JSON.parse(body) as Record<string, unknown>);
@@ -99,6 +106,8 @@ describe('what the case summary sends', () => {
   it('is recorded with the model, the instructions’ name, version and hash, the token counts and the run, and no text sent or received', async () => {
     const rig = await start({ summary: true, stores: true });
     await summarize(rig, [sentences('Widget W-1 is in view MARKREPLY.')]);
+    // beside the audit log, the application's own record keeps what was sent and what came back
+    for (const part of [NAME, 'MARKREPLY']) expect(rig.summaryCallText(), part).toContain(part);
     const [call] = modelCalls(rig).filter(({ ai }) => ai.promptId === 'case-summary');
     expect(Object.keys(call?.ai ?? {}).sort()).toEqual(['cacheReadTokens', 'cacheWriteTokens', 'modelRef', 'promptId', 'promptSha256', 'promptVersion', 'runId', 'tokensIn', 'tokensOut']);
     expect(JSON.stringify(rig.events())).not.toMatch(/Ana Silva|MARKREPLY/u);
@@ -209,7 +218,11 @@ describe('what the assistant sends with a message', () => {
     await turnSent(rig, 'What is in view?', stepsReplies('view'), over);
     await rig.threadWritten(1);
     const [router = ''] = await turnSent(rig, PROSE, stepsReplies('view'), over);
-    for (const part of [PROSE, 'n1', 'widget', 'W-1', 'MADE_FROM', 'Earlier turns of this thread', NAME, 'MARKPATTERN makers', 'no later than 7 hours after it', 'at least 9 neighbours', 'MARKCLASS choose.', '(selected)', '(anchor)']) expect(router, part).toContain(part);
+    for (const part of [PROSE, 'n1', 'widget', 'W-1', 'MADE_FROM', 'Earlier turns of this thread', NAME, 'MARKPATTERN makers', 'no later than 7 hours after it', 'at least 9 neighbours', 'MARKCLASS choose.']) expect(router, part).toContain(part);
+    expect(widgetLine(router)).toMatch(/ \(selected\) \(anchor\)$/u);
+    const [unselected = ''] = await turnSent(rig, PROSE, stepsReplies('view'), { viewElementKeys: over.viewElementKeys });
+    expect(widgetLine(unselected)).toMatch(/ \(anchor\)$/u);
+    expect(widgetLine(unselected)).not.toContain('(selected)');
     expect(router).not.toContain('MARKCONDITION');
     await rig.close();
   });

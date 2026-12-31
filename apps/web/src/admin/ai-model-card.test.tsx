@@ -180,6 +180,26 @@ describe('the Data sent to the model card', () => {
     expect((await rows())[2]).toEqual(['AI case summary', 'model-s', 'Configured']);
   });
 
+  it('keeps the lower cards with the switch when the read after a save fails', async () => {
+    const off: AdminSetting = { key: 'features.summary', on: false, available: false, reason: 'console', origin: 'console', changeable: true, version: 2, saved: false };
+    let reads = 0;
+    const client: ApiClient = {
+      ...clientWith({ me: me({ identityMode: 'user_based' }), sources: [source('demo')] }),
+      getAdminSettings: async () => ((reads += 1) === 1 ? { ok: true, value: { items: [off], changes: [] } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
+      putAdminSetting: async () => ({ ok: true, value: { ...off, on: true, available: true, reason: null, version: 3, saved: true } }),
+      getAdminAiData: async () => ok(all),
+    };
+    renderApp('/admin/ai-privacy', client);
+    const region = await sent();
+    const text = 'Turned off here: nothing is sent while it is off. When on, it sends:';
+    expect(within(region).getByText(text)).toBeTruthy();
+    await userEvent.click(screen.getByRole('switch', { name: 'AI case summary' }));
+    expect(await screen.findByText('Last known settings')).toBeTruthy();
+    expect((screen.getByRole('switch', { name: 'AI case summary' }) as HTMLInputElement).checked).toBe(true);
+    expect(within(region).queryByText(text)).toBeNull();
+    expect(screen.queryByText('Turned off here')).toBeNull();
+  });
+
   it('says nothing is sent where no feature is set up', async () => {
     show(ok(policy({ features: [{ feature: 'ask', state: 'no-provider', model: null }] })));
     expect(within(await sent()).getByText('Nothing is sent to a model while no AI feature is set up.')).toBeTruthy();

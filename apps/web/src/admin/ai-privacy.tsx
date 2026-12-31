@@ -92,20 +92,20 @@ interface SaveFailure {
 
 const without = (choices: Choices, key: SettingKey): Choices => Object.fromEntries(Object.entries(choices).filter(([held]) => held !== key));
 
-function Features({ settings, reload }: { readonly settings: AdminSettingsResponse; readonly reload: () => void }) {
+interface FeaturesProps {
+  readonly items: readonly AdminSetting[];
+  readonly onSaved: (item: AdminSetting) => void;
+  readonly reload: () => void;
+}
+
+function Features({ items, onSaved, reload }: FeaturesProps) {
   const client = useApiClient();
   const { refuseAdminRead, rereadAi } = useShellData();
-  const [saved, setSaved] = useState<Partial<Record<SettingKey, AdminSetting>>>({});
   const [saving, setSaving] = useState<SettingKey>();
   const [choices, setChoices] = useState<Choices>({});
   const [failed, setFailed] = useState<SaveFailure>();
   const busy = useRef(false);
   const inputs = useRef(new Map<SettingKey, HTMLInputElement>());
-  // what a save answered stands until a read of the settings holds it or something newer
-  const items = settings.items.map((item) => {
-    const after = saved[item.key];
-    return after !== undefined && after.version > item.version ? after : item;
-  });
   const open = items.flatMap((item) => {
     const choice = choices[item.key];
     // a choice that the newest version already holds, or that can no longer be saved, is gone
@@ -121,7 +121,7 @@ function Features({ settings, reload }: { readonly settings: AdminSettingsRespon
     const result = await client.putAdminSetting(item.key, { value, expectedVersion: item.version });
     setSaving(undefined);
     if (result.ok) {
-      setSaved((held) => ({ ...held, [item.key]: result.value }));
+      onSaved(result.value);
       setChoices((held) => without(held, item.key));
       reload();
       rereadAi();
@@ -206,11 +206,17 @@ function Features({ settings, reload }: { readonly settings: AdminSettingsRespon
 }
 
 function Cards({ settings, reload }: { readonly settings: AdminSettingsResponse; readonly reload: () => void }) {
+  const [saved, setSaved] = useState<Partial<Record<SettingKey, AdminSetting>>>({});
+  // what a save answered stands until a read of the settings holds it or something newer
+  const items = settings.items.map((item) => {
+    const after = saved[item.key];
+    return after !== undefined && after.version > item.version ? after : item;
+  });
   return (
     <div className="ai-privacy">
       <ModelCard
-        settings={settings.items}
-        features={<Features settings={settings} reload={reload} />}
+        settings={items}
+        features={<Features items={items} onSaved={(item) => setSaved((held) => ({ ...held, [item.key]: item }))} reload={reload} />}
         changes={
         <section className="ai-privacy-card" aria-labelledby="ai-changes-title">
           <h2 id="ai-changes-title">Latest changes</h2>

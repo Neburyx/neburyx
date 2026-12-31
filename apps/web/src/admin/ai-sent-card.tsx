@@ -39,10 +39,10 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
       'Tool steps also send the names and descriptions of the reads and what they return, including element titles and properties, the mapping’s type descriptions, stored AI notes and a drafted summary. Where a typology is set, it is in the instructions of every tool step, and can also be read.',
       'Tool steps are given the earlier questions and answers of the thread only while that is set to be sent, below.',
       'Where the operator’s other instructions name something hidden from the person, the shipped ones are sent instead, and a typology or type description that does is left out.',
-      'For the routing call, an answer from the view and a drafted summary, a reply that cannot be used can lead to another call with the same content and a fixed note.',
+      'For the routing call, an answer from the view, an overview and a drafted summary, a reply that cannot be used can lead to another call with the same content and a fixed note.',
       'Each further tool step sends the conversation so far again, with the model’s own replies and what the reads returned; some of it may be left out to keep within the input limit. An answer that is not accepted also gets back what was removed from it and why.',
     ],
-    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} NEBURYX_ASSISTANT_RUN_RETENTION_DAYS sets. Each person’s thread also keeps their questions and the answers until it is cleared, by them or when the investigation is closed, archived or deleted. Clearing it themselves also blanks the text of the calls made for it.`,
+    recorded: `${RECORDED}, and the ID of its run. Neither the text sent nor the reply is in the audit log. ${KEPT} NEBURYX_ASSISTANT_RUN_RETENTION_DAYS sets. Each person’s thread also keeps their questions and the answers until it is cleared, by them or when the investigation is closed, archived or deleted. Clearing it themselves also blanks the content sent and the replies of its calls; their instructions stay until that retention time.`,
   },
 };
 

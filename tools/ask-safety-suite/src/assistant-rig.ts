@@ -70,6 +70,8 @@ export interface AssistantRig {
   runRows(): string;
   /** What the run records hold of the text of each model call. */
   callText(): string;
+  /** The same for the case summaries. */
+  summaryCallText(): string;
   /** The call that clears the person's own thread. */
   clearChat: AssistantApp['clearChat'];
   exportText(entities: readonly { readonly sourceId: string; readonly entityType: string; readonly stableId: string }[]): Promise<string>;
@@ -101,6 +103,7 @@ export async function startAssistantRig(options: AssistantRigOptions): Promise<A
     threadText: app.threadText,
     runRows: app.runRows,
     callText: app.callText,
+    summaryCallText: app.summaryCallText,
     clearChat: app.clearChat,
     exportText: app.exportText,
     turn: (message, replies, over) => {

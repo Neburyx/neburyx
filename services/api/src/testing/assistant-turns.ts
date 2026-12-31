@@ -178,7 +178,8 @@ export const ASSISTANT_SIGNING_KEY = Buffer.alloc(32, 5);
 export async function startAssistantApp(options: AssistantAppOptions) {
   const runStore = createMemoryAssistantRunStore({ epochOf: (investigationId, userId) => threadStore.epochOf(investigationId, userId) });
   const threadStore = createMemoryAssistantThreadStore({ blankRunText: (investigationId, userId) => runStore.blankText(investigationId, userId) });
-  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: options.model.baseUrl, assistantRunStore: () => runStore, assistantThreadStore: () => threadStore, assistantPendingStore: () => createMemoryAssistantPendingStore(), summaryRunStore: () => createMemorySummaryRunStore(), ...(options.now === undefined ? {} : { now: options.now }) });
+  const summaryStore = createMemorySummaryRunStore();
+  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: options.model.baseUrl, assistantRunStore: () => runStore, assistantThreadStore: () => threadStore, assistantPendingStore: () => createMemoryAssistantPendingStore(), summaryRunStore: () => summaryStore, ...(options.now === undefined ? {} : { now: options.now }) });
   const records = options.threads === true ? createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } }) : undefined;
   if (records !== undefined) extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
   const folder = makeAskFolder(['demo'], { ...INTENTS, ...options.moreIntents });
@@ -238,6 +239,8 @@ export async function startAssistantApp(options: AssistantAppOptions) {
     },
     /** What each run record holds of the text of its model calls: what was sent and what came back. */
     callText: (): string => JSON.stringify(runStore.runs.map((run) => [run.callStarts.map((call) => call.valuesText), run.callEnds.map((call) => call.replyText)])),
+    /** The same for the case summaries. */
+    summaryCallText: (): string => JSON.stringify(summaryStore.runs.map((run) => [run.callStarts.map((call) => call.valuesText), run.callEnds.map((call) => call.replyText)])),
     /** The call of the person to clear their own thread of the investigation, as the panel makes it. */
     clearChat: async (id: string = investigation.id, payload: unknown = {}) => {
       const response = await rig.app.inject({ method: 'POST', url: `/v1/assistant/investigations/${id}/thread/clear`, payload: JSON.stringify(payload), headers: { 'content-type': 'application/json' } });
