@@ -847,6 +847,8 @@ export interface InviteListRequest {
   readonly after: { readonly at: string; readonly id: string } | undefined;
   readonly limit: number;
   readonly days: number;
+  /** The account whose invites alone are read; absent, everyone's. */
+  readonly issuedBy?: string | undefined;
 }
 
 export interface InviteListRead {

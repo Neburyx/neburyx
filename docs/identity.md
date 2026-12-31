@@ -330,7 +330,7 @@ For a lost authenticator, use `--reset authenticator`. The command prints a link
 
 ### Replace an account, or change its role
 
-An Administrator changes a local account's role on the Users page. The person is signed out; the account, its password, its authenticator and what it saved stay, and the change is in the audit log. The last active local Administrator keeps the role. There is no command that changes a role.
+An Administrator changes a local account's role on the Users page. The person is signed out; the account, its password, its authenticator and what it saved stay, and the change is in the audit log. Where the role taken away is Administrator, the invites that person issued and that are still open are revoked with it, and the dialog says how many there are. The last active local Administrator keeps the role. There is no command that changes a role.
 
 To give a new password and authenticator to a person who has lost both:
 

@@ -131,7 +131,7 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
     'user.break_glass.unlock': [identity('break-glass', 'leaves the limit when its event cannot be stored')],
   },
   'PUT /v1/admin/users/:id/grants': { 'admin.grants.update': [identity('person-grants', 'gives nothing and changes nothing when the event cannot be stored')] },
-  'PUT /v1/admin/users/:id/role': { 'user.role.changed': [identity('admin-roles', 'changes nothing and ends no session when the event cannot be stored')] },
+  'PUT /v1/admin/users/:id/role': { 'user.role.changed': [identity('admin-roles', 'changes nothing and ends no session when the event cannot be stored')], 'user.invite.revoke': [identity('admin-status', 'keeps the role and the invites when %s cannot be stored on a demotion', "it.each(['user.role.changed', 'user.invite.revoke'])('keeps the role and the invites when %s")] },
   'POST /v1/admin/users/:id/disable': { 'user.disable': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")], 'user.invite.revoke': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")] },
   'POST /v1/admin/users/:id/enable': { 'user.enable': [identity('admin-status', 'leaves the account disabled when the event cannot be stored')] },
   'DELETE /v1/admin/invites/:id': { 'user.invite.revoke': [identity('user-invites', 'keeps an invite open when its revocation cannot be written')] },

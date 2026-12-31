@@ -61,7 +61,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/admin/invites': { releases: 'application', events: durable('user.invite.list'), note: 'for every page, before release' },
   'GET /v1/admin/users': { releases: 'application', events: durable('user.list'), note: 'for every page, before release' },
   'POST /v1/admin/users': { releases: 'application', events: privileged('user.invite'), note: 'in the transaction of the invite; a refused request writes nothing' },
-  'PUT /v1/admin/users/:id/role': { releases: 'application', events: privileged('user.role.changed'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes nothing' },
+  'PUT /v1/admin/users/:id/role': { releases: 'application', events: privileged('user.role.changed', 'user.invite.revoke'), note: 'in the transaction of the change, one more for each invite it revokes; a refused request, or one that changes nothing, writes nothing' },
   'POST /v1/admin/users/:id/disable': { releases: 'application', events: privileged('user.disable', 'user.invite.revoke'), note: 'in the transaction of the change, one more for each invite it revokes; a refused request, or one that changes nothing, writes nothing' },
   'POST /v1/admin/users/:id/enable': { releases: 'application', events: privileged('user.enable'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes nothing' },
   'GET /v1/admin/users/:id/grants': { releases: 'application', events: durable('user.grants.read'), note: 'before release' },

@@ -1,5 +1,12 @@
 export const STATUS_COPY = {
   menu: (name: string): string => `Actions for ${name}`,
+  invites: {
+    count: (count: number, own: boolean): string =>
+      count === 0
+        ? `${own ? 'You have' : 'They have'} no open invites to end, as counted when this opened.`
+        : `${count} open ${count === 1 ? 'invite' : 'invites'} ${own ? 'you' : 'they'} made will end, as counted when this opened.`,
+    unread: (own: boolean): string => `How many open invites ${own ? 'you' : 'they'} made will end could not be read.`,
+  },
   disable: {
     item: 'Disable',
     title: (name: string): string => `Disable ${name}?`,

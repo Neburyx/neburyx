@@ -38,11 +38,12 @@ export async function invitesPage(store: UserInvitesStore | undefined, deps: Lis
   if (store === undefined) throw new AppError('NOT_FOUND');
   const parsed = adminInvitesQuerySchema.safeParse(query);
   if (!parsed.success) throw new AppError('INVALID_REQUEST');
+  const issuedBy = parsed.data.issuedBy?.toLowerCase();
   const binding: CursorBinding = {
     source: null,
     principal: principal.id,
     policyVersion: `${principal.role}.g${principal.grantsVersion}`,
-    filterHash: createHash('sha256').update('invites').digest('hex'),
+    filterHash: createHash('sha256').update(issuedBy === undefined ? 'invites' : `invites issued by ${issuedBy}`).digest('hex'),
     sort: 'newest',
     target: '/v1/admin/invites',
     targetVersion: '1',
@@ -52,7 +53,7 @@ export async function invitesPage(store: UserInvitesStore | undefined, deps: Lis
   const id = position?.['id'];
   if (position !== undefined && (typeof at !== 'string' || typeof id !== 'string')) throw new AppError('CURSOR_INVALIDATED');
   // one more than the page says whether there is a next one
-  const read = await store.list({ after: typeof at === 'string' && typeof id === 'string' ? { at, id } : undefined, limit: ADMIN_INVITES_PAGE + 1, days: ADMIN_INVITES_DAYS });
+  const read = await store.list({ after: typeof at === 'string' && typeof id === 'string' ? { at, id } : undefined, limit: ADMIN_INVITES_PAGE + 1, days: ADMIN_INVITES_DAYS, issuedBy });
   const shown = read.invites.slice(0, ADMIN_INVITES_PAGE);
   const last = shown.at(-1);
   const answer = adminInvitesResponseSchema.parse({

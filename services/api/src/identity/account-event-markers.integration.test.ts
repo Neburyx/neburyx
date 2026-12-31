@@ -177,9 +177,11 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const saved = await send(`/v1/admin/users/${id}/grants`, { expectedVersion: version, changes: [{ sourceId: 'demo', held: true, sensitive: false }] }, 'PUT');
     expect(saved.statusCode, saved.body).toBe(200);
   });
-  await record('PUT /v1/admin/users/:id/role', ['user.role.changed'], async () => {
+  await record('PUT /v1/admin/users/:id/role', ['user.role.changed', 'user.invite.revoke'], async () => {
     const colleague = '0192f000-0000-7000-8000-0000000000c1';
-    await api.sql("INSERT INTO users (id, issuer, subject, display_name, email, role, status) VALUES ($1, 'local', 'colleague', $2, $3, 'viewer', 'active')", [colleague, marked('colleague'), EMAIL]);
+    await api.sql("INSERT INTO users (id, issuer, subject, display_name, email, role, status) VALUES ($1, 'local', 'colleague', $2, $3, 'administrator', 'active')", [colleague, marked('colleague'), EMAIL]);
+    // an invite the colleague issued, which losing the role takes back
+    await api.sql("INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'invite', 'left.colleague', $2, 'viewer', sha256(gen_random_uuid()::text::bytea), $1, now(), now() + interval '1 day')", [colleague, marked('left')]);
     const send = await signedIn(PASSWORDS.reset);
     const [held] = await api.sql('SELECT account_version FROM users WHERE id = $1', [colleague]);
     const saved = await send(`/v1/admin/users/${colleague}/role`, { role: 'investigator', expectedVersion: Number(held?.['account_version']) }, 'PUT');

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AdminStatusRequest, AdminUsersResponse, DirectoryUser } from '@neburyx/contracts';
+import type { AdminInvitesResponse, AdminRoleRequest, AdminStatusRequest, AdminUsersResponse, DirectoryUser } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 import { ROLE_COPY } from './role-copy.js';
@@ -151,5 +151,66 @@ describe('disabling and enabling on the Users page', () => {
     await confirm('Disable');
     expect(await screen.findByText(STATUS_COPY.disable.unknown('Person 1'))).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
+  });
+});
+
+describe('the open invites a change will end', () => {
+  const invites = (value: number): ApiResult<AdminInvitesResponse> => ({ ok: true, value: { items: [], open: { value, quality: 'exact', scope: 'invites' }, olderNotShown: false, nextCursor: null } });
+
+  function counted(people: DirectoryUser[], answer: ApiResult<AdminInvitesResponse>) {
+    const asked: (string | undefined)[] = [];
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUsers: async () => list('user_based', people),
+      getAdminInvites: async (_cursor, _signal, issuedBy) => {
+        asked.push(issuedBy);
+        return answer;
+      },
+    };
+    renderApp('/admin/users', client);
+    return asked;
+  }
+
+  const demote = async (role: AdminRoleRequest['role'] = 'viewer') => userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Role of Person 1' }), role);
+
+  it.each([
+    [0, 'They have no open invites to end, as counted when this opened.'],
+    [1, '1 open invite they made will end, as counted when this opened.'],
+    [3, '3 open invites they made will end, as counted when this opened.'],
+  ])('says, on the demotion of an Administrator with %s, how many will end', async (value, line) => {
+    const asked = counted([user('1', { role: 'administrator' })], invites(value));
+    await demote();
+    expect(await within(dialog()).findByText(line)).toBeTruthy();
+    expect(asked).toEqual(['1']);
+  });
+
+  it('counts nothing for a change that takes no Administrator role away', async () => {
+    const asked = counted([user('1')], invites(2));
+    await demote('administrator');
+    expect(dialog().textContent).not.toContain('open invite');
+    expect(asked).toEqual([]);
+  });
+
+  it('says on a disable how many will end, and nothing of none for an account that is no Administrator', async () => {
+    const asked = counted([user('1')], invites(2));
+    await choose('Disable');
+    expect(await within(dialog()).findByText('2 open invites they made will end, as counted when this opened.')).toBeTruthy();
+    await confirm('Cancel');
+    expect(asked).toEqual(['1']);
+  });
+
+  it('names no number for a disable of an account that is no Administrator and has none', async () => {
+    const asked = counted([user('1')], invites(0));
+    await choose('Disable');
+    await waitFor(() => expect(asked).toEqual(['1']));
+    expect(dialog().textContent).not.toContain('open invite');
+  });
+
+  it('says that the number could not be read, and still offers the change', async () => {
+    counted([user('1', { role: 'administrator' })], failed('NETWORK_UNAVAILABLE'));
+    await choose('Disable');
+    expect(await within(dialog()).findByText('How many open invites they made will end could not be read.')).toBeTruthy();
+    expect(dialog().textContent).not.toMatch(/\d+ open invite/u);
+    expect((within(dialog()).getByRole('button', { name: 'Disable' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

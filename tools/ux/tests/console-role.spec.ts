@@ -26,6 +26,10 @@ async function roleChanges(context: BrowserContext, ...answers: ReturnType<typeo
   return sent;
 }
 
+/** The open invites the person of the dialog issued: the count is all the dialog takes from the answer. */
+const issuedInvites = (context: BrowserContext, open: number) =>
+  context.route((url) => url.pathname === '/v1/admin/invites' && url.searchParams.has('issuedBy'), (route) => route.fulfill({ headers: HEADERS, json: { items: [], open: { value: open, quality: 'exact', scope: 'invites' }, olderNotShown: false, nextCursor: null } }));
+
 test('asks before a role changes, and says what a refused change came to, by keyboard', async ({ context, page }, info) => {
   await signedInForInvites(context);
   const sent = await roleChanges(context, refusal('CONFLICT', 'last-administrator'), refusal('CONFLICT', 'stale-version'));
@@ -70,8 +74,9 @@ test('asks before a role changes, and says what a refused change came to, by key
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-test('signs an Administrator who demotes themself out, with no error page', async ({ context, page }) => {
+test('signs an Administrator who demotes themself out, with no error page', async ({ context, page }, info) => {
   await signedInForInvites(context);
+  await issuedInvites(context, 1);
   let ended = false;
   // as the server does after the change: every read with the ended session is refused
   await context.route((url) => url.pathname === '/v1/me', (route) => (ended ? route.fulfill(refusal('UNAUTHENTICATED')) : route.fallback()));
@@ -85,6 +90,9 @@ test('signs an Administrator who demotes themself out, with no error page', asyn
   await page.getByRole('combobox', { name: 'Role of Avery Quinn' }).selectOption('viewer');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('You will be signed out.');
+  await expect(dialog).toContainText('1 open invite you made will end, as counted when this opened.');
+  await expectInsideViewport(page, { dialog });
+  if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/50-demote-${info.project.name}-${page.viewportSize()?.width}.png` });
   await dialog.getByRole('button', { name: 'Change role' }).click();
   await expect(page).toHaveURL(/\/signin$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -93,6 +101,7 @@ test('signs an Administrator who demotes themself out, with no error page', asyn
 
 test('asks before an account is disabled or enabled, and shows what is stored, by keyboard', async ({ context, page }, info) => {
   await signedInForInvites(context);
+  await issuedInvites(context, 2);
   let status: 'active' | 'disabled' = 'active';
   const sent: unknown[] = [];
   await context.route((url) => /\/(?:disable|enable)$/u.test(url.pathname), (route) => {
@@ -123,6 +132,7 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Disable Jordan Pike?' });
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(dialog).toContainText('2 open invites they made will end, as counted when this opened.');
   await expectInsideViewport(page, { dialog });
   await shot('50-disable');
   await page.keyboard.press('Escape');

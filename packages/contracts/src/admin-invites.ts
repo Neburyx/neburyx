@@ -22,7 +22,8 @@ export const ADMIN_INVITES_PAGE = 25;
 /** The list leaves out invites made before this many days. */
 export const ADMIN_INVITES_DAYS = 30;
 
-export const adminInvitesQuerySchema = z.strictObject({ cursor: z.string().min(1).max(2048).optional() });
+/** With `issuedBy`, the page and the open count are of the invites that account issued. */
+export const adminInvitesQuerySchema = z.strictObject({ cursor: z.string().min(1).max(2048).optional(), issuedBy: z.uuid().optional() });
 
 export const adminInviteRowSchema = z.strictObject({
   id: z.uuid(),

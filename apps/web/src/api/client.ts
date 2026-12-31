@@ -318,7 +318,8 @@ export interface ApiClient {
   getAdminUserGrants(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsResponse>>;
   /** Makes one invite; the answer alone holds its link. */
   postAdminInvite(body: AdminInviteRequest, signal?: AbortSignal): Promise<ApiResult<AdminInviteCreated>>;
-  getAdminInvites(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminInvitesResponse>>;
+  /** With `issuedBy`, the page and the open count are of that account's invites. */
+  getAdminInvites(cursor: string | undefined, signal?: AbortSignal, issuedBy?: string): Promise<ApiResult<AdminInvitesResponse>>;
   /** Takes back one open invite; a 204 says it was. */
   revokeAdminInvite(id: string, signal?: AbortSignal): Promise<ApiResult<null>>;
   putAdminUserGrants(userId: string, body: AdminUserGrantsRequest, signal?: AbortSignal): Promise<ApiResult<AdminUserGrantsSaved>>;
@@ -878,7 +879,10 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     getAdminSources: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/sources' : `/v1/admin/sources?cursor=${encodeURIComponent(cursor)}`, adminSourcesResponseSchema, signal),
     getAdminUsers: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/users' : `/v1/admin/users?cursor=${encodeURIComponent(cursor)}`, adminUsersResponseSchema, signal),
     postAdminInvite: (body, signal) => request(fetcher, '/v1/admin/users', adminInviteCreatedSchema, signal, 'POST', body, { noStore: true }),
-    getAdminInvites: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/invites' : `/v1/admin/invites?cursor=${encodeURIComponent(cursor)}`, adminInvitesResponseSchema, signal, undefined, undefined, { noStore: true }),
+    getAdminInvites: (cursor, signal, issuedBy) => {
+      const query = new URLSearchParams({ ...(cursor === undefined ? {} : { cursor }), ...(issuedBy === undefined ? {} : { issuedBy }) }).toString();
+      return request(fetcher, query === '' ? '/v1/admin/invites' : `/v1/admin/invites?${query}`, adminInvitesResponseSchema, signal, undefined, undefined, { noStore: true });
+    },
     revokeAdminInvite: async (id, signal) => {
       try {
         const response = await fetcher(`/v1/admin/invites/${encodeURIComponent(id)}`, { method: 'DELETE', redirect: 'error', ...(signal === undefined ? {} : { signal }) });

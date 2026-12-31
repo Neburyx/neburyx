@@ -176,3 +176,79 @@ describe('disabling and enabling a local account', () => {
     expect(await account(site, other.userId)).toMatchObject({ status: 'disabled', version: version + 1 });
   });
 });
+
+const demote = async (site: Installation, by: Session, id: string, role = 'investigator') => site.call(by, { method: 'PUT', url: `/v1/admin/users/${id}/role`, payload: { role, expectedVersion: (await account(site, id)).version } });
+const roleEvents = (site: Installation) => site.sql("SELECT action, actor_id, resource_ref FROM audit_events WHERE action IN ('user.role.changed', 'user.invite.revoke') ORDER BY action, resource_ref");
+const issuedBy = async (site: Installation, by: Session, id: string) => {
+  const answer = await site.call(by, { method: 'GET', url: `/v1/admin/invites?issuedBy=${id}` });
+  expect(answer.statusCode, answer.body).toBe(200);
+  return answer.json() as { open: { value: number; quality: string }; items: { signInName: string; expired: boolean }[] };
+};
+
+describe('an Administrator who loses the role', () => {
+  it('has the invites they issued revoked, one event each, and no link of them makes an account', async () => {
+    const { site, admin, other } = await started();
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+    const made = await site.call(other, { method: 'POST', url: '/v1/admin/users', payload: { name: 'Dee', email: 'dee@example.test', signInName: 'dee.example', role: 'administrator' } });
+    const token = /#t=([A-Za-z0-9_-]{43})$/.exec((made.json() as { link: string }).link)?.[1];
+    await invite(site, other, 'eli.example');
+    await invite(site, admin, 'fay.example');
+    const theirs = (await site.sql('SELECT id FROM user_invites WHERE created_by = $1 ORDER BY id', [other.userId])).map((row) => String(row['id']));
+
+    const answer = await demote(site, admin, other.userId);
+
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(await openInvites(site)).toEqual(['fay.example']);
+    expect(await roleEvents(site)).toEqual([...theirs.map((id) => ({ action: 'user.invite.revoke', actor_id: admin.userId, resource_ref: id })), { action: 'user.role.changed', actor_id: admin.userId, resource_ref: other.userId }]);
+    const redeemed = await (await site.browser()).post('/v1/auth/local/links/redeem', { token });
+    expect(redeemed.statusCode).toBeGreaterThanOrEqual(400);
+    expect(await site.sql("SELECT 1 FROM users WHERE login_name = 'dee.example'")).toEqual([]);
+  });
+
+  it('keeps the invites of an account that was not an Administrator', async () => {
+    const { site, admin, other } = await started();
+    await site.sql("INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'invite', 'dee.example', 'Dee', 'viewer', sha256(gen_random_uuid()::text::bytea), $1, now(), now() + interval '1 day')", [other.userId]);
+
+    expect((await demote(site, admin, other.userId, 'viewer')).statusCode).toBe(200);
+
+    expect(await openInvites(site)).toEqual(['dee.example']);
+  });
+
+  it.each(['user.role.changed', 'user.invite.revoke'])('keeps the role and the invites when %s cannot be stored on a demotion', async (action) => {
+    const { site, admin, other } = await started();
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+    await invite(site, other, 'dee.example');
+    await refusing(site, action);
+
+    const answer = await demote(site, admin, other.userId);
+
+    expect(failure(answer)).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
+    expect((await account(site, other.userId)).role).toBe('administrator');
+    expect(await openInvites(site)).toEqual(['dee.example']);
+    expect(await statusOfMe(site, other)).toBe(200);
+  });
+
+  it('is counted, for the dialog, as the open invites that one person issued and no other', async () => {
+    const { site, admin, other } = await started();
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+    await invite(site, other, 'dee.example');
+    await invite(site, other, 'eli.example');
+    await invite(site, other, 'gus.example');
+    await invite(site, admin, 'fay.example');
+    await site.sql("UPDATE user_invites SET expires_at = created_at + interval '1 microsecond' WHERE login_name = 'eli.example'");
+    await site.sql("UPDATE user_invites SET revoked_at = clock_timestamp() WHERE login_name = 'gus.example'");
+
+    const counted = await issuedBy(site, admin, other.userId);
+
+    // the list and the count are of the same invites: the one revoked is in neither, the expired one is listed and not open
+    expect(counted.items.map((item) => [item.signInName, item.expired]).sort()).toEqual([['dee.example', false], ['eli.example', true]]);
+    expect(counted.open).toMatchObject({ value: counted.items.filter((item) => !item.expired).length, quality: 'exact' });
+    expect(counted.open.value).toBe(1);
+    await site.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [other.userId]);
+    const asOther = await site.call(other, { method: 'GET', url: `/v1/admin/invites?issuedBy=${admin.userId}` });
+    expect(failure(asOther)).toEqual([403, 'ACCESS_DENIED', undefined]);
+    expect(asOther.body).not.toContain('fay.example');
+    const refused = await site.call(admin, { method: 'GET', url: '/v1/admin/invites?issuedBy=nobody' });
+    expect(failure(refused)).toEqual([400, 'INVALID_REQUEST', undefined]);
+  });
+});

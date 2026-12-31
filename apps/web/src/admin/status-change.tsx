@@ -4,6 +4,7 @@ import { useApiClient } from '../api/client-context.js';
 import { ActionMenu } from '../lifecycle/action-menu.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { AccountDialog, type AccountNotice } from './account-dialog.js';
+import { LeftInvites } from './left-invites.js';
 import { STATUS_COPY } from './status-copy.js';
 
 export type StatusVerb = 'disable' | 'enable';
@@ -62,6 +63,7 @@ export function StatusDialog({ user, verb, onClose, onSettled }: Props) {
       onSettled={onSettled}
     >
       {(verb === 'disable' && self ? STATUS_COPY.disable.own : copy.lines).map((line) => <p key={line}>{line}</p>)}
+      {verb === 'disable' ? <LeftInvites userId={user.id} own={self} always={user.role === 'administrator'} /> : null}
     </AccountDialog>
   );
 }

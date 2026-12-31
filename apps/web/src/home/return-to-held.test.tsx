@@ -39,7 +39,7 @@ function recording(client: ApiClient) {
     putAuditRetention: (body, signal) => client.putAuditRetention(body, signal),
     putDayRetention: (key, body, signal) => client.putDayRetention(key, body, signal),
     postAdminInvite: (body, signal) => client.postAdminInvite(body, signal),
-    getAdminInvites: (cursor, signal) => client.getAdminInvites(cursor, signal),
+    getAdminInvites: (cursor, signal, issuedBy) => client.getAdminInvites(cursor, signal, issuedBy),
     revokeAdminInvite: (id, signal) => client.revokeAdminInvite(id, signal),
     evidencePackStatus: (signal) => client.evidencePackStatus(signal),
     listEvidencePacks: (page, signal) => client.listEvidencePacks(page, signal),

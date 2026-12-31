@@ -154,6 +154,27 @@ describe.each(ORDERS)('two changes on the page that would leave no Administrator
   });
 });
 
+describe.each(ORDERS)('an invite an Administrator issues as they are demoted, served %s', (order) => {
+  it('is refused or revoked, and never left open', async () => {
+    const { site, first, second } = await twoAdministrators();
+    const issuing: Act = () => said(site.call(second, { method: 'POST', url: '/v1/admin/users', payload: { name: 'Morgan Example', email: 'morgan@example.com', signInName: 'morgan.example', role: 'viewer' } }));
+    const acts = ordered(order, [await demoting(site, first, second.userId), issuing]);
+
+    // the invites are held, not the issuer's row, which every request of theirs writes to before its work: so whichever is first gets the row first
+    const answers = await inTurn(site, { text: 'LOCK TABLE user_invites IN EXCLUSIVE MODE', values: [] }, acts);
+
+    const made = await site.sql("SELECT revoked_at IS NOT NULL AS revoked FROM user_invites WHERE login_name = 'morgan.example'");
+    if (order === 'as written') {
+      // the issuer is an Administrator no longer by the time they are looked at
+      expect([401, 403]).toContain((answers[1] as Said).status);
+      expect(made).toEqual([]);
+    } else {
+      expect(answers).toEqual([{ status: 200, reason: undefined }, { status: 200, reason: undefined }]);
+      expect(made).toEqual([{ revoked: true }]);
+    }
+  });
+});
+
 describe('the host disable in user-based mode', () => {
   it('keeps the last local Administrator, beside whom a leftover emergency or provider account does not count', async () => {
     const { site, second } = await twoAdministrators();

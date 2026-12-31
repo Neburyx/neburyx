@@ -82,7 +82,7 @@ async function endAccess(client: pg.PoolClient, userId: string): Promise<void> {
 }
 
 /** The ids of the invites this person issued that could still be accepted, now revoked: nobody disabled comes back through one they kept. */
-async function revokeIssuedInvites(client: pg.PoolClient, issuerId: string): Promise<readonly string[]> {
+export async function revokeIssuedInvites(client: pg.PoolClient, issuerId: string): Promise<readonly string[]> {
   const revoked = await client.query<{ id: string }>(
     `UPDATE user_invites SET revoked_at = clock_timestamp() WHERE purpose = 'invite' AND created_by = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp() RETURNING id`,
     [issuerId],

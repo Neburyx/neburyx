@@ -2,6 +2,7 @@ import type { AdminRoleRequest, DirectoryUser } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { AccountDialog, type AccountNotice } from './account-dialog.js';
+import { LeftInvites } from './left-invites.js';
 import { ROLE_COPY } from './role-copy.js';
 import { ROLES, roleName } from './users-copy.js';
 
@@ -55,6 +56,7 @@ export function RoleDialog({ user, role, onClose, onSettled }: Props) {
       onSettled={onSettled}
     >
       <p>{self ? ROLE_COPY.own(roleName(user.role), roleName(role)) : ROLE_COPY.change(user.name, roleName(user.role), roleName(role))}</p>
+      {user.role === 'administrator' && role !== 'administrator' ? <LeftInvites userId={user.id} own={self} always /> : null}
     </AccountDialog>
   );
 }
