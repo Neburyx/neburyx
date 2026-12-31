@@ -172,11 +172,13 @@ describe('the Data sent to the model card', () => {
     expect(within(region).queryByText(off)).toBeNull();
     expect(screen.queryByText('Turned off here')).toBeNull();
     const drafting = () => within(region).queryAllByText(/drafted summary/u).length;
+    expect(within(region).getByText(/with an attached summary/u)).toBeTruthy();
     expect(drafting()).toBe(2);
     await userEvent.click(screen.getByRole('switch', { name: 'AI case summary' }));
     expect(await within(region).findByText(off)).toBeTruthy();
     // the two assistant sentences drop it; the assistant cannot draft one while the summary is off
     expect(drafting()).toBe(0);
+    expect(within(region).queryByText(/with an attached summary/u)).toBeNull();
     expect(within(region).getByText(/stored AI notes\. Where a typology is set/u)).toBeTruthy();
     expect((await rows())[2]).toEqual(['AI case summary', 'model-s', 'Configured', 'Turned off here']);
     expect(within(region).getAllByText(off)).toHaveLength(1);
@@ -210,6 +212,7 @@ describe('the Data sent to the model card', () => {
     const text = (await sent()).textContent ?? '';
     expect(text).toContain('For the routing call, an answer from the view and an overview,');
     expect(text).not.toContain('drafted summary');
+    expect(text).not.toContain('attached summary');
   });
 
   it('says nothing is sent where no feature is set up', async () => {

@@ -12,6 +12,9 @@ const NEXT_CALL = 'A reply that cannot be used can lead to another call with the
 const KEPT = 'The application database does keep the instructions, the content sent and the reply of each call, for the days';
 const RECORDED = 'Each model call is recorded in the audit log with the model, the name, version and hash of the instructions, the token counts and the result';
 
+// a summary token does not open while the summary is off, so nothing can be attached
+const ATTACHED = 'An answer made with an attached summary also sends the titles and properties of the elements, the mapping’s descriptions of their types, the typology and the sentences of the summary, with the elements the summary cites that are not in view.';
+
 /** The sentences that name a drafted summary, which the assistant can draft only while the case summary is on. */
 const DRAFTED: Readonly<Record<string, string>> = {
   'Tool steps also send the names and descriptions of the reads and what they return, including element titles and properties, the mapping’s type descriptions, stored AI notes and a drafted summary. Where a typology is set, it is in the instructions of every tool step, and can also be read.':
@@ -42,7 +45,7 @@ const SENT: Record<AiDataFeature['feature'], { readonly sent: readonly string[];
   assistant: {
     sent: [
       'Every message: the message as typed; the keys, types, IDs and relationships of the elements in view, which of them are selected and which one the investigation was opened on; a short record of earlier turns, with the titles of their elements; the names and structure of the person’s saved patterns, including counts and time gaps set in their steps; and the operator’s classification instructions, or a list of the questions the person may ask where those name something hidden from them.',
-      'An answer made with an attached summary also sends the titles and properties of the elements, the mapping’s descriptions of their types, the typology and the sentences of the summary, with the elements the summary cites that are not in view.',
+      ATTACHED,
       'An overview, drawn beside the refusal of a request for a verdict, sends a request the product writes in place of the message, with the titles, IDs, properties and relationships of the elements in view.',
       'Tool steps also send the names and descriptions of the reads and what they return, including element titles and properties, the mapping’s type descriptions, stored AI notes and a drafted summary. Where a typology is set, it is in the instructions of every tool step, and can also be read.',
       'Tool steps are given the earlier questions and answers of the thread only while that is set to be sent, below.',
@@ -74,6 +77,7 @@ export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<A
               {turnedOff.has(feature) ? <p>Turned off here: nothing is sent while it is off. When on, it sends:</p> : null}
               <ul>
                 {SENT[feature].sent
+                  .filter((sentence) => drafts || sentence !== ATTACHED)
                   .map((sentence) => (drafts ? sentence : (DRAFTED[sentence] ?? sentence)))
                   .map((sentence) => (
                     <li key={sentence}>{sentence}</li>
