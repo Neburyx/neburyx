@@ -6,6 +6,7 @@ import { useRequest } from '../api/use-request.js';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
+import { ExamplesCard } from './ai-examples-card.js';
 import { SentCard } from './ai-sent-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
 
@@ -89,7 +90,12 @@ export function ModelCard() {
           </>
         )}
       </section>
-      {answer?.policy == null ? null : <SentCard policy={answer.policy} />}
+      {answer?.policy == null ? null : (
+        <>
+          <SentCard policy={answer.policy} />
+          <ExamplesCard examples={answer.policy.examples} />
+        </>
+      )}
     </>
   );
 }

@@ -45,7 +45,19 @@ describe('what the extension says of the data of the AI features', () => {
       models: { ask: 'model-of-ask', summary: 'model-of-summary', assistant: 'model-of-assistant' },
       tracing: { state: 'off' },
       assistantContext: { text: true, turns: 3 },
+      examples: [expect.objectContaining({ feature: 'ask' }), expect.objectContaining({ feature: 'summary' })],
     });
+  });
+
+  it('puts no text of an operator’s file, key, path or folder name in an example', async () => {
+    const marked = makeAskFolder(['demo']);
+    writeFileSync(join(marked, 'demo', 'classification.md'), 'MARK-CLASSIFICATION');
+    writeFileSync(join(marked, 'demo', 'typologies.md'), '- MARK-FOLDER-TYPOLOGY');
+    const prompt = join(keys, 'MARK-PROMPT-PATH');
+    writeFileSync(prompt, 'MARK-PROMPT');
+    const examples = JSON.stringify((await factsOf({ ...BASE, NEBURYX_ASK_MAPPING_FOLDER: marked, NEBURYX_SUMMARY_PROMPT_FILE: prompt }))?.examples);
+    expect(examples).not.toMatch(/MARK-|model-of|demo/u);
+    for (const placeholder of ['[your classification instructions]', '[your case summary prompt]', '[your typology]']) expect(examples).toContain(placeholder);
   });
 
   it('gives no model for a feature the deployment turns off, and no tracing state while that is the assistant', async () => {

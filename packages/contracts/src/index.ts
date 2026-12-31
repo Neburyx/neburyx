@@ -46,7 +46,7 @@ export type { AuditCounts, AuditPartitions, AuditRetention, ReadyChecks, ReadyRe
 export { ICON_KEYS, MAX_STYLE_LABEL, PII_CLASSES, PRESET_TEMPLATES, STYLE_EFFECT_KINDS, STYLE_OPERATORS, STYLE_TONES, iconKeySchema, piiClassSchema, presetTemplateSchema } from './mapping.js';
 export type { IconKey, PiiClass, PresetTemplate, StyleEffectKind, StyleOperator, StyleTone } from './mapping.js';
 export { addressable, addressableTextOfAtMost } from './addressable-text.js';
-export { AI_DATA_STATES, adminAiDataResponseSchema, aiDataFeatureSchema, aiTracingSchema, type AdminAiDataResponse, type AiDataFacts, type AiDataFeature, type AiTracing } from './admin-ai-data.js';
+export { AI_DATA_STATES, adminAiDataResponseSchema, aiDataFeatureSchema, aiTracingSchema, type AdminAiDataResponse, type AiDataExample, type AiDataFacts, type AiDataFeature, type AiTracing } from './admin-ai-data.js';
 export { SETTING_BLOCKERS, SETTING_CHANGES_LIMIT, SETTING_KEYS, SETTING_VALUE_SCHEMAS, adminSettingSchema, adminSettingsResponseSchema, settingChangeSchema, settingKeySchema, settingWriteRequestSchema, type SettingWriteRequest, type AdminSetting, type AdminSettingsResponse, type AiFeature, type SettingBlocker, type SettingChange, type SettingKey } from './admin-settings.js';
 export { ADMIN_SOURCES_LIMIT, adminSourcesQuerySchema, adminSourceSchema, adminSourcesResponseSchema, type AdminSource, type AdminSourcesResponse } from './admin-sources.js';
 export { ACTION_NAMES, actionName, AUDIT_RESOURCE_NAMES, AUDIT_ROLE_NAMES, SETTING_NAMES } from './audit-names.js';

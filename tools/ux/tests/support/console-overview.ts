@@ -156,6 +156,7 @@ export async function signedInForAiPrivacy(context: BrowserContext) {
       ],
       tracing: null,
       assistantContext: null,
+      examples: [],
     },
   };
   await context.route((url) => url.pathname === '/v1/admin/settings', (route) => route.fulfill({ json: settings }));

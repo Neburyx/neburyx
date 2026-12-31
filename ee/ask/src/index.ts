@@ -9,6 +9,7 @@ import { createAskContinueRoute, createAskQuestionRoute } from './questions/ques
 import { createPgRunStore } from './questions/pg-run-store.js';
 import { queuedRunStore } from './questions/queued-run-store.js';
 import type { RunStore } from './questions/run-store.js';
+import { askExample, summaryExample } from './data-examples/examples.js';
 import { queuedSummaryRunStore } from './case-summary/queued-run-store.js';
 import { createPgSummaryRunStore, type SummaryRunStore } from './case-summary/run-store.js';
 import { queuedAssistantRunStore } from './assistant/queued-run-store.js';
@@ -191,6 +192,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   /** The instructions of a summary for a source: the prompt and the typology of the operator's file or else of the source's own Ask folder. */
   let instructions: ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions) | undefined;
   let summarySettings: SummarySettings | undefined;
+  let summaryShown: SummaryInstructions | undefined;
   let assistantSettings: AssistantSettings | undefined;
   let agentRunSettings: RunSettings | undefined;
   let sourceBudgets: ConfigureContext['budgets'];
@@ -370,6 +372,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       let readInstructions: ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions) | undefined;
       let summaryTexts: readonly (SentText | undefined)[] = [];
       let sendsSourceTypology = false;
+      let readShown: SummaryInstructions | undefined;
       if (features.summary) {
         const settings = readSummarySettings(env);
         if (!settings.ok) return refuse(settings.problems);
@@ -380,6 +383,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         readSettings = settings.settings;
         readKeys = keys.keys;
         summaryTexts = [summary.operatorText, summary.operatorTypology];
+        readShown = summary.exampleFor(loadedFolder?.sourceIds.some((id) => loadedFolder?.source(id)?.typology !== undefined) === true);
         sendsSourceTypology = summary.operatorTypology === undefined;
         readInstructions = (sourceId, hiddenNames) => summary.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames);
       }
@@ -392,6 +396,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       folder = loadedFolder;
       instructions = readInstructions;
       summarySettings = readSettings;
+      summaryShown = readShown;
       tokenKeys = readKeys;
       const assistantTexts = [assistantPrompt, viewPrompt].map((prompt) => (prompt?.ok === true ? prompt.operatorText : undefined));
       const viewTypology = viewPrompt?.ok === true ? viewPrompt.operatorTypology : undefined;
@@ -428,6 +433,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       },
       ...(features.assistant ? { tracing } : {}),
       ...(provider === undefined || assistantSettings === undefined ? {} : { assistantContext: { text: assistantSettings.contextText, turns: assistantSettings.contextTurns } }),
+      examples: [...(configuration === undefined ? [] : [askExample()]), ...(provider === undefined || summaryShown === undefined ? [] : [summaryExample(summaryShown)])],
     }),
     aiAvailability: () => ({
       ask: { available: features.ask && askClassifier() !== undefined },

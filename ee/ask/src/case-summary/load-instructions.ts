@@ -1,5 +1,6 @@
 import { ASK_FOLDER_LIMITS } from '@neburyx/contracts';
 import { fileURLToPath } from 'node:url';
+import { EXAMPLE_PLACEHOLDERS } from '../data-examples/fixtures.js';
 import { readText } from '../folder/load.js';
 import { NOT_SENT, type SentText } from '../hidden-name-warning.js';
 import { buildSummaryInstructions, type SummaryInstructions } from './instructions.js';
@@ -19,6 +20,8 @@ export type InstructionsLoad =
       readonly instructions: SummaryInstructions;
       /** The instructions for a source whose Ask folder holds the given typology text; the operator's file, when one is named, takes its place. */
       readonly instructionsFor: (sourceTypology: string, hiddenNames?: readonly string[]) => SummaryInstructions;
+      /** The instructions as they may be shown to anyone: a placeholder stands for each text of a file of the operator's. */
+      readonly exampleFor: (hasSourceTypology: boolean) => SummaryInstructions;
       /** The prompt, when it is of a file the operator named. */
       readonly operatorText?: SentText;
       /** The typology, when it is of a file the operator named. */
@@ -98,5 +101,10 @@ export async function loadSummaryInstructions(options: LoadOptions = {}): Promis
   const problems = [...new Set([prompt, shipped, typology].filter((found): found is string => typeof found === 'string'))];
   if (typeof prompt === 'string' || typeof shipped === 'string' || typeof typology === 'string') return { ok: false, problems };
   const instructionsFor = instructionsBuilder(prompt.text, shipped.text, typology?.text);
-  return { ok: true, instructions: instructionsFor(''), instructionsFor, ...operatorTexts(operatorTextOf(options.env, PROMPT_SETTING, prompt.text), typology === undefined ? undefined : operatorTextOf(options.env, TYPOLOGY_SETTING, typology.text, NOT_SENT)) };
+  const operatorPrompt = operatorTextOf(options.env, PROMPT_SETTING, prompt.text);
+  const exampleFor = (hasSourceTypology: boolean): SummaryInstructions => {
+    const held = typology?.text ?? (hasSourceTypology ? EXAMPLE_PLACEHOLDERS.typology : '');
+    return buildSummaryInstructions(operatorPrompt === undefined ? prompt.text : EXAMPLE_PLACEHOLDERS.summaryPrompt, held.trim() === '' ? '' : EXAMPLE_PLACEHOLDERS.typology);
+  };
+  return { ok: true, instructions: instructionsFor(''), instructionsFor, exampleFor, ...operatorTexts(operatorPrompt, typology === undefined ? undefined : operatorTextOf(options.env, TYPOLOGY_SETTING, typology.text, NOT_SENT)) };
 }

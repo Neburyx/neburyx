@@ -22,6 +22,13 @@ export const aiDataFeatureSchema = z.strictObject({
 });
 export type AiDataFeature = z.infer<typeof aiDataFeatureSchema>;
 
+const aiDataExampleSchema = z.strictObject({
+  feature: aiDataFeatureSchema.shape.feature,
+  title: z.string().min(1).max(100),
+  sections: z.array(z.strictObject({ title: z.string().min(1).max(100), text: z.string().max(100_000) })).max(50),
+});
+export type AiDataExample = z.infer<typeof aiDataExampleSchema>;
+
 export const adminAiDataResponseSchema = z.strictObject({
   /** Null when no AI feature is part of this deployment. */
   policy: z
@@ -33,6 +40,8 @@ export const adminAiDataResponseSchema = z.strictObject({
       tracing: aiTracingSchema.nullable(),
       /** How much of a thread the assistant is given; null while its settings are not read. */
       assistantContext: assistantContextSchema.nullable(),
+      /** Made-up examples of the requests of the configured features; no text of a file of the operator's and nothing of any source. */
+      examples: z.array(aiDataExampleSchema).max(10),
     })
     .nullable(),
 });
@@ -47,4 +56,6 @@ export interface AiDataFacts {
   readonly tracing?: AiTracing | undefined;
   /** Absent while the settings of the assistant are not read. */
   readonly assistantContext?: z.infer<typeof assistantContextSchema> | undefined;
+  /** One made-up request per feature whose settings were read. */
+  readonly examples: readonly AiDataExample[];
 }

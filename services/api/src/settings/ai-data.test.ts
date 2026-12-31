@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AiEnablement } from '../profile/ai-enablement.js';
 import { aiDataPolicyOf } from './ai-data.js';
 
-const facts: AiDataFacts = { provider: { name: 'anthropic', host: 'api.anthropic.com' }, models: { ask: 'model-a', summary: 'model-s', assistant: 'model-t' }, tracing: { state: 'off' } };
+const facts: AiDataFacts = { provider: { name: 'anthropic', host: 'api.anthropic.com' }, models: { ask: 'model-a', summary: 'model-s', assistant: 'model-t' }, tracing: { state: 'off' }, examples: [] };
 const enablement: AiEnablement = { providerConfigured: true, ask: true, summary: true, assistant: true };
 const configured: AiStatusResponse = { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 100, model: 'model-t' }, agent: { available: false, reason: 'switched off' } };
 const policyOf = (over: { readonly enablement?: AiEnablement; readonly configured?: AiStatusResponse; readonly facts?: AiDataFacts } = {}) => aiDataPolicyOf({ facts, enablement, configured, ...over });
@@ -21,6 +21,7 @@ describe('where the data of the AI features goes', () => {
         ],
         tracing: { state: 'off' },
         assistantContext: null,
+        examples: [],
       },
     });
   });
@@ -41,6 +42,12 @@ describe('where the data of the AI features goes', () => {
 
   it('passes on how much of a thread the assistant is given', () => {
     expect(policyOf({ facts: { ...facts, assistantContext: { text: false, turns: 4 } } })?.assistantContext).toEqual({ text: false, turns: 4 });
+  });
+
+  it('gives the examples of the configured features only', () => {
+    const examples = (['ask', 'summary'] as const).map((feature) => ({ feature, title: feature, sections: [] }));
+    const policy = policyOf({ facts: { ...facts, examples }, enablement: { ...enablement, ask: false } });
+    expect(policy?.examples.map((example) => example.feature)).toEqual(['summary']);
   });
 
   it('gives no tracing state where the extension read none', () => {

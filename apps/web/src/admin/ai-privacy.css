@@ -193,3 +193,19 @@
   gap: var(--space-12);
   padding-top: var(--space-12);
 }
+
+.ai-privacy-example {
+  padding: var(--space-8) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.ai-privacy-example summary {
+  cursor: pointer;
+}
+
+.ai-privacy-example pre {
+  margin: 0;
+  font-size: var(--font-size-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
