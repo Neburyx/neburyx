@@ -213,6 +213,10 @@ nav a[aria-current='page'] .icon {
   --icon: url('../assets/database.svg');
 }
 
+.icon-audit {
+  --icon: url('../assets/lucide/list.svg');
+}
+
 .page-heading {
   display: flex;
   flex-direction: column;

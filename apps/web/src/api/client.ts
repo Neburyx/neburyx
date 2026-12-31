@@ -48,7 +48,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchMoreAnswerSchema,
   searchResultSchema,
   sourceProfileSchema,
-  adminSourcesResponseSchema,
+  adminSourcesResponseSchema, adminAuditResponseSchema,
   sourcesResponseSchema,
   sourceTestReportSchema,
   templateListResponseSchema,
@@ -158,7 +158,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse,
+  type AdminSourcesResponse, type AdminAuditResponse,
   type SourcesResponse,
   type SourceTestReport,
   type EdgeReadRef,
@@ -245,6 +245,16 @@ function investigationPageUrl(query: InvestigationPageQuery, oversight = false):
 /** What became of a sign-out: `no-session` and `refused` are the server's answers for a session that is gone and for a proof that is not this session's. */
 export type SignOutAnswer = 'ended' | 'no-session' | 'refused' | 'failed';
 
+/** What the audit log page asks for: the days, what narrows the events and where a page starts. */
+export interface AdminAuditFilters {
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+  readonly actorId?: string | undefined;
+  readonly action?: string | undefined;
+  readonly result?: string | undefined;
+  readonly cursor?: string | undefined;
+}
+
 export interface ApiClient {
   getMe(signal?: AbortSignal): Promise<ApiResult<MeResponse>>;
   getSignInFacts(signal?: AbortSignal): Promise<ApiResult<SignInFacts>>;
@@ -267,6 +277,7 @@ export interface ApiClient {
   /** Which AI features can be used now; reads no source. */
   getAiStatus(signal?: AbortSignal): Promise<ApiResult<AiStatusResponse>>;
   getAdminSources(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminSourcesResponse>>;
+  getAdminAudit(filters: AdminAuditFilters, signal?: AbortSignal): Promise<ApiResult<AdminAuditResponse>>;
   getSources(signal?: AbortSignal): Promise<ApiResult<SourcesResponse>>;
   getProfile(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceProfile>>;
   /** The built-in templates and the presets of a source, with each template's parameter schema; reads no source. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
@@ -630,7 +641,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && path === '/v1/admin/sources') return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit')) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -813,6 +824,10 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     putPreferences: (body, signal) => request(fetcher, '/v1/me/preferences', preferencesResponseSchema, signal, 'PUT', body),
     getAiStatus: (signal) => request(fetcher, '/v1/ai/status', aiStatusResponseSchema, signal),
     getAdminSources: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/sources' : `/v1/admin/sources?cursor=${encodeURIComponent(cursor)}`, adminSourcesResponseSchema, signal),
+    getAdminAudit: (filters, signal) => {
+      const asked = Object.entries(filters).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
+      return request(fetcher, asked.length === 0 ? '/v1/admin/audit' : `/v1/admin/audit?${asked.join('&')}`, adminAuditResponseSchema, signal);
+    },
     getSources: (signal) => request(fetcher, '/v1/sources', sourcesResponseSchema, signal),
     getProfile: (sourceId, signal) => request(fetcher, `/v1/sources/${encodeURIComponent(sourceId)}/profile`, sourceProfileSchema, signal),
     listTemplates: async (sourceId, signal) => {

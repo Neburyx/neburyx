@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useMatch, useNavigate } from 'react-router';
-import { ADMIN_PATH, ADMIN_SOURCES_PATH } from '../shell/navigation.js';
+import { ADMIN_PATH, ADMIN_AUDIT_PATH, ADMIN_SOURCES_PATH } from '../shell/navigation.js';
 import { answeredData, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { peopleSignIn } from '../session/identity-mode.js';
 import { LOCAL_SIGN_IN_PATH, SIGN_IN_PATH } from '../session/sign-in-path.js';
@@ -52,6 +52,7 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
   const administrator = useAdministrationWhenProvided();
   const onOverview = useMatch(ADMIN_PATH) !== null;
   const onAdminSources = useMatch(ADMIN_SOURCES_PATH) !== null;
+  const onAdminAudit = useMatch(ADMIN_AUDIT_PATH) !== null;
   const answered = answeredData(me);
   const failure = retainedFailure(me);
   const emergency = location.pathname === LOCAL_SIGN_IN_PATH;
@@ -111,7 +112,7 @@ export function SignInGate({ children, load = loadAfresh }: { readonly children:
         <NoRolePage person={answered.principal} organization={organization} />
       </>
     );
-  if (!atWork && peopleSignIn(answered?.identityMode) && answered?.principal.role != null && answered.sources.length === 0 && !(administrator && (onOverview || onAdminSources)))
+  if (!atWork && peopleSignIn(answered?.identityMode) && answered?.principal.role != null && answered.sources.length === 0 && !(administrator && (onOverview || onAdminSources || onAdminAudit)))
     return (
       <>
         <SessionWatch />

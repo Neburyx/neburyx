@@ -190,6 +190,8 @@
   --color-control-disabled-text: #9ea6b2;
   --inspector-label-width: 108px;
   --evidence-label-width: 100px;
+  --audit-panel-width: 344px;
+  --audit-control-height: 34px;
   --inspector-value-min: 96px;
   --inspector-line-height: 17px;
   --inspector-icon-button: 24px;

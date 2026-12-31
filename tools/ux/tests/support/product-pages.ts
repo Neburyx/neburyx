@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { buildTwoSteps, openPatternList, patternBuilder, patternsPanel, previewTwoSteps, setNumber } from './pattern-editor.ts';
-import { signedInForOverview, signedInForAdminSources } from './console-overview.ts';
+import { signedInForOverview, signedInForAdminSources, signedInForAudit } from './console-overview.ts';
 import { modifier } from './workspace.ts';
 
 export interface ProductPage {
@@ -274,6 +274,11 @@ export const REACH: Readonly<Record<string, (page: Page) => Promise<void>>> = {
     await signedInForAdminSources(page.context());
     await page.goto('/admin/sources');
     await expect(page.getByRole('table', { name: 'Granted sources' })).toBeVisible();
+  },
+  'Administration Audit log': async (page) => {
+    await signedInForAudit(page.context());
+    await page.goto('/admin/audit');
+    await expect(page.getByRole('table', { name: 'Audit events' })).toBeVisible();
   },
   'Administrator with no source grant': async (page) => {
     await signedInForOverview(page.context(), 'administrator', false);

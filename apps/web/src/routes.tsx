@@ -6,7 +6,8 @@ import type { ApiClient } from './api/client.js';
 import { ProfileProvider } from './canvas/profile-context.js';
 import { createProfileStore } from './canvas/profile-store.js';
 import { PageHeading } from './shell/page-heading.js';
-import { ADMIN_SOURCES_PATH, ADMIN_PATH, ASSISTANT_PATH, EXPLORE_PATH, OVERSIGHT_PATH } from './shell/navigation.js';
+import { ADMIN_AUDIT_PATH, ADMIN_SOURCES_PATH, ADMIN_PATH, ASSISTANT_PATH, EXPLORE_PATH, OVERSIGHT_PATH } from './shell/navigation.js';
+import { AdminAudit } from './admin/admin-audit.js';
 import { AdminSources } from './admin/admin-sources.js';
 import { Overview } from './admin/overview.js';
 import { NotFound } from './shell/not-found.js';
@@ -214,6 +215,7 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
             { path: 'sources', element: <SourcesPage /> },
             { path: ADMIN_PATH, element: <Overview /> },
             { path: ADMIN_SOURCES_PATH, element: <AdminSources /> },
+            { path: ADMIN_AUDIT_PATH, element: <AdminAudit /> },
             ...developmentRoutes(client),
             { path: '*', element: <NotFound /> },
           ],

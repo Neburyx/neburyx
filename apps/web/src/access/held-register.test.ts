@@ -107,6 +107,7 @@ const CANVAS = ['getEntity', 'getEdge', 'lookupEntity', 'openInvestigation', 'ge
 /** The application's own: accounts, settings, the profile, saved definitions and views, and writes whose reply carries nothing a source said. */
 const APP = [
   'getMe',
+  'getAdminAudit',
   'getSignInFacts',
   'openSignIn',
   'signInWithPassword',
