@@ -21,6 +21,11 @@ const OUTCOMES: Readonly<Record<AiConnectionOutcome, string>> = {
 
 const NOTE = 'The test sends a short fixed text to each configured model. Your provider may charge for it.';
 
+export interface RowOutcome {
+  readonly words: string;
+  readonly failed: boolean;
+}
+
 type Answered = { readonly kind: 'answered'; readonly of: string; readonly result: AdminAiConnectionTestResponse };
 
 type Held =
@@ -78,7 +83,7 @@ export function useConnectionTest(policy: AdminAiDataResponse['policy'], reread:
   const shown = held.kind === 'answered' ? held : held.kind === 'failed' ? held.earlier : undefined;
   const result = shown !== undefined && shown.result.outcomes.length > 0 ? shown.result : undefined;
   const connected = result?.outcomes.every(({ outcome }) => outcome === 'ok') === true;
-  const rows = new Map<AiDataFeature['feature'], string>(connected ? [] : (result?.outcomes ?? []).flatMap(({ features, outcome }) => features.map((feature) => [feature, OUTCOMES[outcome]] as const)));
+  const rows = new Map<AiDataFeature['feature'], RowOutcome>(connected ? [] : (result?.outcomes ?? []).flatMap(({ features, outcome }) => features.map((feature) => [feature, { words: OUTCOMES[outcome], failed: outcome !== 'ok' }] as const)));
   const at = result?.testedAt == null ? '' : `${utcClock(result.testedAt)} UTC`;
   return {
     offered: (policy?.features ?? []).some((item) => item.state === 'configured'),

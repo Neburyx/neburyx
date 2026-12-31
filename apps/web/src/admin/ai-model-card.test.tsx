@@ -405,6 +405,13 @@ describe('Test model connection', () => {
     expect((await status()).textContent).toMatch(/^The models answered at 14:05 UTC\..*You can test again from \d\d:\d\d:\d\d UTC\.$/u);
   });
 
+  it('marks the line of a model that did not answer, and no line of one that did', async () => {
+    showTest(async () => tested('ok', 'model-not-found'));
+    await press();
+    expect((await screen.findByText('The provider does not know this model')).className).toBe('ai-privacy-test-failed');
+    expect(screen.getByText('Answered').className).toBe('');
+  });
+
   it('names a time to test again that is never before the wait ends', async () => {
     showTest(async () => refusal('CONFLICT', { reason: 'connection-test-too-soon', retryAfterMs: 20_000 }));
     const found = await button();

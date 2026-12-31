@@ -6,7 +6,7 @@ import { useRequest } from '../api/use-request.js';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
-import { ConnectionTestNotes, ModelHeading, useConnectionTest } from './connection-test.js';
+import { ConnectionTestNotes, ModelHeading, useConnectionTest, type RowOutcome } from './connection-test.js';
 import { ExamplesCard } from './ai-examples-card.js';
 import { SentCard } from './ai-sent-card.js';
 import { BLOCKERS, SETTING_NAMES } from './setting-names.js';
@@ -31,7 +31,7 @@ function tracingText(tracing: AiTracing): string {
   }
 }
 
-function Model({ policy, turnedOff, outcomes }: { readonly policy: AdminAiDataResponse['policy']; readonly turnedOff: ReadonlySet<AiDataFeature['feature']>; readonly outcomes: ReadonlyMap<AiDataFeature['feature'], string> }) {
+function Model({ policy, turnedOff, outcomes }: { readonly policy: AdminAiDataResponse['policy']; readonly turnedOff: ReadonlySet<AiDataFeature['feature']>; readonly outcomes: ReadonlyMap<AiDataFeature['feature'], RowOutcome> }) {
   if (policy === null) return <p>No AI feature is part of this deployment.</p>;
   const { provider, features, tracing } = policy;
   return (
@@ -51,7 +51,7 @@ function Model({ policy, turnedOff, outcomes }: { readonly policy: AdminAiDataRe
             {outcomes.has(item.feature) ? (
               <>
                 <span>{modelLine(item, turnedOff.has(item.feature))}</span>
-                <span>{outcomes.get(item.feature)}</span>
+                <span className={outcomes.get(item.feature)?.failed === true ? 'ai-privacy-test-failed' : undefined}>{outcomes.get(item.feature)?.words}</span>
               </>
             ) : (
               modelLine(item, turnedOff.has(item.feature))

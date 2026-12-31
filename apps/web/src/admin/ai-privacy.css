@@ -347,6 +347,10 @@
   font-size: var(--font-size-small);
 }
 
+.ai-privacy-test-failed {
+  color: var(--color-danger);
+}
+
 .ai-privacy-test-wait {
   display: block;
 }
