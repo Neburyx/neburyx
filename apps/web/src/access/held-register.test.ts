@@ -126,6 +126,7 @@ const APP = [
   'getAdminAiData',
   'getAdminSettings',
   'testAiConnection',
+  'getAdminOverview',
   'putAdminLimits',
   'putAdminSetting',
   'putAuditRetention',

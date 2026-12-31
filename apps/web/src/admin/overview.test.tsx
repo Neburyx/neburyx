@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ADMIN_SOURCES_LIMIT } from '@neburyx/contracts';
-import type { AdminSourcesResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
+import type { AdminOverviewResponse, AdminSourcesResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
 import { ApiClientProvider } from '../api/client-context.js';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { ShellDataProvider, createShellData } from '../shell/shell-data.js';
@@ -692,7 +692,7 @@ describe('the health of the sources this person can use', () => {
   it('keeps only current grants after a failed refresh and removes the revoked name from the entire shell', async () => {
     let who = two;
     let online = true;
-    const client: ApiClient = { ...clientWith({ me: two }), getMe: async () => ({ ok: true as const, value: who }), getSources: async (): Promise<ApiResult<SourcesResponse>> => online ? { ok: true, value: { items: [source('another'), unavailable], nextCursor: null } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } };
+    const client: ApiClient = { ...clientWith({ me: two }), getAdminOverview: async () => ({ ok: true, value: { users: { total: 3, active: 2 } } }), getMe: async () => ({ ok: true as const, value: who }), getSources: async (): Promise<ApiResult<SourcesResponse>> => online ? { ok: true, value: { items: [source('another'), unavailable], nextCursor: null } } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } };
     const shell = show(client);
     expect(within(await attention()).getByText('Source demo')).toBeTruthy();
     who = me({ ...one, sources: two.sources.slice(1) });
@@ -780,5 +780,36 @@ describe('the health of the sources this person can use', () => {
     await act(async () => pending.shift()?.({ ok: true, value: { items: [source('demo')], nextCursor: null } }));
     expect(card().getByText('1 of 1')).toBeTruthy();
     expect(card().queryByRole('alert')).toBeNull();
+  });
+});
+
+const card = (name: string) => within(screen.getByRole('region', { name }));
+
+describe('the Users card', () => {
+  const answering = (value: AdminOverviewResponse): ApiClient => ({ ...clientWith({ me: one, sources: [source('demo')] }), getAdminOverview: async () => ({ ok: true, value }) });
+
+  it('shows the accounts and how many were active in the last 30 days', async () => {
+    show(answering({ users: { total: 1400, active: 12 } }));
+    await overview();
+    expect(await card('Users').findByText('1,400')).toBeDefined();
+    expect(card('Users').getByText('12 active in the last 30 days')).toBeDefined();
+  });
+
+  it('says Unavailable, never 0, for a part the server could not read', async () => {
+    show(answering({ users: null }));
+    await overview();
+    expect(await card('Users').findByText('Unavailable')).toBeDefined();
+    expect(card('Users').queryByText('0')).toBeNull();
+    expect(card('Sources').getByText('1 of 1')).toBeDefined();
+  });
+
+  it('keeps the source card and offers another try when the overview could not be read', async () => {
+    let reads = 0;
+    show({ ...clientWith({ me: one, sources: [source('demo')] }), getAdminOverview: async () => (++reads === 1 ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : { ok: true, value: { users: { total: 3, active: 2 } } }) });
+    await overview();
+    expect(await card('Users').findByText('Unavailable')).toBeDefined();
+    expect(card('Sources').getByText('1 of 1')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again to read the overview' }));
+    expect(await card('Users').findByText('2 active in the last 30 days')).toBeDefined();
   });
 });

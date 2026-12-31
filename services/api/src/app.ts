@@ -78,6 +78,7 @@ import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
+import { adminOverview } from './overview/admin-overview.js';
 import { personGrants, savePersonGrants } from './directory/person-grants.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
@@ -438,7 +439,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants') reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/overview' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -820,6 +821,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(201).send(exportRecordSchema.parse(answer.record));
     });
   }
+
+  app.get('/v1/admin/overview', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const principal = principalOf(request);
+    const seams = options.seams ?? communitySeams();
+    const action = 'access.denied';
+    // as for the sources: the local workspace principal is no signed-in person
+    if (identity === undefined || identityModeOf(mapping) === 'none' || principal.grantsVersion === undefined) {
+      await seams.audit.record({ actorId: principal.id, actorRole: principal.role, action, result: 'denied', traceId: request.id }).catch(() => undefined);
+      throw new AppError('ACCESS_DENIED');
+    }
+    await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
+    return adminOverview({ directory: options.identity?.userDirectory, audit: readAuditOf(seams), logger: options.logger, clock: Date.now }, { principal, traceId: request.id, confirm: beforeWriteOf(request) });
+  });
 
   app.get('/v1/admin/users', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     const principal = principalOf(request);

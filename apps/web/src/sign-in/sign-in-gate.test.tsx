@@ -132,6 +132,8 @@ describe('a person with a role and no source', () => {
     const client = createApiClient(async (path) => {
       if (path === '/v1/me') return new Response(JSON.stringify(account));
       if (path === '/v1/auth/sign-in') return new Response(JSON.stringify({ identityMode, organization: null, syntheticData: true }));
+      // the overview's own numbers come from the application database, and read no source
+      if (path === '/v1/admin/overview') return new Response(JSON.stringify({ users: { total: 1, active: 1 } }));
       seen.push(path);
       return new Response(null, { status: 403 });
     }, { signInRequired: true });

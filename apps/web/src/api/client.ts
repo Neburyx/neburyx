@@ -48,7 +48,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchMoreAnswerSchema,
   searchResultSchema,
   sourceProfileSchema,
-  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema,
+  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema,
   adminLimitsResponseSchema,
   adminLimitsWriteResponseSchema,
   type AdminLimitsWriteRequest,
@@ -177,7 +177,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved,
   type AdminLimitsResponse,
   type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
@@ -303,6 +303,7 @@ export interface ApiClient {
   createAuditExport(request: AdminAuditExportRequest, key: string, signal?: AbortSignal): Promise<ApiResult<ExportRecord>>;
   /** The CSV file `createAuditExport` made, which holds events of the trail and nothing read from a source for this call. */
   downloadAuditExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
+  getAdminOverview(signal?: AbortSignal): Promise<ApiResult<AdminOverviewResponse>>;
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
@@ -682,7 +683,7 @@ function admission(send: Fetcher) {
   const fetcher: Fetcher = async (path, init) => {
     if (ASKED_BY_ANYONE.test(path)) return send(path, init);
     if (!room.opened()) await room.wait(init?.signal);
-    if (emptyAdministrator && (path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || ADMIN_USERS_REQUEST.test(path.split('?')[0] ?? '') || path === '/v1/admin/ai-data' || path === '/v1/admin/ai-data/connection-test' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
+    if (emptyAdministrator && (path === '/v1/admin/overview' || path === '/v1/admin/sources' || path.split('?')[0] === '/v1/admin/audit' || path === '/v1/admin/audit/exports' || (path.startsWith('/v1/exports/') && path.endsWith('/download')) || ADMIN_USERS_REQUEST.test(path.split('?')[0] ?? '') || path === '/v1/admin/ai-data' || path === '/v1/admin/ai-data/connection-test' || path === '/v1/admin/settings' || path.startsWith('/v1/admin/settings/'))) return send(path, init);
     return refusal === undefined ? send(path, init) : refused(refusal);
   };
   return {
@@ -883,6 +884,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     },
     getAdminAiData: (signal) => request(fetcher, '/v1/admin/ai-data', adminAiDataResponseSchema, signal),
     testAiConnection: (signal) => request(fetcher, '/v1/admin/ai-data/connection-test', adminAiConnectionTestResponseSchema, signal, 'POST'),
+    getAdminOverview: (signal) => request(fetcher, '/v1/admin/overview', adminOverviewResponseSchema, signal),
     getAdminSettings: (signal) => request(fetcher, '/v1/admin/settings', adminSettingsResponseSchema, signal),
     putAdminSetting: (key, body, signal) => request(fetcher, `/v1/admin/settings/${encodeURIComponent(key)}`, adminSettingSchema, signal, 'PUT', body),
     putAuditRetention: (body, signal) => request(fetcher, `/v1/admin/settings/${AUDIT_RETENTION_KEY}`, auditRetentionSettingSchema, signal, 'PUT', body),

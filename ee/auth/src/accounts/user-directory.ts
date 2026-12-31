@@ -1,9 +1,10 @@
-import type { DirectoryAccount, DirectoryRead, DirectoryRequest } from '@neburyx/contracts';
+import { commitTransaction, type DirectoryAccount, type DirectoryRead, type DirectoryRequest } from '@neburyx/contracts';
 import type pg from 'pg';
 import { accountsOfMode } from './listed-accounts.js';
 
 interface Row {
   total: number;
+  active: number;
   anchor_name: string | null;
   id: string | null;
   display_name: string;
@@ -17,10 +18,27 @@ interface Row {
   grants: DirectoryAccount['grants'] | null;
 }
 
+/** Runs one read under a statement timeout of its own, where one is asked for. */
+async function bounded<T>(pool: pg.Pool, timeoutMs: number | undefined, read: (queries: Pick<pg.Pool, 'query'>) => Promise<T>): Promise<T> {
+  if (timeoutMs === undefined) return read(pool);
+  const client = await pool.connect();
+  let failed = true;
+  try {
+    await client.query('BEGIN READ ONLY');
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [String(timeoutMs)]);
+    const answer = await read(client);
+    await commitTransaction(client);
+    failed = false;
+    return answer;
+  } finally {
+    // a connection whose transaction did not finish is closed, never handed to the next caller
+    client.release(failed);
+  }
+}
+
 /** One statement, so the page, the total and the anchor are of one state of the accounts. */
-export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, { after, limit, readable }: DirectoryRequest): Promise<DirectoryRead> {
-  const answer = await pool.query<Row>(
-    `WITH listed AS (
+export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, { after, limit, readable, activeSince, timeoutMs }: DirectoryRequest): Promise<DirectoryRead> {
+  const text = `WITH listed AS (
        SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, u.last_active_at,
               CASE WHEN $1::text = 'user_based' THEN u.login_name END AS sign_in_name,
               $1::text = 'user_based' AND u.status = 'active' AND COALESCE(c.locked_until > now(), false) AS locked
@@ -30,23 +48,25 @@ export async function userDirectory(pool: pg.Pool, mode: 'user_based' | 'sso', i
      ), anchor AS (
        SELECT break_glass, display_name, id FROM listed WHERE id = $3::uuid
      )
-     SELECT counted.total, counted.anchor_name, page.id, page.display_name, page.email, page.role, page.status, page.last_active_at, page.sign_in_name, page.locked, page.break_glass,
+     SELECT counted.total, counted.active, counted.anchor_name, page.id, page.display_name, page.email, page.role, page.status, page.last_active_at, page.sign_in_name, page.locked, page.break_glass,
             (SELECT json_agg(json_build_object('sourceId', g.source_id, 'viewSensitive', g.view_sensitive))
                FROM source_grants g WHERE g.user_id = page.id AND g.source_id = ANY($5::text[])) AS grants
-       FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total, (SELECT display_name FROM anchor) AS anchor_name) AS counted
+       FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
+                    (SELECT COUNT(*) FROM listed WHERE last_active_at >= $6::timestamptz)::integer AS active,
+                    (SELECT display_name FROM anchor) AS anchor_name) AS counted
        LEFT JOIN LATERAL (
          SELECT * FROM listed l
           WHERE $3::uuid IS NULL OR (l.break_glass, l.display_name, l.id) > (SELECT break_glass, display_name, id FROM anchor)
           ORDER BY l.break_glass, l.display_name, l.id
           LIMIT $4
        ) AS page ON true
-      ORDER BY page.break_glass, page.display_name, page.id`,
-    [mode, issuer ?? null, after ?? null, limit, readable],
-  );
+      ORDER BY page.break_glass, page.display_name, page.id`;
+  const values = [mode, issuer ?? null, after ?? null, limit, readable, activeSince ?? null];
+  const answer = await bounded(pool, timeoutMs, (queries) => queries.query<Row>(text, values));
   const [first] = answer.rows;
   if (first === undefined) throw new Error('the directory read answered nothing');
   const accounts = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, role: row.role, status: row.status, lastActiveAt: row.last_active_at?.toISOString() ?? null, signInName: row.sign_in_name, locked: row.locked, breakGlass: row.break_glass, grants: row.grants ?? [] }]));
-  return { mode, total: first.total, accounts, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
+  return { mode, total: first.total, ...(activeSince === undefined ? {} : { active: first.active }), accounts, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
 }
 
 /** Whether the directory of this mode lists the account with this id, and whether it is the emergency one. */

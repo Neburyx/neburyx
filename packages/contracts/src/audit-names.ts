@@ -11,6 +11,7 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'admin.grants.update': 'Updated permissions',
   'admin.limits.read': 'Viewed query limits',
   'admin.limits.update': 'Changed query limits',
+  'admin.overview.read': 'Viewed the overview',
   'admin.settings.update': 'Changed a console setting',
   'ai.connection.test': 'Recorded model connection result',
   'ai.connection.test_attempted': 'Started model connection test',

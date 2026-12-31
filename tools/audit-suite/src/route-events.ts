@@ -181,6 +181,7 @@ const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
   'GET /v1/admin/audit': 'the permission check refuses the person before any stored event is read',
   'POST /v1/admin/audit/exports': 'the permission check refuses the person before any stored event is read, and the refusal of a repeat under changed access is proved by the tests of the export',
   'GET /v1/admin/sources': 'the permission check refuses the person before any stored list or test result is read',
+  'GET /v1/admin/overview': 'the permission check refuses the person before anything is read',
   'GET /v1/admin/users': 'the permission check refuses the person before any account is read',
   'GET /v1/admin/users/:id/grants': 'the permission check refuses the person before any grant is read',
   'PUT /v1/admin/users/:id/grants': 'the permission check refuses the person before any grant is changed',

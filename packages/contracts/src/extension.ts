@@ -832,12 +832,18 @@ export interface DirectoryRequest {
   readonly limit: number;
   /** The sources whose grants may be read. */
   readonly readable: readonly string[];
+  /** Also count the accounts last active at or after this time. */
+  readonly activeSince?: string;
+  /** The longest the database may take over this read. */
+  readonly timeoutMs?: number;
 }
 
 /** The accounts of the identity mode, ordered by name and then id with the emergency account last, read together with their exact number. */
 export interface DirectoryRead {
   readonly mode: 'user_based' | 'sso';
   readonly total: number;
+  /** The accounts last active since `activeSince`; absent when the request did not ask. */
+  readonly active?: number;
   readonly accounts: readonly DirectoryAccount[];
   /** The name the account named by `after` has now; absent when it is no longer listed, and then there are no accounts. */
   readonly anchorName?: string | undefined;

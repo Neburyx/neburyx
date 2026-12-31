@@ -362,6 +362,15 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('GET', '/v1/admin/sources'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/sources'))],
   },
+  'GET /v1/admin/overview': {
+    success: [
+      signed('with the Administrator role', 200, [durable('admin.overview.read')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return get('/v1/admin/overview');
+      }),
+    ],
+    refusal: [unsigned('GET', '/v1/admin/overview'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/overview'))],
+  },
   'GET /v1/admin/users': {
     success: [
       signed('with the Administrator role', 200, [durable('user.list')], async (world) => {
