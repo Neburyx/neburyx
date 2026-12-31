@@ -257,7 +257,19 @@
   font-size: var(--font-size-small);
 }
 
-.ai-privacy-locked div {
+.ai-privacy-locked dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+  margin: 0;
+}
+
+.ai-privacy-locked p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.ai-privacy-locked dl div {
   display: flex;
   gap: var(--space-8);
 }

@@ -2,7 +2,7 @@ import type { AdminAiDataResponse, AiDataFeature } from '@neburyx/contracts';
 import { SETTING_NAMES } from './setting-names.js';
 
 const EVERY_FEATURE = [
-  'Sensitive values are sent masked (a mask can leave part of one) unless the person is shown them in clear.',
+  'Sensitive property values are sent masked (a mask can leave part of one) unless the person is shown them in clear.',
   'Personal identifiers go as tokens in place of the ID; the same value in a title or property follows masking.',
   'Text a person types is sent as typed.',
 ];
@@ -109,19 +109,19 @@ export function SentCard({ policy, turnedOff }: { readonly policy: NonNullable<A
                 {turnedOff.has(feature) ? <p className="ai-privacy-state">Turned off here: nothing is sent while it is off. When on, it sends:</p> : null}
                 <p className="ai-privacy-brief">{BRIEF[feature]}</p>
                 {feature === 'assistant' && context !== null ? (
-                  <dl className="ai-privacy-locked">
-                    <div>
-                      <dt>Earlier questions and answers</dt>
-                      <dd>{context.text ? 'Sent to the tool steps' : 'Not sent'}</dd>
-                    </div>
-                    <div>
-                      <dt>Earlier turns used</dt>
-                      <dd>{context.turns}</dd>
-                    </div>
-                    <div>
-                      <dt>Set in the deployment settings, read-only here</dt>
-                    </div>
-                  </dl>
+                  <div className="ai-privacy-locked">
+                    <dl>
+                      <div>
+                        <dt>Earlier questions and answers</dt>
+                        <dd>{context.text ? 'Sent to the tool steps' : 'Not sent'}</dd>
+                      </div>
+                      <div>
+                        <dt>Earlier turns used</dt>
+                        <dd>{context.turns}</dd>
+                      </div>
+                    </dl>
+                    <p>Set in the deployment settings, read-only here</p>
+                  </div>
                 ) : null}
                 <div className="ai-privacy-foot">
                   {kept === undefined ? null : <p className="ai-privacy-state">{kept}</p>}
