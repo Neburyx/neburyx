@@ -1,5 +1,5 @@
 import type { SourcesResponse, SourceTestReport } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { createShellData } from '../shell/shell-data.js';
@@ -43,6 +43,70 @@ function setup(testSource: (sourceId: string) => Promise<ApiResult<SourceTestRep
 const ok = (report: SourceTestReport): ApiResult<SourceTestReport> => ({ ok: true, value: report });
 
 describe('the runs of tests', () => {
+  it('stops waiting at the browser deadline, never replays, and ignores a late report after an explicit retry', async () => {
+    const first = deferred<ApiResult<SourceTestReport>>();
+    const { runs, calls } = setup(async (id) => calls.tests.length === 1 ? first.promise : ok(testReport(id, { outcome: 'fail', state: 'unavailable' })));
+    await settle();
+    vi.useFakeTimers();
+    try {
+      runs.start('a');
+      await vi.advanceTimersByTimeAsync(74_999);
+      expect(runs.getState().get('a')?.running).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(runs.getState().get('a')).toMatchObject({ running: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
+      expect(calls.tests).toEqual(['a']);
+      runs.start('a');
+      await vi.advanceTimersByTimeAsync(0);
+      first.resolve(ok(testReport('a')));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls.tests).toEqual(['a', 'a']);
+      expect(runs.getState().get('a')?.finishedState).toBe('unavailable');
+      expect(calls.sources).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the retry deadline on the source across both entry points', async () => {
+    const { runs, calls } = setup(async () => ({ ok: false, failure: {
+      code: 'RATE_LIMITED', message: 'Slow down', traceId: 't', retryable: true, details: { retryAfterMs: 24_000 },
+    } }));
+    await settle();
+    vi.useFakeTimers();
+    try {
+      runs.start('a');
+      await vi.advanceTimersByTimeAsync(23_999);
+      runs.start('a');
+      expect(calls.tests).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls.tests).toHaveLength(1);
+      runs.start('a');
+      expect(calls.tests).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a pending answer across a change of user and does not issue its list read', async () => {
+    const first = deferred<ApiResult<SourceTestReport>>();
+    let who = me({ identityMode: 'user_based' });
+    let reads = 0;
+    const shell = createShellData(fakeClient({
+      getMe: async () => ({ ok: true, value: who }),
+      getSources: async () => { reads++; return listed; },
+    }));
+    const runs = createTestRuns(fakeClient({ testSource: () => first.promise }), shell);
+    await settle();
+    runs.start('demo');
+    who = me({ ...who, principal: { ...who.principal, id: '70000000-0000-7000-8888-000000000001' } });
+    shell.getState().reloadMe();
+    await settle();
+    first.resolve(ok(testReport('demo')));
+    await settle();
+    expect(runs.getState().size).toBe(0);
+    expect(reads).toBe(1);
+  });
+
   it('sends one request however often a run is started while it is going, and shows it running', async () => {
     const answer = deferred<ApiResult<SourceTestReport>>();
     const { runs, calls } = setup(() => answer.promise);

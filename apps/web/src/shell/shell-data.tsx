@@ -65,24 +65,26 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
     me.reload();
     if (refused) sources.reload();
   };
+  // A test refreshes console details and ordinary health independently. Restrict an
+  // older health read to the pages seen since it started, without losing its fresh states.
+  let pendingVisibility: ReadonlySet<string> | undefined;
   const reconcileAdminPage = (visible: readonly string[], first: boolean, last: boolean) => {
     if (adminRefusal !== undefined) return;
-    // Discard an older list, even when it has not arrived yet.
-    const inFlight = sources.getState().phase === 'loading';
-    if (inFlight) sources.cancel();
-    const current = answeredData(sources.getState());
-    if (current === undefined) {
-      if (inFlight) sources.reload();
-      return;
-    }
     const allowed = new Set(visible);
     const low = visible[0];
     const high = visible.at(-1);
-    // Only the returned ID interval has been checked. Missing adjacent pages are not revocations.
-    const items = current.items.filter(({ id }) => allowed.has(id) ||
-      (!first && (low === undefined || id < low)) || (!last && (high === undefined || id > high)));
-    if (items.length === current.items.length) return;
-    sources.setState({ phase: 'ready', data: { ...current, items } });
+    const keep = (id: string) => allowed.has(id) ||
+      (!first && (low === undefined || id < low)) || (!last && (high === undefined || id > high));
+    const answer = sources.getState();
+    if (answer.phase === 'loading') {
+      const grants = pendingVisibility ?? answeredData(me.getState())?.sources.map(({ sourceId }) => sourceId);
+      if (grants !== undefined) pendingVisibility = new Set([...grants].filter(keep));
+    }
+    if ((answer.phase !== 'ready' && answer.phase !== 'loading') || answer.data === undefined) return;
+    const items = answer.data.items.filter(({ id }) => keep(id));
+    if (items.length !== answer.data.items.length) {
+      sources.setState({ ...answer, data: { ...answer.data, items } });
+    }
   };
   const combine = (): ShellData => ({ me: me.getState(), aiStatus: aiStatus.getState(), sources: sources.getState(), organization, reload, reloadSources: sources.reload, reloadMe, adminRefusal, refuseAdminRead, reconcileAdminPage });
   const store = createStore(combine());
@@ -93,6 +95,12 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
     // SessionWatch leaves the page on a change of person. An earlier answer, even one still on its way, cannot be shown in the meantime.
     if (id !== undefined && owner !== undefined && id !== owner) sources.reset();
     owner ??= id;
+    const identity = me.getState();
+    if (adminRefusal !== undefined && identity.phase === 'ready' && identity.failure === undefined &&
+        owner === id && signedInPerson(identity.data)?.role === 'administrator' && identity.data.sources.length === 0) {
+      adminRefusal = undefined;
+      sources.setState({ phase: 'ready', data: { items: [], nextCursor: null } });
+    }
     store.setState(combine());
     if (retainedFailure(me.getState()) !== undefined) unidentified = true;
     else if (unidentified && answeredData(me.getState()) !== undefined) {
@@ -113,6 +121,15 @@ export function createShellData(client: ApiClient, { whenProvided = false }: { r
   aiStatus.subscribe(() => store.setState(combine()));
   sources.subscribe(() => {
     const answer = sources.getState();
+    const visible = pendingVisibility;
+    if (answer.phase !== 'loading') pendingVisibility = undefined;
+    if (answer.phase === 'ready' && visible !== undefined) {
+      const items = answer.data.items.filter(({ id }) => visible.has(id));
+      if (items.length !== answer.data.items.length) {
+        sources.setState({ ...answer, data: { ...answer.data, items } });
+        return;
+      }
+    }
     // A retry normally keeps the last list. After a refusal it must start without one.
     if (answer.phase === 'ready' && (answer.failure?.code === 'ACCESS_DENIED' || answer.failure?.code === 'UNAUTHENTICATED')) {
       sources.setState({ phase: 'failed', failure: answer.failure });

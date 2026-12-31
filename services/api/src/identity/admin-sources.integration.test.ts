@@ -1,4 +1,5 @@
-import { adminSourcesResponseSchema } from '@neburyx/contracts';
+import { adminSourcesResponseSchema, sourceTestReportSchema } from '@neburyx/contracts';
+import { serverExecutor } from '../testing/source-tester.js';
 import { baseSource } from '../testing/mapping.js';
 import { describe, expect, it } from 'vitest';
 import { MODES, useInstallations } from '../testing/installation.js';
@@ -6,8 +7,34 @@ import { MODES, useInstallations } from '../testing/installation.js';
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
 const page = { method: 'GET', url: '/v1/admin/sources' } as const;
+const check = { method: 'POST', url: '/v1/sources/demo/test' } as const;
 
 describe('the Sources page in Administration', () => {
+  it.each(MODES)('keeps the granted test independent of console access in %s', async (mode) => {
+    const server = serverExecutor();
+    const site = await install(mode, { respond: (request) => server.execute(request) });
+    const person = await site.signIn(site.people.first);
+    expect((await site.call(undefined, check)).statusCode).toBe(401);
+    expect((await site.call({ ...person, proof: '' }, check)).statusCode).toBe(403);
+    for (const role of ['viewer', 'investigator', 'administrator']) {
+      await site.sql('UPDATE users SET role = $2 WHERE id = $1', [person.userId, role]);
+      const consoleRead = await site.call(person, page);
+      expect(consoleRead.statusCode).toBe(role === 'administrator' ? 200 : 403);
+      const result = await site.call(person, check);
+      expect(result.statusCode, result.body).toBe(200);
+      expect(sourceTestReportSchema.parse(result.json()).sourceId).toBe('demo');
+      expect(result.body).not.toMatch(/secretReference|principalId|password_env|demo\.example|credentials|effectiveLimits/);
+    }
+    await site.sql('DELETE FROM source_grants WHERE user_id = $1', [person.userId]);
+    const denied = await site.call(person, check);
+    const missing = await site.call(person, { ...check, url: '/v1/sources/missing/test' });
+    expect([denied.statusCode, missing.statusCode]).toEqual([404, 404]);
+    expect(denied.json().error.code).toBe(missing.json().error.code);
+    const events = await site.sql("SELECT action, result FROM audit_events WHERE actor_id = $1 AND action = 'source.test'", [person.userId]);
+    expect(events).toHaveLength(2);
+    expect(events.every((event) => event.result === 'denied')).toBe(true);
+  });
+
   it.each(MODES)('omits an ungranted configured source from the answer and audit in %s', async (mode) => {
     const hidden = 'synthetic-held-back';
     const site = await install(mode, { moreSources: [baseSource({ id: hidden, uri: 'neo4j+s://hidden.invalid:7813' })] });
@@ -29,17 +56,23 @@ describe('the Sources page in Administration', () => {
     if (mode === 'user_based') await site.sql('UPDATE users SET role = NULL WHERE id = $1', [person.userId]);
     const denied = await site.call(person, page);
     expect(denied.statusCode).toBe(403);
+    const noRole = await site.call(person, check);
+    expect(noRole.statusCode).toBe(403);
+    expect(noRole.body).not.toContain('mappingChecks');
     expect(denied.body).not.toContain('demo');
   });
 
   it('keeps the signed-in emergency Administrator with no source grants on the empty page', async () => {
-    const site = await install('sso', { breakGlass: true });
+    const server = serverExecutor();
+    const site = await install('sso', { breakGlass: true, respond: (request) => server.execute(request) });
     const account = await site.makeBreakGlass('emergency.console');
     const session = await account.signIn();
     const withAccess = await site.call(session, page);
     expect(withAccess.json()).toMatchObject({ items: [{ id: 'demo', users: 1 }] });
+    expect((await site.call(session, check)).statusCode).toBe(200);
     // The installer grants every source after sign-in. Exercise the empty case explicitly.
     await site.sql('DELETE FROM source_grants WHERE user_id = $1', [session.userId]);
+    expect((await site.call(session, check)).statusCode).toBe(404);
     expect((await site.call(session, page)).json()).toEqual({ items: [], nextCursor: null });
   });
 

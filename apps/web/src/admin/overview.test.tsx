@@ -1,17 +1,18 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ADMIN_SOURCES_LIMIT } from '@neburyx/contracts';
 import type { AdminSourcesResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
 import { ApiClientProvider } from '../api/client-context.js';
-import type { ApiClient, ApiResult } from '../api/client.js';
+import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { ShellDataProvider, createShellData } from '../shell/shell-data.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { KeyBindingsProvider } from '../workspace/key-binding-registry.js';
 import { PageFrame } from '../shell/page-shell.js';
-import { builtInKeyBindings, clientWith, me, renderApp, source } from '../test-utils.js';
+import { builtInKeyBindings, clientWith, me, renderApp, source, testReport } from '../test-utils.js';
+import { lastTestOfReport } from '../sources/health-facts.js';
 import { Overview } from './overview.js';
 
 const sampleLimits = { maxPage: 30, defaultPage: 15, maxHops: 3, timeoutMs: 2500, pathResultsCap: 15, userConcurrency: 2, sourceConcurrency: 32, queueWaitMs: 2000, breakerFailures: 5, breakerWindowMs: 60_000, breakerCooldownMs: 30_000, requestsPerMinute: 120, heavyOpThreshold: 500, maxValueBytes: 1024, rankedReadMaxNeighbors: 100000 };
@@ -117,6 +118,8 @@ const list = (...ids: string[]): AdministrativeReply => ({ ok: true, value: { it
 function openAdminPage(initial = two) {
   const requests: Array<(reply: AdministrativeReply) => void> = [];
   let as = initial;
+  const started: string[] = [];
+  let end: (answer: Awaited<ReturnType<ApiClient['testSource']>>) => void = () => { throw new Error('not started'); };
   const ordinary: string[] = [];
   const client = {
     ...clientWith({ me: initial }),
@@ -125,12 +128,19 @@ function openAdminPage(initial = two) {
       ordinary.push('ordinary');
       return { ok: true as const, value: { items: as.sources.map(({ sourceId }) => source(sourceId)), nextCursor: null } };
     },
+    testSource: (id: string): ReturnType<ApiClient['testSource']> => {
+      started.push(id);
+      return new Promise((resolve) => { end = resolve; });
+    },
     getAdminSources: () => new Promise<AdministrativeReply>((resolve) => requests.push(resolve)),
   };
   const { router } = renderApp('/admin/sources', client);
   return {
     requests,
     ordinary,
+    started,
+    reject: (failure: ApiFailure) => act(async () => end({ ok: false, failure })),
+    finish: (id: string, at: string) => act(async () => end({ ok: true, value: testReport(id, { checkedAt: at }) })),
     router,
     usePerson: (who: MeResponse) => { as = who; },
     answer: async (reply: AdministrativeReply) => {
@@ -284,6 +294,282 @@ describe('Sources refresh', () => {
 });
 
 describe('Sources in Administration', () => {
+  it('hides an old success while testing, then accepts only current stored UTC facts', async () => {
+    const date = '2026-10-11T10:14:23.000Z';
+    const older = { at: '2026-10-10T17:19:01.000Z', version: '5.26.3', outcome: 'pass' as const, verification: 'privileges-inspected' as const };
+    const app = openAdminPage(one);
+    await screen.findByText('Loading sources…');
+    await app.answer({ ok: true, value: { items: [{ ...sampleItem('demo'), lastCheck: older }], nextCursor: null } });
+    expect(screen.getByText('Read-only verified')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(screen.queryByText('Read-only verified')).toBeNull();
+    expect(screen.queryByText('Passed')).toBeNull();
+    await app.finish('demo', date);
+    expect(screen.queryByText('Read-only verified')).toBeNull();
+    await app.answer({ ok: true, value: { items: [{ ...sampleItem('demo'), lastCheck: older }], nextCursor: null } });
+    expect(screen.queryByText('Read-only verified')).toBeNull();
+    expect(screen.queryByText('Passed')).toBeNull();
+    expect(screen.getAllByText('No current test')).toHaveLength(2);
+  });
+
+  it('keeps a late warning on its own row after selection changes and recovers a failed refresh with a GET', async () => {
+    const app = openAdminPage(two);
+    const user = userEvent.setup();
+    await screen.findByText('Loading sources…');
+    await app.answer(list('demo', 'another'));
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    await user.click(screen.getByRole('button', { name: 'Source another' }));
+    expect(screen.getByRole('button', { name: 'Test connection' }).getAttribute('aria-busy')).toBe('false');
+    const date = '2026-10-12T15:00:00.000Z';
+    await app.finish('demo', date);
+    await app.answer({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
+    expect(screen.getByRole('alert').textContent).toContain('refresh');
+    expect(document.body.textContent).not.toContain('demo.demo.test');
+    await user.click(screen.getByRole('button', { name: /try again/i }));
+    const lastCheck = { at: date, version: '5.26.31', outcome: 'warn' as const, verification: 'writable' as const };
+    await app.answer({ ok: true, value: { items: [{ ...sampleItem('demo'), lastCheck }, sampleItem('another')], nextCursor: null } });
+    const active = screen.getByRole('region', { name: 'Source another' });
+    expect(active.textContent).not.toContain('5.26.31');
+    await user.click(screen.getByRole('button', { name: 'Source demo' }));
+    const result = screen.getByRole('region', { name: 'Source demo' });
+    expect(result.textContent).toContain('Warning');
+    expect(result.textContent).toContain('Login can write');
+    expect(app.started).toEqual(['demo']);
+  });
+
+  it('restarts an invalid page from the permitted list and never sends a second test', async () => {
+    const app = openAdminPage(two);
+    const user = userEvent.setup();
+    await screen.findByText('Loading sources…');
+    await app.answer({ ok: true, value: { items: [sampleItem('demo')], nextCursor: 'page-two' } });
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await app.answer(list('another'));
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    app.usePerson(one);
+    await app.finish('another', '2026-10-23T10:11:12.000Z');
+    await app.answer({ ok: false, failure: { code: 'CURSOR_INVALIDATED', traceId: 't', message: 'Start again.', retryable: false } });
+    expect(document.body.textContent).not.toContain('Source another');
+    expect(screen.getByRole('complementary').textContent).not.toContain('2 sources');
+    await user.click(screen.getByRole('button', { name: 'Start list again' }));
+    await app.answer(list('demo'));
+    expect(app.started).toEqual(['another']);
+    expect(screen.getByRole('region', { name: 'Source demo' })).toBeTruthy();
+  });
+
+  it('waits for a deliberate test retry, handles busy and audit outages, and omits remote messages', async () => {
+    const app = openAdminPage(one);
+    await screen.findByText('Loading sources…');
+    await app.answer(list('demo'));
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: 'Test connection' });
+    await user.click(button);
+    await app.reject({ code: 'NETWORK_UNAVAILABLE' });
+    expect(screen.getByRole('alert').textContent).toContain('may still finish');
+    expect(button.getAttribute('aria-busy')).toBe('false');
+    expect(app.started).toHaveLength(1);
+    for (const code of ['SOURCE_BUSY', 'AUDIT_UNAVAILABLE'] as const) {
+      await user.click(button);
+      await app.reject({ code, message: 'private-marker.mapping', traceId: 'tr-demo', retryable: true });
+      expect(screen.getByRole('alert').textContent).not.toContain('private-marker');
+      expect(screen.getByRole('alert').textContent).toContain('tr-demo');
+      expect(document.activeElement).toBe(button);
+      expect(screen.queryByText('Passed')).toBeNull();
+    }
+    expect(app.started).toHaveLength(3);
+    await user.click(button);
+    await app.finish('demo', '2026-10-10T10:10:10.000Z');
+    await app.answer(list('demo'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(app.started).toHaveLength(4);
+  });
+
+  it('refuses a late pending test after the last grant is removed and drops its selected inspector', async () => {
+    const app = openAdminPage(one);
+    await screen.findByText('Loading sources…');
+    await app.answer(list('demo'));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Test connection' }));
+    app.usePerson(me({ identityMode: 'user_based', sources: [] }));
+    await app.refresh();
+    await screen.findByText('No sources granted');
+    await app.finish('demo', '2026-10-10T10:10:10.000Z');
+    expect(app.requests).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('Source demo');
+    expect(screen.queryByText('Passed')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull();
+  });
+
+  it('removes shell details after a refused test and rechecks the role without replaying it', async () => {
+    const app = openAdminPage(one);
+    await screen.findByText('Loading sources…');
+    await app.answer(list('demo'));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Test connection' }));
+    app.usePerson(me({ ...one, principal: { ...one.principal, role: 'viewer' } }));
+    await app.reject({ code: 'ACCESS_DENIED', message: 'marker-never-displayed', retryable: false, traceId: 'tr-demo' });
+    await screen.findByRole('alert');
+    expect(document.body.textContent).not.toMatch(/Source demo|marker-never-displayed|demo.demo.test|Administrator/);
+    expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull();
+    expect(app.started).toHaveLength(1);
+    expect(app.requests).toHaveLength(0);
+  });
+
+  it.each(['ACCESS_DENIED', 'NOT_FOUND'] as const)('recovers the zero-grant console when the POST first returns %s', async (code) => {
+    const app = openAdminPage(one);
+    const person = userEvent.setup();
+    await screen.findByText('Loading sources…');
+    await app.answer(list('demo'));
+    await person.click(screen.getByRole('button', { name: 'Test connection' }));
+    app.usePerson(me({ ...one, sources: [] }));
+    await app.reject({ code, message: 'private-marker', traceId: 't', retryable: false });
+    expect(await screen.findByText('No sources granted')).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Administration' })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/demo.demo.test|Source demo|private-marker|Test connection/);
+    expect(app.started).toEqual(['demo']);
+    expect(app.requests).toHaveLength(0);
+    expect(app.ordinary).toHaveLength(1);
+  });
+
+  it.each(['ordinary first', 'admin first'])('keeps new source health across the shell when the lists arrive %s', async (order) => {
+    const user = userEvent.setup();
+    let adminReads = 0;
+    let ordinaryReads = 0;
+    let finishAdmin: (reply: AdministrativeReply) => void = () => { throw new Error('no admin read'); };
+    let finishOrdinary: (reply: ApiResult<SourcesResponse>) => void = () => { throw new Error('no ordinary read'); };
+    const { router } = renderApp('/admin/sources', {
+      ...clientWith({ me: one }),
+      getSources: () => ++ordinaryReads === 1
+        ? Promise.resolve({ ok: true, value: { items: [source('demo')], nextCursor: null } })
+        : new Promise((resolve) => { finishOrdinary = resolve; }),
+      getAdminSources: () => ++adminReads === 1
+        ? Promise.resolve(list('demo'))
+        : new Promise((resolve) => { finishAdmin = resolve; }),
+      testSource: async (sourceId) => ({ ok: true, value: testReport(sourceId, { outcome: 'fail', state: 'unavailable' }) }),
+    });
+    const shell = await screen.findByRole('region', { name: 'Source' });
+    await user.click(await screen.findByRole('button', { name: 'Test connection' }));
+    const down = { state: 'unavailable' as const, stateReason: 'The source did not answer.' };
+    const publishAdmin = () => act(async () => finishAdmin({ ok: true, value: { items: [{ ...sampleItem('demo'), ...down }], nextCursor: null } }));
+    const publishOrdinary = () => act(async () => finishOrdinary({ ok: true, value: { items: [source('demo', down)], nextCursor: null } }));
+    if (order === 'ordinary first') {
+      await publishOrdinary();
+      await publishAdmin();
+    } else {
+      await publishAdmin();
+      await publishOrdinary();
+    }
+    expect(shell.textContent).toMatch(/unavailable/i);
+    await act(async () => { await router.navigate('/admin'); });
+    expect(within(await screen.findByRole('region', { name: 'Needs attention' })).getByText('Source demo')).toBeTruthy();
+    await act(async () => { await router.navigate('/'); });
+    expect((await screen.findByRole('region', { name: 'Source health' })).textContent).toContain('Unavailable');
+    expect(ordinaryReads).toBe(2);
+    expect(adminReads).toBe(2);
+  });
+
+  it('will not restore a withdrawn alias or count from a late ordinary source refresh', async () => {
+    let ordinary = 0;
+    let admin = 0;
+    let finish: (reply: ApiResult<SourcesResponse>) => void = () => { throw new Error('no ordinary read'); };
+    const initial = [source('demo'), source('another')];
+    const { router } = renderApp('/admin/sources', {
+      ...clientWith({ me: two }),
+      getSources: () => ++ordinary === 1
+        ? Promise.resolve({ ok: true, value: { items: initial, nextCursor: null } })
+        : new Promise((resolve) => { finish = resolve; }),
+      getAdminSources: async () => ++admin > 1 ? list('demo') : list('demo', 'another'),
+      testSource: async (id) => ({ ok: true, value: testReport(id) }),
+    });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Test connection' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Source another' })).toBeNull());
+    await act(async () => finish({ ok: true, value: { items: initial, nextCursor: null } }));
+    expect(document.body.textContent).not.toMatch(/2 sources|Source another/);
+    await act(async () => { await router.navigate('/'); });
+    expect(document.body.textContent).not.toContain('Source another');
+  });
+
+  it('carries the previous UTC baseline from ordinary Sources to Administration after uncertainty', async () => {
+    const item = sampleItem('demo');
+    const checkedAt = '2026-10-19T11:30:00.000Z';
+    const old = { at: checkedAt, version: '5.26.3', outcome: 'pass' as const, verification: 'privileges-inspected' as const };
+    let lastCheck = { ...old, at: checkedAt };
+    const attempts: string[] = [];
+    const { router } = renderApp('/sources', {
+      ...clientWith({ me: one, sources: [source('demo', { lastTestAt: checkedAt, lastTest: { ...lastTestOfReport(testReport('demo')), checkedAt } })] }),
+      getAdminSources: async () => ({ ok: true, value: { items: [{ ...item, lastCheck }], nextCursor: null } }),
+      testSource: async (id) => { attempts.push(id); return { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }; },
+    });
+    const person = userEvent.setup();
+    await person.click(await screen.findByRole('button', { name: 'Test source' }));
+    await screen.findByRole('alert');
+    await act(async () => { await router.navigate('/admin/sources'); });
+    await screen.findByRole('button', { name: 'Test connection' });
+    expect(screen.queryByText('Read-only verified')).toBeNull();
+    lastCheck = { ...old, at: '2026-10-19T11:35:00.000Z' };
+    await person.click(screen.getByRole('button', { name: 'Refresh sources' }));
+    expect(await screen.findByText('Read-only verified')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('could belong to another test');
+    expect(attempts).toEqual(['demo']);
+  });
+
+  it('shows a newer stored check after contact is lost without claiming it answered the POST', async () => {
+    const app = openAdminPage(one);
+    const user = userEvent.setup();
+    await screen.findByText('Loading sources…');
+    const old = { at: '2026-10-19T11:30:00.000Z', version: '5.26.3', outcome: 'pass' as const, verification: 'privileges-inspected' as const };
+    await app.answer({ ok: true, value: { items: [{ ...sampleItem('demo'), lastCheck: old }], nextCursor: null } });
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    await app.reject({ code: 'NETWORK_UNAVAILABLE' });
+    await app.refresh();
+    await app.answer({ ok: true, value: { items: [{ ...sampleItem('demo'), lastCheck: old }], nextCursor: null } });
+    expect(screen.queryByText('Read-only verified')).toBeNull();
+    await app.refresh();
+    const later = { at: '2026-10-19T11:31:00.000Z', version: null, outcome: 'fail' as const, verification: 'unknown' as const };
+    await app.answer({ ok: true, value: { items: [{ ...sampleItem('demo'), lastCheck: later }], nextCursor: null } });
+    expect(screen.getByRole('region', { name: 'Source demo' }).textContent).toContain('Failed');
+    expect(screen.getByRole('alert').textContent).toContain('stored');
+    expect(app.started).toEqual(['demo']);
+  });
+
+  it('tests the selected source once by keyboard and keeps its result on the refreshed row', async () => {
+    const starts: string[] = [];
+    const reads: Array<string | undefined> = [];
+    let finish: (result: Awaited<ReturnType<ApiClient['testSource']>>) => void = () => { throw new Error('not started'); };
+    const at = '2026-10-23T12:00:00.000Z';
+    renderApp('/admin/sources', {
+      ...clientWith({ me: two, sources: [source('demo'), source('another')] }),
+      getAdminSources: async (cursor) => {
+        reads.push(cursor);
+        const check = { at, version: '5.26.32', outcome: 'pass' as const, verification: 'privileges-inspected' as const };
+        const another = { ...sampleItem('another'), lastCheck: reads.length === 1 ? null : check };
+        return { ok: true, value: { items: [sampleItem('demo'), another], nextCursor: null } };
+      },
+      testSource: (id) => {
+        starts.push(id);
+        return new Promise((resolve) => { finish = resolve; });
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Source another' }));
+    const action = screen.getByRole('button', { name: 'Test connection' });
+    action.focus();
+    expect(starts).toEqual([]);
+    await user.keyboard('{Enter}{Enter}');
+    expect(action.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('table').textContent).toContain('Testing');
+    expect(starts).toEqual(['another']);
+    await act(async () => finish({ ok: true, value: testReport('another', { checkedAt: at }) }));
+    expect((await screen.findByRole('region', { name: 'Source another' })).textContent).toContain('Passed');
+    expect(document.activeElement).toBe(action);
+    expect(screen.getByRole('table').querySelector('time')?.dateTime).toBe(at);
+    expect(reads).toEqual([undefined, undefined]);
+  });
+
+  it('withholds the action when no permitted mapping is served', async () => {
+    const row = { ...sampleItem('demo'), mappingSummary: null, identity: null };
+    renderApp('/admin/sources', { ...clientWith({ me: one }), getAdminSources: async () => ({ ok: true, value: { items: [row], nextCursor: null } }) });
+    await screen.findByRole('region', { name: 'Source demo' });
+    expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull();
+  });
+
   it('shows only granted rows and keeps the original workspace Sources destination', async () => {
     const user = userEvent.setup();
     const client = { ...clientWith({ me: one, sources: [source('demo')] }), getAdminSources: async () => ({ ok: true as const, value: { items: ['demo', 'revoked'].map((id) => ({ ...source(id), identity: 'service-principal' as const, limits: null, users: null, connection: null, secretReference: null, lastCheck: null })), nextCursor: null } }) };
@@ -345,7 +631,7 @@ describe('Sources in Administration', () => {
     const list = within(screen.getByRole('table'));
     expect(list.getByText('0')).toBeTruthy();
     expect(list.getByText('Unknown')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /apply|save|test connection|edit limits/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /apply|save|edit limits/i })).toBeNull();
     expect(document.activeElement).toBe(next);
   });
 

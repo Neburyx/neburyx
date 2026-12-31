@@ -29,7 +29,7 @@ export function SourceDetail({ source, opening }: { readonly source: SourceSumma
           <StatePill state={source.state} />
           <span className="tag">{COPY.readOnly}</span>
         </div>
-        <button type="button" className="primary" aria-busy={run.running} aria-disabled={run.running} onClick={() => start(source.id)}>
+        <button type="button" className="primary" aria-busy={run.running} aria-disabled={run.running || run.waiting === true} onClick={() => start(source.id, view.kind === 'tested' ? view.test.checkedAt : source.lastTestAt)}>
           {run.running ? <span className="spinner" aria-hidden="true" /> : null}
           {run.running ? COPY.testing : COPY.testSource}
         </button>

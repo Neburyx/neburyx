@@ -11,6 +11,11 @@ const CHAIN_MARGIN_MS = 5_000;
 /** A wait for a request that reads a source several times in a row: longer than the longest the server can take over it, one deadline for each read. */
 const chainWaitMs = (reads: number): number => reads * SOURCE_REQUEST_DEADLINE_MS + CHAIN_MARGIN_MS;
 
+/**
+ * Browser wait for a read-only test, using the seven gate intervals in the architecture guide.
+ * Role-specific scans and storing the result can outlast the browser. The POST is never replayed.
+ */
+export const SOURCE_TEST_WAIT_MS = chainWaitMs(7);
 /** Search results and the entity pickers: the server can take 40 s. */
 export const SEARCH_WAIT_MS = chainWaitMs(SOURCE_READS_IN_A_ROW.search);
 /** The next page of a search group: the server can take 30 s. */

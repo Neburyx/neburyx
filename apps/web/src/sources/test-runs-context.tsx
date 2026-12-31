@@ -8,16 +8,16 @@ export function TestRunsProvider({ runs, children }: { readonly runs: TestRuns; 
   return <TestRunsContext.Provider value={runs}>{children}</TestRunsContext.Provider>;
 }
 
-function useRuns(): TestRuns {
+export function useTestRuns(): TestRuns {
   const runs = useContext(TestRunsContext);
   if (runs === undefined) throw new Error('the test runs are not provided');
   return runs;
 }
 
 export function useTestRun(sourceId: string): TestRun {
-  return useStoreSelector(useRuns(), (state) => state.get(sourceId) ?? IDLE);
+  return useStoreSelector(useTestRuns(), (state) => state.get(sourceId) ?? IDLE);
 }
 
-export function useStartTest(): (sourceId: string) => void {
-  return useRuns().start;
+export function useStartTest(): TestRuns['start'] {
+  return useTestRuns().start;
 }

@@ -104,3 +104,69 @@ test('recovers by keyboard from a failed management read without keeping the old
   await page.keyboard.press('Enter');
   await expect(page.locator('.source-inspector')).toContainText('demo.example.test');
 });
+
+test('tests the selected connection by keyboard and refreshes its UTC time without moving focus', async ({ context, page, request }) => {
+  await request.post('/__support/reset');
+  try {
+    await signedInForAdminSources(context);
+    await page.goto('/admin/sources');
+    const table = page.getByRole('table', { name: 'Granted sources' });
+    const action = page.getByRole('button', { name: 'Test connection' });
+    await expect(action).toBeVisible();
+    const reports: string[] = [];
+    page.on('request', (call) => {
+      if (call.method() === 'POST' && call.url().endsWith('/test')) reports.push(call.url());
+    });
+    await action.focus();
+    await page.keyboard.press('Enter');
+    await expect(table.locator('tbody time').first()).toContainText('UTC');
+    expect(reports).toHaveLength(1);
+    await expect(action).toBeFocused();
+    await expect(page.locator('.source-inspector')).toContainText('Read-only status unknown');
+    await page.reload();
+    await expect(table.locator('tbody time').first()).toContainText('UTC');
+    expect(reports).toHaveLength(1);
+  } finally {
+    await request.post('/__support/reset');
+  }
+});
+
+test('shows an unknown result until a deliberate retry and prevents duplicate keyboard submissions', async ({ context, page, request }) => {
+  await request.post('/__support/reset');
+  await signedInForAdminSources(context);
+  let calls = 0;
+  let release: () => void = () => { throw new Error('expected a pending test'); };
+  const paused = new Promise<void>((resolve) => { release = resolve; });
+  await context.route((url) => /^\/v1\/sources\/[^/]+\/test$/.test(url.pathname), async (route) => {
+    calls++;
+    if (calls === 1) {
+      await paused;
+      return route.abort();
+    }
+    return route.fallback();
+  });
+  try {
+    await page.goto('/admin/sources');
+    const inspect = page.locator('.source-inspector');
+    const action = inspect.getByRole('button', { name: 'Test connection' });
+    await action.focus();
+    await page.keyboard.press('Enter');
+    const running = inspect.getByRole('button', { name: 'Testing…' });
+    await expect(running).toHaveAttribute('aria-busy', 'true');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    expect(calls).toBe(1);
+    release();
+    await expect(inspect.getByRole('alert')).toContainText('may still finish');
+    await expect(action).toBeFocused();
+    expect(calls).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect(inspect.getByRole('alert')).toHaveCount(0);
+    await expect(inspect.locator('time')).toContainText('UTC');
+    expect(calls).toBe(2);
+    await expect(action).toBeFocused();
+  } finally {
+    release();
+    await request.post('/__support/reset');
+  }
+});

@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADMIN_SOURCES_LIMIT } from '@neburyx/contracts';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ADMIN_SOURCES_LIMIT, type AdminSource } from '@neburyx/contracts';
 import { useLocation, useNavigate } from 'react-router';
 import { useApiClient } from '../api/client-context.js';
+import { boundedRead } from '../api/read-wait.js';
 import { useRequest } from '../api/use-request.js';
 import { FailureBox } from '../failure-box.js';
 import { RETRY_NAMES } from '../failure-copy.js';
 import { limitSummary } from './limits.js';
-import { SourceInspector, TestTime } from './source-inspector.js';
+import { currentTest, SourceInspector, TestTime } from './source-inspector.js';
 import { NotFound } from '../shell/not-found.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, overviewSources, retainedFailure, useAdministrationWhenProvided, useShellData } from '../shell/shell-data.js';
 import { COPY } from '../sources/copy.js';
+import { useTestRun, useTestRuns } from '../sources/test-runs-context.js';
 import { StatePill } from '../sources/state-pill.js';
 import './admin-sources.css';
 
@@ -23,27 +25,68 @@ interface TableProps {
   readonly advance: (cursor: string) => void;
 }
 
+function TestCells({ item }: { readonly item: AdminSource }) {
+  const run = useTestRun(item.id);
+  return (
+    <>
+      <td>{run.running ? 'Testing…' : <StatePill state={item.state} />}</td>
+      <td><TestTime check={currentTest(item, run)} /></td>
+    </>
+  );
+}
+
 function Table({ cursor, previous, advance, paged, choice, follow }: TableProps) {
   const client = useApiClient();
-  const load = useCallback((signal: AbortSignal) => client.getAdminSources(cursor, signal), [client, cursor]);
-  const { state } = useRequest(load);
+  const load = useCallback((signal: AbortSignal) => boundedRead((own) => client.getAdminSources(cursor, own), signal), [client, cursor]);
+  const { state, reload } = useRequest(load);
+  const tests = useTestRuns();
+  useEffect(() => {
+    let before = tests.getState();
+    return tests.subscribe(() => {
+      const after = tests.getState();
+      for (const [id, run] of after) {
+        if (before.get(id)?.running === true && !run.running && run.finishedState !== undefined) {
+          reload();
+          break;
+        }
+      }
+      before = after;
+    });
+  }, [tests, reload]);
   const [active, select] = useState<string>();
   const focus = useRef<HTMLButtonElement>(null);
   const { me, reloadMe, reconcileAdminPage, refuseAdminRead } = useShellData();
   const answer = answeredData(state);
   const failure = retainedFailure(state);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED') refuseAdminRead?.(failure);
+    else if (failure?.code === 'CURSOR_INVALIDATED') reconcileAdminPage?.([], true, true);
     else if (answer !== undefined && failure === undefined) reconcileAdminPage?.(answer.items.map(({ id }) => id), cursor === undefined, answer.nextCursor === null);
   }, [answer, cursor, failure, reconcileAdminPage, refuseAdminRead]);
   const continuation = answer?.nextCursor;
   const opening = failure === undefined && follow !== undefined && continuation != null &&
     choice !== undefined && answer?.items.length === ADMIN_SOURCES_LIMIT && answer.items.every(({ id }) => id < choice);
+  const focusedPage = useRef(false);
   useEffect(() => {
     if (opening) follow(continuation);
-    else if (state.phase === 'ready' && paged) focus.current?.focus();
+    else if (state.phase === 'ready' && paged && !focusedPage.current) {
+      focus.current?.focus();
+      focusedPage.current = true;
+    }
   }, [opening, continuation, follow, paged, state.phase]);
-  if (failure !== undefined) return <FailureBox failure={failure} retry={{ name: RETRY_NAMES.sources, run: reloadMe }} />;
+  if (failure !== undefined) {
+    if (failure.code === 'CURSOR_INVALIDATED') {
+      return (
+        <>
+          <p role="alert">Source access changed. Reload the list to see the current sources.</p>
+          <button className="secondary" type="button" onClick={reloadMe}>Start list again</button>
+        </>
+      );
+    }
+    const recheck = answer === undefined || failure.code === 'ACCESS_DENIED' || failure.code === 'UNAUTHENTICATED';
+    const prefix = answer === undefined ? undefined : 'Could not refresh source details.';
+    return <FailureBox failure={failure} prefix={prefix} retry={{ name: RETRY_NAMES.sources, run: recheck ? reloadMe : reload }} />;
+  }
   if (answer === undefined || opening) return <p role="status">{COPY.loadingSources}</p>;
   const grants = new Set(answeredData(me)?.sources.map(({ sourceId }) => sourceId));
   const rows = answer.items.filter(({ id }) => grants.has(id));
@@ -73,8 +116,7 @@ function Table({ cursor, previous, advance, paged, choice, follow }: TableProps)
                 <button type="button" className="admin-source-select" ref={(selected ?? rows[0]) === item ? focus : undefined} aria-controls={selected === undefined ? undefined : 'admin-source-details'} aria-pressed={selected === item} onClick={() => select(item.id)}>{item.alias}</button>
                 {item.synthetic ? <span className="badge">Synthetic data</span> : null}
               </th>
-              <td><StatePill state={item.state} /></td>
-              <td><TestTime check={item.lastCheck} /></td>
+              <TestCells item={item} />
               <td>{item.identity === null ? 'Unavailable' : 'Service principal'}</td>
               <td>{item.limits === null ? 'Unavailable' : limitSummary(item.limits)}</td>
               <td>{item.users ?? 'Unknown'}</td>
