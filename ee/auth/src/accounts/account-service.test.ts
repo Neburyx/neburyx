@@ -12,7 +12,7 @@ function serviceWhoseCommit(commit: () => Promise<{ command?: string; rows: neve
     return Promise.resolve({ rowCount: 1, rows: text.startsWith('SELECT id, issuer') ? [ACCOUNT] : [] });
   };
   const pool = { connect: () => Promise.resolve({ query, release: () => undefined }) } as unknown as pg.Pool;
-  return createAccountService({ pool, writer: { record: () => Promise.resolve() }, newId: () => ID });
+  return createAccountService({ pool, writer: { record: () => Promise.resolve() }, newId: () => ID, mode: 'sso' });
 }
 
 describe('a change whose COMMIT was sent', () => {

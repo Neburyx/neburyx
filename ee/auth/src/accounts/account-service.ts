@@ -10,6 +10,8 @@ export interface AccountServiceDependencies {
   /** The durable writer: each event is stored in the change's own transaction. */
   readonly writer: AuditSink;
   readonly newId: () => string;
+  /** Says which accounts count as an active Administrator. */
+  readonly mode: 'sso' | 'user_based';
 }
 
 export type AccountSelector = { readonly by: 'name' | 'id' | 'email'; readonly value: string };
@@ -50,7 +52,8 @@ interface AccountRow {
 
 const ACCOUNT = 'SELECT id, issuer, subject, login_name, break_glass, display_name, role, status, updated_at FROM users';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const OTHER_ADMINISTRATORS = `SELECT 1 FROM users WHERE status = 'active' AND role = 'administrator' AND NOT (issuer = 'local' AND subject = 'local') AND id <> $1 LIMIT 1`;
+// in user-based mode the count is the Users page's own; with single sign-on the emergency account counts too
+const OTHER_ADMINISTRATORS = `SELECT 1 FROM users WHERE status = 'active' AND role = 'administrator' AND NOT (issuer = 'local' AND subject = 'local') AND id <> $1 AND ($2::text = 'sso' OR (issuer = 'local' AND NOT break_glass)) LIMIT 1`;
 
 type Target = 'active' | 'disabled';
 
@@ -80,7 +83,7 @@ async function revokeInvite(client: pg.PoolClient, signInName: string): Promise<
   return revoked.rows[0]?.id;
 }
 
-export function createAccountService({ pool, writer, newId }: AccountServiceDependencies): AccountService {
+export function createAccountService({ pool, writer, newId, mode }: AccountServiceDependencies): AccountService {
   async function matching(client: pg.PoolClient, selector: AccountSelector, forUpdate = false): Promise<readonly AccountRow[]> {
     const tail = forUpdate ? ' FOR UPDATE' : '';
     if (selector.by === 'id') return !UUID.test(selector.value) ? [] : (await client.query<AccountRow>(`${ACCOUNT} WHERE id = $1${tail}`, [selector.value])).rows;
@@ -139,7 +142,9 @@ export function createAccountService({ pool, writer, newId }: AccountServiceDepe
     if (account.break_glass) return { kind: 'break-glass' };
     if (account.issuer === 'local' && account.subject === 'local') return { kind: 'seeded' };
     if (account.status === to) return { kind: 'unchanged' };
-    if (to === 'disabled' && account.role === 'administrator' && (await client.query(OTHER_ADMINISTRATORS, [account.id])).rows.length === 0) return { kind: 'last-administrator' };
+    // an account of the other mode is no Administrator of this one, so disabling it cannot leave none
+    const counted = account.role === 'administrator' && (mode === 'sso' || account.issuer === 'local');
+    if (to === 'disabled' && counted && (await client.query(OTHER_ADMINISTRATORS, [account.id, mode])).rows.length === 0) return { kind: 'last-administrator' };
     if (to === 'active' && account.issuer === 'local' && account.login_name !== null) {
       const holder = await client.query(`SELECT 1 FROM users WHERE issuer = 'local' AND status = 'active' AND login_name = $1 AND id <> $2`, [account.login_name, account.id]);
       if (holder.rows.length > 0) return { kind: 'name-taken' };

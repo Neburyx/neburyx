@@ -45,7 +45,7 @@ beforeEach(async () => {
   expect([migrated.code, migrated.stderr]).toEqual([0, '']);
   pool = testPool(database.appUrl);
   audit = createCommandAuditStore({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined, onWriteRefused: () => undefined });
-  service = createAccountService({ pool, writer: audit.sink, newId: uuidv7 });
+  service = createAccountService({ pool, writer: audit.sink, newId: uuidv7, mode: 'sso' });
   await account({ id: SEEDED, subject: 'local', role: 'administrator', name: 'Local user' });
   return async () => {
     await audit.close();
@@ -123,7 +123,8 @@ describe('disabling an account', () => {
     expect(await service.disable(selector(id))).toEqual({ kind: 'done', id });
 
     const after = await userOf(id);
-    expect(after).toEqual({ ...before, status: 'disabled', updated_at: after['updated_at'] });
+    // the version a console page saves against rises with the status
+    expect(after).toEqual({ ...before, status: 'disabled', account_version: Number(before['account_version']) + 1, updated_at: after['updated_at'] });
     expect(after['updated_at']).not.toEqual(before['updated_at']);
     const recorded = await events();
     expect(recorded).toEqual([expect.objectContaining(systemEvent('user.disable', id))]);
@@ -396,7 +397,7 @@ describe('the last active Administrator', () => {
     const pair = [await administrator(), await administrator()];
     await rows(database.adminUrl, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`);
     const fresh = testPool(database.appUrl);
-    const isolated = createAccountService({ pool: fresh, writer: audit.sink, newId: uuidv7 });
+    const isolated = createAccountService({ pool: fresh, writer: audit.sink, newId: uuidv7, mode: 'sso' });
     try {
       const outcomes = await queued(
         (holder) => holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['active-administrators'])]),
@@ -409,6 +410,20 @@ describe('the last active Administrator', () => {
     } finally {
       await fresh.end();
     }
+  });
+
+  it('does not count, in user-based mode, an emergency or provider account left from another setup', async () => {
+    const userBased = createAccountService({ pool, writer: audit.sink, newId: uuidv7, mode: 'user_based' });
+    const only = await administrator({ loginName: 'only.admin' });
+    const provider = await sso({ role: 'administrator' });
+    await administrator({ breakGlass: true });
+
+    expect(await userBased.disable({ by: 'id', value: only })).toEqual({ kind: 'last-administrator' });
+    expect(await statusOf(only)).toBe('active');
+    expect(await events()).toEqual([]);
+
+    // the leftover account is no Administrator here, so nothing keeps it
+    expect(await userBased.disable({ by: 'id', value: provider })).toEqual({ kind: 'done', id: provider });
   });
 
   it('lets an account of another role be disabled when there is one Administrator', async () => {
@@ -444,7 +459,8 @@ describe('enabling an account', () => {
     expect(await service.enable({ by: 'id', value: id })).toEqual({ kind: 'done', id });
 
     const after = await userOf(id);
-    expect(after).toEqual({ ...before, status: 'active', updated_at: after['updated_at'] });
+    // the version a console page saves against rises with the status
+    expect(after).toEqual({ ...before, status: 'active', account_version: Number(before['account_version']) + 1, updated_at: after['updated_at'] });
     const recorded = await events();
     expect(recorded).toEqual([expect.objectContaining(systemEvent('user.enable', id))]);
     expect(recorded[0]?.['at']).toBeInstanceOf(Date);

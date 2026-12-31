@@ -311,7 +311,7 @@ It ends every sign-in of theirs and revokes an open invite of the name, any reco
 docker compose run --rm --no-deps api admin enable jordan.example
 ```
 
-They get the same account back, with its password and authenticator, and sign in again; an account that is locked stays locked until the lock ends. Enabling is refused while another active account or an open invite holds the sign-in name. Where a name has been used more than once, `enable` with the name means the active account that has it, and where none has and several disabled accounts do, it lists their IDs and changes nothing. Name the account you mean with `--id <account id>`, such as the ID that `disable` printed. The last active Administrator cannot be disabled. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
+They get the same account back, with its password and authenticator, and sign in again; an account that is locked stays locked until the lock ends. Enabling is refused while another active account or an open invite holds the sign-in name. Where a name has been used more than once, `enable` with the name means the active account that has it, and where none has and several disabled accounts do, it lists their IDs and changes nothing. Name the account you mean with `--id <account id>`, such as the ID that `disable` printed. The last active Administrator cannot be disabled; in user-based mode only local accounts count, so an emergency account or one left over from single sign-on does not stand in. [Disable and enable an account](configuration.md#disable-and-enable-an-account) lists how an account is named and what the two commands refuse.
 
 ### Replace a lost password or authenticator
 
@@ -328,7 +328,9 @@ For a lost authenticator, use `--reset authenticator`. The command prints a link
 
 ### Replace an account, or change its role
 
-There is no command that changes a role. To change one, or to give a new password and authenticator to a person who has lost both:
+An Administrator changes a local account's role on the Users page. The person is signed out; the account, its password, its authenticator and what it saved stay, and the change is in the audit log. The last active local Administrator keeps the role. There is no command that changes a role.
+
+To give a new password and authenticator to a person who has lost both:
 
 1. Disable the account.
 2. [Invite](#issue-an-invite) the same sign-in name, with the role the person should have.
@@ -472,7 +474,7 @@ So complete one attempt at a time, and check which account you choose at the pro
 
 With single sign-on, one local Administrator account can be kept for when the provider is down. It is the only account that signs in with a password, and only with `auth.mode: sso`; any other password sign-in is refused as if no such account existed. It has the sign-in name you choose, the display name **Emergency administrator**, and a password and an authenticator like those of [user-based mode](#join-and-sign-in).
 
-The account signs in at its own page, [described below](#sign-in-with-it). Nothing in the application links to that page, so your administrators need to know its address. Keep at least one active Administrator that the provider gives roles to: the rule that the last active Administrator cannot be disabled counts this account too, so it does not stop you from disabling the last provider-backed one.
+The account signs in at its own page, [described below](#sign-in-with-it). Nothing in the application links to that page, so your administrators need to know its address. Keep at least one active Administrator that the provider gives roles to: the rule that the last active Administrator cannot be disabled counts this account too, so it does not stop you from disabling the last provider-backed one. Nor does it stop a change of groups at the provider from taking the role from the last one at their next sign-in: this account is what is left then.
 
 ### Before you make it
 
@@ -572,6 +574,6 @@ What sign-in does not do, in one place. Each is also said where it applies.
 | The break-glass password or authenticator | `admin break-glass create --replace`; a recovery link does not apply. |
 | The authenticator key | [Put the original back, or make a new one](#if-the-key-is-lost-or-changed) and recover each account. With single sign-on only the break-glass account uses the key: after a new key is set, `admin break-glass create --replace` (see [Before you make it](#before-you-make-it)). |
 
-- **Accounts are disabled from the host.** In user-based mode an Administrator invites a person and revokes an open invite on the Users page, and the person's own invite link makes the account; no page or request of an administrator disables an account or changes its role. With single sign-on the first sign-in makes it and the provider's groups set the role. There is no command that changes a role: replace the account, or change the person's groups at the provider.
+- **Accounts are disabled from the host.** In user-based mode an Administrator invites a person, revokes an open invite and changes a local account's role on the Users page, and the person's own invite link makes the account; no page or request of an administrator disables an account. With single sign-on the first sign-in makes it and the provider's groups set the role. No command changes a role: in user-based mode use the Users page, and with single sign-on change the person's groups at the provider.
 - **Single sign-on follows the provider.** A change of groups applies at the person's next sign-in, a sign-in that ends by itself leaves the person signed in at the provider, and there are two [known limits](#known-limits) when one browser starts a sign-in twice.
 - **The break-glass account is one account on one page.** It needs the key. `allowed_cidrs` is optional and closes the sign-in to other addresses, so set it. The account shares the overall request limit with everyone, and its sign-ins are in the audit log, which no page or route of the application shows; read it from the database. A deployment that cannot reach its provider and has not made the account has no way in until you make it from the host, so make it before you need it.

@@ -10,7 +10,9 @@ export type OpenAccountService = (deployment: ExtensionCommandDeployment) => { r
 
 const openAccountService: OpenAccountService = (deployment) => {
   const pool = openPool(deployment.database);
-  return { service: createAccountService({ pool, writer: deployment.audit, newId: deployment.database.newId }), close: () => pool.end() };
+  // the commands refuse a deployment without sign-in before this is opened
+  const mode = deployment.identityMode === 'sso' ? 'sso' : 'user_based';
+  return { service: createAccountService({ pool, writer: deployment.audit, newId: deployment.database.newId, mode }), close: () => pool.end() };
 };
 
 const SELECTORS = '<sign-in name> | --id <account id> | --email <address>';

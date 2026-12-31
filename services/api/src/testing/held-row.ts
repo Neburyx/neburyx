@@ -21,3 +21,26 @@ export async function held<Answer>(site: Installation, userId: string, waiting: 
     await Promise.all([holder.end(), watcher.end()]);
   }
 }
+
+/**
+ * As `held`, over the statement given, but each is started only once the one before it waits, so that they are served in the order given.
+ */
+export async function inTurn<Answer>(site: Installation, hold: { readonly text: string; readonly values: readonly unknown[] }, acts: readonly (() => Promise<Answer>)[]): Promise<Answer[]> {
+  const holder = new pg.Client({ connectionString: site.database.ownerUrl });
+  const watcher = new pg.Client({ connectionString: site.database.adminUrl });
+  await Promise.all([holder.connect(), watcher.connect()]);
+  const started: Promise<Answer>[] = [];
+  try {
+    await holder.query('BEGIN');
+    await holder.query(hold.text, [...hold.values]);
+    for (const act of acts) {
+      started.push(act());
+      await expect.poll(async () => (await watcher.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rowCount, { timeout: 10_000 }).toBe(started.length);
+    }
+    await holder.query('COMMIT');
+    return await Promise.all(started);
+  } finally {
+    await Promise.all([holder.end(), watcher.end()]);
+    await Promise.allSettled(started);
+  }
+}

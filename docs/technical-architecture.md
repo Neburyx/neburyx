@@ -1968,7 +1968,7 @@ Accounts are managed from the host, with the stack up. In the container the comm
 | `break-glass create [--replace]` | Makes or replaces the break-glass account |
 | `break-glass unlock` | Clears the running server's break-glass limits and alert counts |
 
-There is no command that changes a role. To change one, disable the account and invite the same name with the new role (the person's private work stays with the old account), or change the person's groups at the provider.
+There is no command that changes a role. In user-based mode an Administrator changes it on the Users page, which ends the person's sessions and keeps the account; with single sign-on, change the person's groups at the provider.
 
 No page and no HTTP request of an administrator invites, disables or changes an account. A person changes only their own password and recovers their own account through a link.
 
