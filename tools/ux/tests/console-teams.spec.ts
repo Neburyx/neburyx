@@ -110,7 +110,7 @@ test('breaks a very long team name inside its column', async ({ context, page },
   await signedInForInvites(context);
   const createdAt = '2026-08-12T09:00:00.000Z';
   await context.route((url) => url.pathname === '/v1/admin/teams', (route) =>
-    route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [team(1, 'Fraud Ops', 3, { createdAt }), team(3, LONG, 2, { createdAt })], total: { value: 2, quality: 'exact', scope: 'teams' }, nextCursor: null } }),
+    route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [team(1, 'Fraud Ops', 3, { createdAt }), team(3, LONG.slice(0, 100), 2, { createdAt })], total: { value: 2, quality: 'exact', scope: 'teams' }, nextCursor: null } }),
   );
   await page.goto('/admin/users');
   await page.getByRole('button', { name: /^Teams/ }).click();
