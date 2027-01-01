@@ -154,7 +154,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       const io = { stdout: { write: () => true }, stderr: { write: (text: string) => (stderr += text) } };
       expect([await runTypeRulesCommand(['record'], { DATABASE_URL: databaseUrl, NEBURYX_CONFIG: recorded }, io), stderr]).toEqual([0, '']);
     };
-    const running = await rig.running(file, {
+    const options: Parameters<typeof rig.running>[1] = {
       ...('hidden_types' in declares ? { beforeStart: recordRules } : {}),
       load: async () => composeProfileExtensions([createEnterpriseExtension({ ...(modelUrl === undefined ? {} : { modelBaseUrl: modelUrl }), ...enterprise }), createEvidenceExtension()]),
       ...(identity === undefined ? {} : { identity }),
@@ -178,7 +178,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         pingIntervalMs: 3_600_000,
         ...moreIo,
       },
-    });
+    };
+    const running = await rig.running(file, options);
     const live = () => running.app();
 
     const signedIn = async (cookie: string, userId: string): Promise<Session> => {
@@ -297,6 +298,11 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       },
       call,
       /** A second application over the same database, with these variables beside the installation's own; the answer sends a request to it. */
+      /** Another installation of this source with no sign-in mode, on a database of its own: its requests and its database. */
+      startWithoutSignIn: async () => {
+        const open = await rig.running(rig.mappingFile(`${name}-open-${(variants += 1)}`, { server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources] }), options);
+        return { call: (sent: Sent) => callOn(open.app(), undefined, sent), sql: open.sql };
+      },
       startBeside: async (more: Readonly<Record<string, string>> = {}) => {
         const app = await running.beside(more);
         return (session: Session | undefined, sent: Sent) => callOn(app, session, sent);

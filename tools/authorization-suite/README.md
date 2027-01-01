@@ -42,6 +42,11 @@ suite also fails on an operation of the contract that the list leaves out.
 Sharing an investigation with another person is not built, so what a share shows has no case yet. A test fails when a
 route or a table of shares appears.
 
+The operations of the console, which only an Administrator may use, are listed in `services/api/src/testing/console-inventory.ts`. The tests of this
+package fail when a route under `/v1/admin`, or one whose record is an oversight or an audit export, is not in that list, or
+when an operation that stores something names no test of an Administrator demoted while it waited. Each operation is
+refused to everyone else by `services/api/src/identity/console-refusals.integration.test.ts`, which the identity tests run.
+
 No concern is named for the record of a read, so a case that shows a read is recorded before it is answered is listed
 under the concern whose answer it records: oversight's are under `source grant`.
 
