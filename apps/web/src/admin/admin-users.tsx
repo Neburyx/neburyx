@@ -26,6 +26,9 @@ import { PAGE_LINES, USERS_COPY, roleName, shownStatus, statusName } from './use
 import { RolePermissions } from './role-permissions.js';
 import './admin-users.css';
 
+/** What is said above the page once it may have started again with another access of the caller's own. */
+type PageNotice = OwnAccess | 'change-refused';
+
 const PILLS = { active: 'pill-connected', locked: 'pill-locked', disabled: 'pill-unavailable' } as const;
 
 function LastActive({ at }: { readonly at: string | null }) {
@@ -44,12 +47,14 @@ interface RowProps {
   readonly userBased: boolean;
   readonly viewed: boolean;
   readonly refused: boolean;
+  /** True while the list is being read or could not be: its versions may be old, so no change starts from them. */
+  readonly waiting: boolean;
   readonly onView: (opener: HTMLButtonElement) => void;
   readonly onRole: (role: Role, control: HTMLSelectElement) => void;
   readonly onStatus: (verb: StatusVerb, button: HTMLButtonElement) => void;
 }
 
-function Row({ user, userBased, viewed, refused, onView, onRole, onStatus }: RowProps) {
+function Row({ user, userBased, viewed, refused, waiting, onView, onRole, onStatus }: RowProps) {
   const status = shownStatus(user);
   return (
     <tr className={viewed ? 'admin-user-viewed' : undefined}>
@@ -59,7 +64,7 @@ function Row({ user, userBased, viewed, refused, onView, onRole, onStatus }: Row
         {user.breakGlass ? <span className="pill pill-locked">{USERS_COPY.breakGlass}</span> : null}
       </th>
       {userBased ? <td>{user.signInName ?? USERS_COPY.noSources}</td> : null}
-      <td>{userBased && !user.breakGlass ? <RoleSelect user={user} refused={refused} onPick={onRole} /> : roleName(user.role)}</td>
+      <td>{userBased && !user.breakGlass ? <RoleSelect user={user} refused={refused} waiting={waiting} onPick={onRole} /> : roleName(user.role)}</td>
       <td><span className={`pill ${PILLS[status]}`}>{statusName(status)}</span></td>
       <td><LastActive at={user.lastActiveAt} /></td>
       <td>{user.sources.length === 0 ? USERS_COPY.noSources : user.sources.map((source) => <span key={source.sourceId} className="admin-user-source">{source.name}</span>)}</td>
@@ -71,7 +76,7 @@ function Row({ user, userBased, viewed, refused, onView, onRole, onStatus }: Row
             <button type="button" className="admin-user-view" aria-label={`${USERS_COPY.viewAccess} of ${user.name}`} onClick={(event) => onView(event.currentTarget)}>
               {USERS_COPY.viewAccess}
             </button>
-            {userBased ? <AccountMenu user={user} onPick={onStatus} /> : null}
+            {userBased ? <AccountMenu user={user} waiting={waiting} onPick={onStatus} /> : null}
           </div>
         )}
       </td>
@@ -86,7 +91,7 @@ interface PageProps {
   readonly previous: (() => void) | undefined;
   readonly advance: (cursor: string) => void;
   readonly restart: () => void;
-  readonly onOwnAccess: (kind: OwnAccess | undefined) => void;
+  readonly onOwnAccess: (kind: PageNotice | undefined) => void;
   readonly views: AdminViews;
   readonly onCounts: (users: number, invites: number | undefined) => void;
   readonly onInvite: () => void;
@@ -131,6 +136,13 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
   };
   const settlePicked = (notice: AccountNotice) => {
     dismissPicked();
+    // the page may start again with the access the person now has, so the line is held above it
+    if (notice.kind === 'access-changed') {
+      onOwnAccess('change-refused');
+      reloadMe();
+      reload();
+      return;
+    }
     setSaid(notice);
     // a refusal leaves the list as it is; everything else may have changed it
     if (notice.kind !== 'last-administrator' && notice.kind !== 'elsewhere' && notice.kind !== 'refused') reload();
@@ -165,6 +177,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
   // the drawer holds only an ID, so a fresh answer without that account closes it and keeps none of its details
   const person = answer.items.find((user) => user.id === viewed && !user.breakGlass);
   const userBased = answer.mode === 'user_based';
+  const waiting = state.phase !== 'ready' || failure !== undefined;
   const next = answer.nextCursor;
   return (
     <div className="admin-users-page" ref={controls}>
@@ -215,9 +228,9 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
         />
       ) : said.kind === 'last-administrator' || said.kind === 'refused' ? (
         <p role="alert" className="admin-role-refused">{said.text}</p>
-      ) : state.phase !== 'ready' || failure !== undefined ? null : (
-        // these lines speak of what is stored, so they wait for it to be read
-        <p role="status">{said.text}</p>
+      ) : said.kind === 'access-changed' || state.phase !== 'ready' ? null : (
+        // said once the read that follows the change ends, whether or not it succeeds: only a list that was read is spoken of
+        <p role="status">{said.kind === 'unknown' && failure === undefined ? `${said.text} ${ROLE_COPY.listed}` : said.text}</p>
       )}
       <section className="admin-user-list">
         <table aria-label={USERS_COPY.table}>
@@ -240,7 +253,9 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
                 userBased={userBased}
                 viewed={user === person}
                 refused={said?.kind === 'last-administrator' && said.userId === user.id}
+                waiting={waiting}
                 onRole={(role, select) => {
+                  if (waiting) return;
                   control.current = select;
                   setSaid(undefined);
                   setViewed(undefined);
@@ -362,7 +377,7 @@ export function AdminUsers() {
   const { me, reloadMe, adminRefusal } = useShellData();
   const allowed = useAdministrationWhenProvided();
   // held here: a change of the caller's own access starts everything below again
-  const [ownAccess, setOwnAccess] = useState<OwnAccess>();
+  const [ownAccess, setOwnAccess] = useState<PageNotice>();
   if (adminRefusal !== undefined) return <FailureBox failure={adminRefusal} retry={{ name: RETRY_NAMES.users, run: reloadMe }} />;
   if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
@@ -371,7 +386,7 @@ export function AdminUsers() {
   return (
     <div className="admin-users">
       <PageHeading title={USERS_COPY.title} source={null} focused {...(me.data.identityMode === 'none' ? {} : { description: PAGE_LINES[me.data.identityMode] })} {...(me.data.identityMode === 'user_based' ? { tag: USERS_COPY.userBased } : {})} />
-      {ownAccess === undefined ? null : <p role="status">{GRANTS_COPY[ownAccess]}</p>}
+      {ownAccess === undefined ? null : <p role="status">{ownAccess === 'change-refused' ? ROLE_COPY.accessChanged : GRANTS_COPY[ownAccess]}</p>}
       <Views key={version} userBased={me.data.identityMode === 'user_based'} onOwnAccess={setOwnAccess} />
     </div>
   );

@@ -10,6 +10,8 @@ export const ROLE_COPY = {
   lastAdministrator: (name: string): string => `At least one active Administrator is required. Make another user an Administrator before changing or disabling ${name}.`,
   elsewhere: 'Someone else changed this account since the list was read. Your change was not made. Reload to see it as it is now.',
   gone: (name: string): string => `${name} is no longer listed. Nothing was changed.`,
-  unknown: (name: string): string => `Whether the role of ${name} was changed is not known here. The list shows the accounts as stored now.`,
+  unknown: (name: string): string => `Whether the role of ${name} was changed is not known here.`,
+  listed: 'The list shows the accounts as stored now.',
+  accessChanged: 'Your own access changed while saving. Nothing was changed.',
   control: (name: string): string => `Role of ${name}`,
 } as const;

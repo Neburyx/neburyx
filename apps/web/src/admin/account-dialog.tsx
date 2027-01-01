@@ -12,6 +12,7 @@ import { ROLE_COPY } from './role-copy.js';
 export type AccountNotice =
   | { readonly kind: 'saved' | 'gone' | 'unknown'; readonly text: string }
   | { readonly kind: 'elsewhere' }
+  | { readonly kind: 'access-changed' }
   | { readonly kind: 'refused'; readonly text: string }
   | { readonly kind: 'last-administrator'; readonly userId: string; readonly text: string };
 
@@ -36,7 +37,7 @@ interface Props {
 
 /** Asks before a change of one account, sends it and says what came of it. */
 export function AccountDialog({ user, title, confirmLabel, busyLabel, tone, send, saved, unknown, onClose, onSettled, children }: Props) {
-  const { reloadMe, refuseAdminRead } = useShellData();
+  const { refuseAdminRead } = useShellData();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const confirm = async () => {
@@ -53,11 +54,7 @@ export function AccountDialog({ user, title, confirmLabel, busyLabel, tone, send
     }
     if (failure.code === 'CONFLICT') {
       const reason = 'details' in failure ? failure.details?.reason : undefined;
-      if (reason === 'read-access-changed') {
-        onClose();
-        reloadMe();
-        return;
-      }
+      if (reason === 'read-access-changed') return onSettled({ kind: 'access-changed' });
       if (reason === 'last-administrator') return onSettled({ kind: 'last-administrator', userId: user.id, text: ROLE_COPY.lastAdministrator(user.name) });
       return onSettled(reason === 'sign-in-name-in-use' || reason === 'invite-open' ? { kind: 'refused', text: messageOf(failure) } : { kind: 'elsewhere' });
     }
@@ -74,6 +71,7 @@ export function AccountDialog({ user, title, confirmLabel, busyLabel, tone, send
       canConfirm
       initialFocus="cancel"
       lockWhileBusy
+      dialogClassName="sheet rename-dialog confirm-dialog admin-account-dialog"
       onConfirm={() => void confirm()}
       onClose={onClose}
       {...(tone === undefined ? {} : { tone })}

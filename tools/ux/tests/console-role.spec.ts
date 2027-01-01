@@ -145,6 +145,9 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'Jordan Pike is disabled.' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Disabled', exact: true })).toBeVisible();
+  // one line: the word must not break inside its pill in the narrow column
+  expect((await page.getByText('Disabled', { exact: true }).boundingBox())?.height).toBeLessThan(32);
+  await shot('46-disabled');
   await expect(button).toBeFocused();
 
   await page.keyboard.press('Enter');

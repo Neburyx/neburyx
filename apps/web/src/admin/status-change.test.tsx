@@ -149,7 +149,7 @@ describe('disabling and enabling on the Users page', () => {
     const { reads } = open({ answers: [failed('NETWORK_UNAVAILABLE')] });
     await choose('Disable');
     await confirm('Disable');
-    expect(await screen.findByText(STATUS_COPY.disable.unknown('Person 1'))).toBeTruthy();
+    expect(await screen.findByText(`${STATUS_COPY.disable.unknown('Person 1')} ${ROLE_COPY.listed}`)).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(2));
   });
 });
@@ -212,5 +212,17 @@ describe('the open invites a change will end', () => {
     expect(await within(dialog()).findByText('How many open invites they made will end could not be read.')).toBeTruthy();
     expect(dialog().textContent).not.toMatch(/\d+ open invite/u);
     expect((within(dialog()).getByRole('button', { name: 'Disable' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says they are being counted until the number is read, and lets the change be confirmed', async () => {
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUsers: async () => list('user_based', [user('1', { role: 'administrator' })]),
+      getAdminInvites: () => new Promise<never>(() => undefined),
+    };
+    renderApp('/admin/users', client);
+    await demote();
+    expect(within(dialog()).getByRole('status').textContent).toBe(STATUS_COPY.invites.counting(false));
+    expect((within(dialog()).getByRole('button', { name: 'Change role' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

@@ -8,12 +8,14 @@ import { ROLES, roleName } from './users-copy.js';
 
 export type Role = AdminRoleRequest['role'];
 
-export function RoleSelect({ user, refused, onPick }: { readonly user: DirectoryUser; readonly refused: boolean; readonly onPick: (role: Role, control: HTMLSelectElement) => void }) {
+export function RoleSelect({ user, refused, waiting, onPick }: { readonly user: DirectoryUser; readonly refused: boolean; readonly waiting: boolean; readonly onPick: (role: Role, control: HTMLSelectElement) => void }) {
   return (
     <select
       className="select-control admin-user-role"
       aria-label={ROLE_COPY.control(user.name)}
       aria-invalid={refused ? true : undefined}
+      // not disabled, which would drop the focus just given back to it: a pick is not taken instead
+      aria-disabled={waiting ? true : undefined}
       // a role is not changed for a disabled account
       disabled={user.status === 'disabled'}
       value={user.role ?? ''}

@@ -9,7 +9,7 @@ import { STATUS_COPY } from './status-copy.js';
 
 export type StatusVerb = 'disable' | 'enable';
 
-export function AccountMenu({ user, onPick }: { readonly user: DirectoryUser; readonly onPick: (verb: StatusVerb, button: HTMLButtonElement) => void }) {
+export function AccountMenu({ user, waiting, onPick }: { readonly user: DirectoryUser; readonly waiting: boolean; readonly onPick: (verb: StatusVerb, button: HTMLButtonElement) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const verb = user.status === 'disabled' ? 'enable' : 'disable';
   const label = STATUS_COPY.menu(user.name);
@@ -23,7 +23,7 @@ export function AccountMenu({ user, onPick }: { readonly user: DirectoryUser; re
         {
           id: verb,
           label: STATUS_COPY[verb].item,
-          disabled: false,
+          disabled: waiting,
           run: (close) => {
             // the button takes the focus before the dialog opens, so that it is there to get it back
             close(true);

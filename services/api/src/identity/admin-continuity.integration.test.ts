@@ -142,6 +142,28 @@ describe.each(ORDERS)('two changes on the page that would leave no Administrator
     expect(await changes(site)).toEqual(['user.disable']);
   });
 
+  it('stores one of an Administrator demoting the other and that one disabling them', async () => {
+    const { site, first, second } = await twoAdministrators();
+    const acts = ordered(order, [await demoting(site, first, second.userId), await statusChange(site, second, first.userId, 'disable')]);
+
+    const answers = await inTurn(site, ADMINISTRATORS_LOCK, acts);
+
+    expect(answers).toEqual([{ status: 200, reason: undefined }, { status: 401, reason: undefined }]);
+    expect(await administratorsLeft(site)).toEqual([order === 'as written' ? first.userId : second.userId]);
+    expect(await changes(site)).toEqual([order === 'as written' ? 'user.role.changed' : 'user.disable']);
+  });
+
+  it('keeps one while the host disables an Administrator who is disabling the other', async () => {
+    const { site, first, second } = await twoAdministrators();
+    const acts = ordered(order, [atTheHost(site, 'disable', site.people.first), await statusChange(site, first, second.userId, 'disable')]);
+
+    const answers = await inTurn(site, ADMINISTRATORS_LOCK, acts);
+
+    expect(answers).toMatchObject(order === 'as written' ? [{ code: 0 }, { status: 401 }] : [{ status: 200 }, { code: 1, stderr: LAST_KEPT }]);
+    expect(await administratorsLeft(site)).toEqual([order === 'as written' ? second.userId : first.userId]);
+    expect(await changes(site)).toEqual(['user.disable']);
+  });
+
   it('keeps one while the host disables one Administrator and the page disables the other', async () => {
     const { site, first, second } = await twoAdministrators();
     const acts = ordered(order, [atTheHost(site, 'disable', site.people.first), await statusChange(site, second, second.userId, 'disable')]);

@@ -36,6 +36,10 @@
   vertical-align: middle;
 }
 
+.admin-user-list .pill {
+  white-space: nowrap;
+}
+
 .admin-user-list tbody tr:last-child > * {
   border-bottom: 0;
 }
@@ -365,7 +369,26 @@
 .admin-dialog-recorded {
   margin: 0;
   padding: var(--space-10) var(--space-12);
-  border-radius: var(--radius-small);
+  border-radius: var(--radius);
   background: var(--color-accent-surface);
   font-size: var(--font-size-small);
+}
+
+/* the account confirms stand in the middle of the window, in the form the design gives them */
+.sheet.admin-account-dialog {
+  top: 50%;
+  width: min(var(--account-dialog-width), calc(var(--viewport-width) - 2 * var(--sheet-margin)));
+  max-height: calc(var(--viewport-height) - 2 * var(--sheet-margin));
+  padding: var(--space-24);
+  transform: translate(-50%, -50%);
+}
+
+.admin-account-dialog .rename-form {
+  gap: var(--space-14);
+}
+
+.admin-account-dialog .rename-form > p:not(.admin-dialog-recorded, .rename-problem) {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-sheet-text);
 }

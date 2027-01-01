@@ -19,7 +19,8 @@ export function LeftInvites({ userId, own, always }: { readonly userId: string; 
     if (failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED') refuseAdminRead?.(failure);
   }, [failure, refuseAdminRead]);
   const count = answeredData(state)?.open.value;
-  if (failure !== undefined) return <p>{STATUS_COPY.invites.unread(own)}</p>;
-  if (count === undefined || (count === 0 && !always)) return null;
-  return <p>{STATUS_COPY.invites.count(count, own)}</p>;
+  if (failure === undefined && count === 0 && !always) return null;
+  const text = failure !== undefined ? STATUS_COPY.invites.unread(own) : count === undefined ? STATUS_COPY.invites.counting(own) : STATUS_COPY.invites.count(count, own);
+  // one line from the start, so what replaces the counting is announced
+  return <p role="status">{text}</p>;
 }

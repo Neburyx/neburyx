@@ -128,7 +128,7 @@ describe('changing a role on the Users page', () => {
     const { reads } = open({ answers: [failed(code)] });
     await pick('viewer');
     await confirm();
-    expect(await screen.findByText(ROLE_COPY.unknown('Person 1'))).toBeTruthy();
+    expect(await screen.findByText(`${ROLE_COPY.unknown('Person 1')} ${ROLE_COPY.listed}`)).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(reads()).toBe(2);
   });
@@ -171,5 +171,58 @@ describe('changing a role on the Users page', () => {
     const table = await screen.findByRole('table', { name: 'Users' });
     expect(within(table).queryByRole('combobox')).toBeNull();
     expect(table.textContent).toContain('Investigator');
+  });
+});
+
+describe('a role change and the read of the list that follows it', () => {
+  function reading(answer: ApiResult<{ version: number }>, after: () => Promise<ApiResult<AdminUsersResponse>>) {
+    let reads = 0;
+    const sent: AdminRoleRequest[] = [];
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUsers: async () => ((reads += 1) === 1 ? list('user_based', [user('1')]) : after()),
+      putAdminUserRole: async (_userId, body) => {
+        sent.push(body);
+        return answer;
+      },
+    };
+    renderApp('/admin/users', client);
+    return sent;
+  }
+
+  it.each([
+    ['a lost answer', failed('NETWORK_UNAVAILABLE'), ROLE_COPY.unknown('Person 1')],
+    ['a stored change', saved, ROLE_COPY.saved('Person 1', 'Viewer')],
+  ] as const)('says what %s came to when the list cannot be read either', async (_name, answer, line) => {
+    reading(answer, async () => failed('NETWORK_UNAVAILABLE'));
+    await pick('viewer');
+    await confirm();
+    expect(await screen.findByText(line)).toBeTruthy();
+    expect(screen.queryByText(ROLE_COPY.listed, { exact: false })).toBeNull();
+  });
+
+  it.each([
+    ['is still out', () => new Promise<never>(() => undefined)],
+    ['failed', async () => failed('NETWORK_UNAVAILABLE')],
+  ] as const)('starts no further change while the read %s, and keeps the focus', async (_name, after) => {
+    const sent = reading(saved, after);
+    await pick('viewer');
+    await confirm();
+    const select = await control();
+    await waitFor(() => expect(select.getAttribute('aria-disabled')).toBe('true'));
+    expect(select.disabled).toBe(false);
+    expect(document.activeElement).toBe(select);
+    await pick('administrator');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('says nothing was changed where the caller’s own access changed while saving', async () => {
+    const sent = reading(failed('CONFLICT', 'read-access-changed'), async () => list('user_based', [user('1')]));
+    await pick('viewer');
+    await confirm();
+    expect(await screen.findByText(ROLE_COPY.accessChanged)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toHaveLength(1);
   });
 });

@@ -1,6 +1,7 @@
 export const STATUS_COPY = {
   menu: (name: string): string => `Actions for ${name}`,
   invites: {
+    counting: (own: boolean): string => `Counting the open invites ${own ? 'you' : 'they'} made…`,
     count: (count: number, own: boolean): string =>
       count === 0
         ? `${own ? 'You have' : 'They have'} no open invites to end, as counted when this opened.`
@@ -15,7 +16,7 @@ export const STATUS_COPY = {
     confirm: 'Disable',
     busy: 'Disabling',
     saved: (name: string): string => `${name} is disabled.`,
-    unknown: (name: string): string => `Whether ${name} was disabled is not known here. The list shows the accounts as stored now.`,
+    unknown: (name: string): string => `Whether ${name} was disabled is not known here.`,
   },
   enable: {
     item: 'Enable',
@@ -24,6 +25,6 @@ export const STATUS_COPY = {
     confirm: 'Enable',
     busy: 'Enabling',
     saved: (name: string): string => `${name} is enabled.`,
-    unknown: (name: string): string => `Whether ${name} was enabled is not known here. The list shows the accounts as stored now.`,
+    unknown: (name: string): string => `Whether ${name} was enabled is not known here.`,
   },
 } as const;
