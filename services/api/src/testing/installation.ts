@@ -297,12 +297,12 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         await running.restart(next);
       },
       call,
-      /** A second application over the same database, with these variables beside the installation's own; the answer sends a request to it. */
       /** Another installation of this source with no sign-in mode, on a database of its own: its requests and its database. */
       startWithoutSignIn: async () => {
         const open = await rig.running(rig.mappingFile(`${name}-open-${(variants += 1)}`, { server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources] }), options);
-        return { call: (sent: Sent) => callOn(open.app(), undefined, sent), sql: open.sql };
+        return { call: (sent: Sent) => callOn(open.app(), undefined, sent), sql: open.sql, tableContents: () => contentsOf(open) };
       },
+      /** A second application over the same database, with these variables beside the installation's own; the answer sends a request to it. */
       startBeside: async (more: Readonly<Record<string, string>> = {}) => {
         const app = await running.beside(more);
         return (session: Session | undefined, sent: Sent) => callOn(app, session, sent);
@@ -326,7 +326,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       /** Every row of every table of every schema of the application's database but the audit events. */
       tables: async (): Promise<string> => asText(await heldTables(running)),
       /** As `tables`, by table, so that a caller can compare them one by one or leave one out. */
-      tableContents: async (): Promise<ReadonlyMap<string, string>> => new Map((await heldTables(running)).map(([name, held]) => [name, asText(held)])),
+      tableContents: () => contentsOf(running),
     };
   };
 }
@@ -337,6 +337,8 @@ async function heldTables(running: Pick<Awaited<ReturnType<ReturnType<typeof use
   const held = await Promise.all(names.map((table) => running.sql(`SELECT * FROM ${table} t ORDER BY t::text`)));
   return names.map((table, index) => [table, held[index]] as const);
 }
+
+const contentsOf = async (running: Parameters<typeof heldTables>[0]): Promise<ReadonlyMap<string, string>> => new Map((await heldTables(running)).map(([name, held]) => [name, asText(held)]));
 
 const asText = (value: unknown): string => JSON.stringify(value, (_key, held: unknown) => (isBytes(held) ? `bytes:${Buffer.from(held.data).toString('hex')}:${Buffer.from(held.data).toString('utf8')}` : held));
 

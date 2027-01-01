@@ -1,4 +1,4 @@
-import { AUDIT_RETENTION_KEY, DAY_RETENTION_KEYS, DELETED_RETENTION_KEY, EXPORT_RETENTION_KEY, auditRetentionWriteRequestSchema, dayRetentionWriteRequestSchema, THREAD_RETENTION_KEY, threadRetentionWriteRequestSchema, type ThreadRetention, type ThreadRetentionSetting, type DayRetentionSetting, settingKeySchema, settingWriteRequestSchema, type AdminSetting, type DayRetentionKey, type AuditDetail, type AuditTransaction, type AuditRetentionSetting, type SettingKey } from '@neburyx/contracts';
+import { AUDIT_RETENTION_KEY, DAY_RETENTION_KEYS, auditRetentionWriteRequestSchema, dayRetentionWriteRequestSchema, THREAD_RETENTION_KEY, threadRetentionWriteRequestSchema, type ThreadRetention, type ThreadRetentionSetting, type DayRetentionSetting, settingWriteRequestSchema, type AdminSetting, type DayRetentionKey, type AuditDetail, type AuditTransaction, type AuditRetentionSetting, type SettingKey } from '@neburyx/contracts';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { retentionOf } from '../mapping/retention.js';
@@ -6,13 +6,14 @@ import { removeKeptChatsOn } from '../db/thread-removal-repository.js';
 import { AppError } from '../errors.js';
 import { principalOf } from '../identity/request-principal.js';
 import type { SettingsRoutesDeps } from './routes.js';
+import { WRITABLE_SETTING_KEYS } from './keys.js';
 import { settingState } from './state.js';
 
 type AuditSettingChange = Extract<AuditDetail, { setting: unknown }>['setting'];
 
 const noQuerySchema = z.strictObject({});
 const UNCHANGEABLE = { deployment: 'setting-pinned', 'no-provider': 'setting-no-provider', 'not-configured': 'setting-not-configured' } as const;
-const paramsSchema = z.strictObject({ key: z.union([settingKeySchema, z.literal(AUDIT_RETENTION_KEY), z.literal(EXPORT_RETENTION_KEY), z.literal(DELETED_RETENTION_KEY), z.literal(THREAD_RETENTION_KEY)]) });
+const paramsSchema = z.strictObject({ key: z.enum(WRITABLE_SETTING_KEYS) });
 const isDayKey = (key: string): key is DayRetentionKey => (DAY_RETENTION_KEYS as readonly string[]).includes(key);
 
 /** A person confirmed the change to clearing, so what was kept goes with it, in the same transaction: nothing is saved unless all of it goes and is recorded. */

@@ -29,12 +29,12 @@ const principalKeys = (mode: Mode): string[] => ['displayName', 'id', ...(mode =
 const SOURCE_KEYS = ['alias', 'demoCase', 'id', 'lastTest', 'lastTestAt', 'mappingSummary', 'maxHops', 'readOnly', 'state', 'stateReason', 'synthetic', 'timeoutMs'];
 
 const setRole = (site: Installation, userId: string, role: string) => site.sql('UPDATE users SET role = $2 WHERE id = $1', [userId, role]);
-/** The database as it is, but for the time each account was last active, which any request of theirs moves. */
-async function stored(site: Installation): Promise<Map<string, string>> {
-  const tables = new Map(await site.tableContents());
-  tables.set('public.users', (tables.get('public.users') ?? '').replaceAll(/"last_active_at":(null|"[^"]*"),/g, ''));
-  return tables;
+/** The tables as they are, but for the time each account was last active, which any request of theirs moves. */
+function withoutActivity(tables: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  return new Map([...tables, ['public.users', (tables.get('public.users') ?? '').replaceAll(/"last_active_at":(null|"[^"]*"),/g, '')]]);
 }
+const stored = async (site: Installation) => ({ tables: withoutActivity(await site.tableContents()), files: site.files() });
+
 const idOf = (rows: readonly Record<string, unknown>[]): string => String(rows[0]?.['id'] ?? randomUUID());
 
 /** What the operations are sent against, as it is stored now. */
@@ -64,6 +64,7 @@ async function furnished(mode: Mode, emergency = false) {
   const saved = await site.call(other, { method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: ANCHOR } });
   expect(saved.statusCode, saved.body).toBe(201);
   const investigationId = (saved.json() as { investigation: { id: string } }).investigation.id;
+  await site.sql('INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES ($1, $2, $3, now(), now())', [randomUUID(), investigationId, other.userId]);
   const today = new Date().toISOString().slice(0, 10);
   const made = await site.call(admin, { method: 'POST', url: '/v1/admin/audit/exports', payload: { from: today, to: today }, headers: { 'idempotency-key': 'console-furnished' } });
   expect(made.statusCode, made.body).toBeLessThan(300);
@@ -87,17 +88,19 @@ function expectRefused(answer: LightMyRequestResponse, status: number, name: str
 
 const uncached = (answer: LightMyRequestResponse, name: string): void => expect(answer.headers['cache-control'], name).toBe('no-store');
 
-/** Every operation is refused to this person with the status `of` gives, and afterwards the database and the files are as they were. */
-async function refusedEvery(site: Installation, session: Session | undefined, targets: ConsoleTargets, of: (operation: ConsoleOperation) => number, signedIn = true): Promise<void> {
-  const before = [await stored(site), site.files()] as const;
+/** Every operation is refused to this person with the status `of` gives, and answers nothing that may be kept. */
+async function refusedEvery(site: Installation, session: Session, targets: ConsoleTargets, of: (operation: ConsoleOperation) => number): Promise<void> {
   for (const operation of CONSOLE_OPERATIONS) {
     const answer = await site.call(session, operation.sent(targets));
     expectRefused(answer, of(operation), operation.name);
-    if (signedIn) uncached(answer, operation.name);
+    uncached(answer, operation.name);
   }
-  const after = [await stored(site), site.files()] as const;
-  // a refused download may drop the caller's own file of an audit export
-  for (const [table, rows] of before[0]) if (table !== 'public.exports' && table !== 'public.export_file_cleanup') expect(after[0].get(table), table).toBe(rows);
+}
+
+/** Every table is as it was. */
+function expectSameTables(after: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>, but: readonly string[] = []): void {
+  expect([...after.keys()]).toEqual([...before.keys()]);
+  for (const [table, rows] of before) if (!but.includes(table)) expect(after.get(table), table).toBe(rows);
 }
 
 describe('the console’s operations', () => {
@@ -117,7 +120,11 @@ describe('the console’s operations', () => {
     const at = await targets();
     for (const role of ['viewer', 'investigator']) {
       await setRole(site, other.userId, role);
+      const before = await stored(site);
       await refusedEvery(site, other, at, (operation) => operation.refused);
+      const after = await stored(site);
+      expectSameTables(after.tables, before.tables);
+      expect(after.files).toEqual(before.files);
     }
   });
 
@@ -125,8 +132,13 @@ describe('the console’s operations', () => {
     const { site, admin, targets } = await furnished(mode);
     const at = await targets();
     await setRole(site, admin.userId, 'investigator');
+    const before = await stored(site);
     // their own export is theirs still: it is refused as a change of access, not as unknown
     await refusedEvery(site, admin, at, (operation) => (operation.route.startsWith('GET /v1/exports/') ? 403 : operation.refused));
+    const after = await stored(site);
+    // the refused download gives up the file they may no longer have, and nothing else changes
+    expectSameTables(after.tables, before.tables, ['public.exports', 'public.export_file_cleanup']);
+    expect(await site.sql('SELECT status FROM exports')).toEqual([{ status: 'expired' }]);
   });
 
   it.each(MODES)('refuse the record of an expired audit export to its demoted maker in %s', async (mode) => {
@@ -157,15 +169,15 @@ describe('the console’s operations', () => {
     const me = await open.call({ method: 'GET', url: '/v1/me' });
     expect(me.json()).toMatchObject({ principal: { role: 'administrator' } });
     const at: ConsoleTargets = { accountId: (me.json() as { principal: { id: string } }).principal.id, accountVersion: 1, grantsVersion: 0, inviteId: randomUUID(), investigationId: randomUUID(), exportId: randomUUID(), today: new Date().toISOString().slice(0, 10) };
-    const stored = () => open.sql('SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM settings) AS settings, (SELECT count(*) FROM source_limits) AS limits, (SELECT count(*) FROM user_invites) AS invites, (SELECT count(*) FROM exports) AS exports, (SELECT count(*) FROM source_grants) AS grants');
-    const before = await stored();
+    // no audit export can be made here, so the two reads of one have none to name: the refused request to make one is what keeps it so
+    const before = withoutActivity(await open.tableContents());
     for (const operation of CONSOLE_OPERATIONS) {
       const answer = await open.call(operation.sent(at));
       // oversight asks for a person's grants first, and the local workspace has none to ask by
       expect(answer.statusCode, `${operation.name}: ${answer.body}`).toBe(operation.route.startsWith('GET /v1/investigations') ? 400 : operation.refused);
       expect(Object.keys(answer.json() as object), operation.name).toEqual(['error']);
     }
-    expect(await stored()).toEqual(before);
+    expectSameTables(withoutActivity(await open.tableContents()), before);
   });
 
   it('are each answered to the emergency Administrator as to any other under single sign-on', async () => {
@@ -197,11 +209,15 @@ describe('the console’s operations', () => {
     }
   });
 
-  it('is a check that an open route does not pass', async () => {
+  it('is a check that an open route does not pass, and that a change does not pass', async () => {
     const site = await install('user_based');
     const person = await site.signIn(site.people.first);
     const open = await site.call(person, { method: 'GET', url: '/v1/me' });
     expect(() => expectRefused(open, 403, 'an open route')).toThrow();
+    const before = await stored(site);
+    await setRole(site, person.userId, 'viewer');
+    const after = await stored(site);
+    expect(() => expectSameTables(after.tables, before.tables)).toThrow();
   });
 });
 
@@ -223,6 +239,12 @@ async function demotedWhileHeld(site: Installation, table: string, userId: strin
   }
 }
 
+/** Refused by the look the change takes at its maker, and by nothing else. */
+function expectChangedAccess(answer: LightMyRequestResponse | undefined): void {
+  const body = answer?.json() as { error?: { code?: string; details?: { reason?: string } } } | undefined;
+  expect([answer?.statusCode, body?.error?.code, body?.error?.details?.reason], answer?.body).toEqual([409, 'CONFLICT', 'read-access-changed']);
+}
+
 describe('a change of the console that waits while its maker is demoted', () => {
   const demoted = "UPDATE users SET role = 'viewer' WHERE id = $1";
   const operationNamed = (name: string): ConsoleOperation => {
@@ -235,7 +257,7 @@ describe('a change of the console that waits while its maker is demoted', () => 
     const { site, admin, targets } = await furnished('user_based');
     const at = await targets();
     const answer = await demotedWhileHeld(site, 'source_limits', admin.userId, () => site.call(admin, operationNamed('save the query budgets').sent(at)));
-    expect(answer.statusCode, answer.body).toBeGreaterThanOrEqual(401);
+    expectChangedAccess(answer);
     expect(await site.sql('SELECT 1 FROM source_limits')).toEqual([]);
   });
 
@@ -245,21 +267,44 @@ describe('a change of the console that waits while its maker is demoted', () => 
     const made = () => site.sql("SELECT id FROM exports WHERE status = 'ready'");
     const before = await made();
     const answer = await demotedWhileHeld(site, 'audit_events', admin.userId, () => site.call(admin, operationNamed('export the audit log').sent(at)));
-    expect(answer.statusCode, answer.body).toBeGreaterThanOrEqual(401);
+    expectChangedAccess(answer);
     expect(await made()).toEqual(before);
   });
 
-  const waiting = async (name: string) => {
+  it('keeps the chats for one demoted while the rule that removes them waited', async () => {
+    const { site, admin, targets } = await furnished('user_based');
+    const url = '/v1/admin/settings/retention.assistant_threads';
+    const kept = await site.call(admin, operationNamed('change the setting retention.assistant_threads').sent(await targets()));
+    expect(kept.statusCode, kept.body).toBe(200);
+    const chats = () => site.sql('SELECT id FROM assistant_threads');
+    // closed while chats are kept: its chat stays, marked to be removed once the rule says so
+    const [investigation] = await site.sql("UPDATE investigations SET status = 'closed' RETURNING id, owner_id");
+    await site.sql('INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES ($1, $2, $3, now(), now())', [randomUUID(), investigation?.['id'], investigation?.['owner_id']]);
+    await site.sql('INSERT INTO assistant_kept_investigations (investigation_id) VALUES ($1)', [investigation?.['id']]);
+    const before = await chats();
+    expect(before).toHaveLength(1);
+    const clear = { method: 'PUT', url, payload: { value: 'clear', expectedVersion: 2 } } as const;
+    const answer = await demotedWhileHeld(site, 'settings', admin.userId, () => site.call(admin, clear));
+    expectChangedAccess(answer);
+    expect(await chats()).toEqual(before);
+    expect(await site.sql('SELECT max(version) AS version FROM settings WHERE key = $1', ['retention.assistant_threads'])).toEqual([{ version: 2 }]);
+    // the same change by an Administrator does remove it
+    await setRole(site, admin.userId, 'administrator');
+    expect((await site.call(admin, clear)).statusCode).toBe(200);
+    expect(await chats()).toEqual([]);
+  });
+
+  const waiting = async (name: string, refused: (answer: LightMyRequestResponse | undefined) => void) => {
     const made = await furnished('user_based');
     const before = await made.site.tableContents();
     const operation = operationNamed(name);
     const [answer] = await held(made.site, made.admin.userId, 1, () => [made.targets().then((at) => made.site.call(made.admin, operation.sent(at)))], demoted);
-    expect(answer?.statusCode, answer?.body).toBeGreaterThanOrEqual(401);
+    refused(answer);
     return { before, after: await made.site.tableContents() };
   };
 
   it('revokes no invite for one demoted while the revocation waited', async () => {
-    const { before, after } = await waiting('revoke an invite');
+    const { before, after } = await waiting('revoke an invite', (answer) => expect([answer?.statusCode, answer?.body.includes('"ACCESS_DENIED"')], answer?.body).toEqual([403, true]));
     expect(after.get('public.user_invites')).toBe(before.get('public.user_invites'));
   });
 
@@ -270,7 +315,7 @@ describe('a change of the console that waits while its maker is demoted', () => 
     if (operation === undefined) throw new Error('no operation');
     const at = await targets();
     const [answer] = await held(site, admin.userId, 1, () => [site.call(admin, operation.sent(at))], demoted);
-    expect(answer?.statusCode, answer?.body).toBeGreaterThanOrEqual(401);
+    expectChangedAccess(answer);
     expect(await site.sql('SELECT status FROM users WHERE id = $1', [other.userId])).toEqual([{ status: 'disabled' }]);
   });
 });

@@ -1,4 +1,4 @@
-import { SETTING_KEYS } from '@neburyx/contracts';
+import { WRITABLE_SETTING_KEYS } from '../settings/keys.js';
 import type { Sent } from './installation.js';
 
 /** What the operations are sent against, read afresh before each one: another person's account, an open invite, that person's investigation and an audit export of the caller. */
@@ -34,6 +34,17 @@ const both = (status: number) => ({ user_based: status, sso: status });
 /** Accounts and invites are the provider's under single sign-on. */
 const localOnly = (status: number) => ({ user_based: status, sso: 404 });
 
+/** A value of each setting other than the one in force while nothing is saved, so that the change is written. */
+const SETTING_VALUES: Readonly<Record<(typeof WRITABLE_SETTING_KEYS)[number], boolean | number | string>> = {
+  'features.ask': false,
+  'features.summary': false,
+  'features.assistant': false,
+  'retention.audit_days': 400,
+  'retention.exports_days': 10,
+  'retention.deleted_investigations_days': 10,
+  'retention.assistant_threads': 'keep',
+};
+
 const IDENTITY = 'services/api/src/identity';
 const waitsIn = (file: string, title: string) => ({ test: `${IDENTITY}/${file} :: ${title}` });
 const CONSOLE = 'console-refusals.integration.test.ts';
@@ -66,11 +77,11 @@ export const CONSOLE_OPERATIONS: readonly ConsoleOperation[] = [
     waits: { none: 'it asks the configured model and stores nothing but its own record' },
   },
   { name: 'read the settings', route: 'GET /v1/admin/settings', sent: () => get('/v1/admin/settings'), administrator: both(200), refused: 403 },
-  ...SETTING_KEYS.map(
+  ...WRITABLE_SETTING_KEYS.map(
     (key): ConsoleOperation => ({
       name: `change the setting ${key}`,
       route: 'PUT /v1/admin/settings/:key',
-      sent: () => ({ method: 'PUT', url: `/v1/admin/settings/${key}`, payload: { value: false, expectedVersion: 1 } }),
+      sent: () => ({ method: 'PUT', url: `/v1/admin/settings/${key}`, payload: { value: SETTING_VALUES[key], expectedVersion: 1 } }),
       administrator: both(200),
       refused: 403,
       waits: waitsIn('admin-settings.integration.test.ts', 'is refused when the person changed while it was being made, in %s'),

@@ -3,9 +3,12 @@ import type { ConsoleOperation } from '../../../services/api/src/testing/console
 /** Of each registered route, what says whether it is the console's. */
 export type ConsoleRules = Readonly<Record<string, { readonly releases?: string; readonly events?: readonly { readonly name: string }[] }>>;
 
+/** The record of an export of the audit log: its route serves every export, so neither its name nor its events say so. */
+const AUDIT_EXPORT_RECORD = 'GET /v1/exports/:id';
+
 /** A route that only an Administrator may use, as far as its name or its record says. */
 const ofTheConsole = (route: string, rule: ConsoleRules[string]): boolean =>
-  route.split(' ')[1]?.startsWith('/v1/admin') === true || (rule.events ?? []).some((event) => event.name.endsWith('.oversight') || event.name.startsWith('audit.export.'));
+  route === AUDIT_EXPORT_RECORD || route.split(' ')[1]?.startsWith('/v1/admin') === true || (rule.events ?? []).some((event) => event.name.endsWith('.oversight') || event.name.startsWith('audit.export.'));
 
 /** What is wrong with the inventory of the console's operations beside the routes the application registers. */
 export function consoleProblems(rules: ConsoleRules, operations: readonly Pick<ConsoleOperation, 'name' | 'route' | 'sent' | 'waits'>[]): string[] {
