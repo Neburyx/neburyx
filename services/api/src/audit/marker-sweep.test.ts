@@ -133,6 +133,9 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users', 'user.invite'),
   ...because(NEEDS_SIGN_IN_TABLES, 'GET /v1/admin/invites', 'user.invite.list'),
   ...because(NEEDS_SIGN_IN_TABLES, 'DELETE /v1/admin/invites/:id', 'user.invite.revoke'),
+  ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/teams', 'team.create'),
+  ...because(NEEDS_SIGN_IN_TABLES, 'PUT /v1/admin/teams/:id', 'team.rename'),
+  ...because(NEEDS_SIGN_IN_TABLES, 'DELETE /v1/admin/teams/:id', 'team.delete'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin invite', 'user.invite'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin recovery-link', 'user.password_reset', 'user.authenticator_reset'),
   ...because(NEEDS_ACCOUNT_TABLES, 'admin disable', 'user.disable', 'user.invite.revoke', 'user.recovery_link.revoke'),
@@ -828,7 +831,7 @@ async function sweepSignIn(webRoot: string): Promise<void> {
     exportFiles: idleExportDeps().files,
     // the export download sits with the routes that need a gate
     gate: testSourceGate(mapping, { seams }).gate,
-    identity: { ...local.identity, directoryAccountKind: async () => 'ordinary' as const, personGrants: { read: async () => ({ role: 'viewer', disabled: false, version: 1, grants: [] }), save: async () => ({ outcome: 'saved' as const, version: 2 }) }, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, version: 1, grants: [] }] }), consoleTeams: () => ({ list: async () => ({ mode: 'user_based' as const, total: 1, teams: [{ id: OVERSEER, name: marked('team'), memberCount: 1, createdAt: null, syncedAt: null }] }), members: async () => ({ mode: 'user_based' as const, total: 1, members: [{ id: OVERSEER, name: marked('person'), email: null, signInName: null, role: 'viewer' as const, status: 'active' as const, locked: false, syncedAt: null }] }) }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
+    identity: { ...local.identity, directoryAccountKind: async () => 'ordinary' as const, personGrants: { read: async () => ({ role: 'viewer', disabled: false, version: 1, grants: [] }), save: async () => ({ outcome: 'saved' as const, version: 2 }) }, userDirectory: async () => ({ mode: 'user_based', total: 1, accounts: [{ id: OVERSEER, name: marked('name'), email: null, role: 'administrator', status: 'active', lastActiveAt: null, signInName: null, locked: false, breakGlass: false, version: 1, grants: [] }] }), consoleTeams: () => ({ list: async () => ({ mode: 'user_based' as const, total: 1, teams: [{ id: OVERSEER, name: marked('team'), memberCount: 1, version: 1, createdAt: null, syncedAt: null }] }), members: async () => ({ mode: 'user_based' as const, total: 1, members: [{ id: OVERSEER, name: marked('person'), email: null, signInName: null, role: 'viewer' as const, status: 'active' as const, locked: false, syncedAt: null }] }), changes: { create: async () => ({ outcome: 'saved' as const, id: OVERSEER, version: 1 }), rename: async () => ({ outcome: 'saved' as const, id: OVERSEER, version: 2 }), remove: async () => ({ outcome: 'removed' as const }) } }), requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }) },
     server: { publicAddress: { host: "localhost:8080", origin: "http://localhost:8080", https: false }, isTrustedProxy: () => false },
     mapping: { ...mapping, auth: local.auth },
     store: memoryStoreWith({ sources }),
@@ -851,6 +854,9 @@ async function sweepSignIn(webRoot: string): Promise<void> {
   await scenario('GET /v1/admin/overview', async () => ok(await send(consoleApp, 'GET', '/v1/admin/overview', undefined, { host: 'localhost:8080' })));
   await scenario('GET /v1/admin/teams', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/teams', undefined, { host: 'localhost:8080' })).body).toContain(marked('team')));
   await scenario('GET /v1/admin/teams/:id/members', async () => expect(ok(await send(consoleApp, 'GET', `/v1/admin/teams/${OVERSEER}/members`, undefined, { host: 'localhost:8080' })).body).toContain(marked('person')));
+  await scenario('POST /v1/admin/teams', async () => ok(await send(consoleApp, 'POST', '/v1/admin/teams', { name: marked('new team') }, { host: 'localhost:8080' })));
+  await scenario('PUT /v1/admin/teams/:id', async () => ok(await send(consoleApp, 'PUT', `/v1/admin/teams/${OVERSEER}`, { name: marked('renamed team'), expectedVersion: 1 }, { host: 'localhost:8080' })));
+  await scenario('DELETE /v1/admin/teams/:id', async () => ok(await send(consoleApp, 'DELETE', `/v1/admin/teams/${OVERSEER}`, undefined, { host: 'localhost:8080', 'if-match': '"1"' })));
   await scenario('GET /v1/admin/users', async () => expect(ok(await send(consoleApp, 'GET', '/v1/admin/users', undefined, { host: 'localhost:8080' })).body).toContain(marked('name')));
   await scenario('PUT /v1/admin/policies/limits', () => send(consoleApp, 'PUT', `/v1/admin/policies/limits?${MARKER}=${MARKER}`, { sourceId: MARKER, limits: {}, expectedVersion: 0, [MARKER]: MARKER }, { host: 'localhost:8080' }));
   await scenario('GET /v1/admin/policies/limits', async () => ok(await send(consoleApp, 'GET', '/v1/admin/policies/limits?sourceId=demo', undefined, { host: 'localhost:8080' })));

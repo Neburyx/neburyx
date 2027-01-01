@@ -372,6 +372,57 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('GET', '/v1/admin/overview'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/overview'))],
   },
+  'GET /v1/admin/teams': {
+    success: [
+      signed('with the Administrator role', 200, [durable('team.list')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return get('/v1/admin/teams');
+      }),
+    ],
+    refusal: [unsigned('GET', '/v1/admin/teams'), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get('/v1/admin/teams'))],
+  },
+  'GET /v1/admin/teams/:id/members': {
+    success: [
+      signed('with the Administrator role', 200, [durable('team.members.read')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql("INSERT INTO teams (id, origin, name) VALUES ($1, 'local', $2)", [id, `Claims ${id}`]);
+        return get(`/v1/admin/teams/${id}/members`);
+      }),
+    ],
+    refusal: [unsigned('GET', `/v1/admin/teams/${NO_ID}/members`), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => get(`/v1/admin/teams/${NO_ID}/members`))],
+  },
+  'POST /v1/admin/teams': {
+    success: [
+      signed('with the Administrator role', 200, [privileged('team.create')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        return { method: 'POST', url: '/v1/admin/teams', payload: { name: `Fraud ${randomUUID()}` } };
+      }),
+    ],
+    refusal: [unsigned('POST', '/v1/admin/teams', {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: '/v1/admin/teams', payload: {} }))],
+  },
+  'PUT /v1/admin/teams/:id': {
+    success: [
+      signed('with the Administrator role', 200, [privileged('team.rename')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql("INSERT INTO teams (id, origin, name) VALUES ($1, 'local', $2)", [id, `Claims ${id}`]);
+        return { method: 'PUT', url: `/v1/admin/teams/${id}`, payload: { name: `Renamed ${id}`, expectedVersion: 1 } };
+      }),
+    ],
+    refusal: [unsigned('PUT', `/v1/admin/teams/${NO_ID}`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'PUT', url: `/v1/admin/teams/${NO_ID}`, payload: {} }))],
+  },
+  'DELETE /v1/admin/teams/:id': {
+    success: [
+      signed('with the Administrator role', 204, [privileged('team.delete')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql("INSERT INTO teams (id, origin, name) VALUES ($1, 'local', $2)", [id, `Claims ${id}`]);
+        return { method: 'DELETE', url: `/v1/admin/teams/${id}`, headers: { 'if-match': '"1"' } };
+      }),
+    ],
+    refusal: [unsigned('DELETE', `/v1/admin/teams/${NO_ID}`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'DELETE', url: `/v1/admin/teams/${NO_ID}` }))],
+  },
   'GET /v1/admin/users': {
     success: [
       signed('with the Administrator role', 200, [durable('user.list')], async (world) => {

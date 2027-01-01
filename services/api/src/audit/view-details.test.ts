@@ -43,6 +43,8 @@ const SHAPES: readonly [string, unknown, readonly string[], readonly string[]][]
   ['roleChange', { roleChange: { from: null, to: 'viewer' } }, ['fromRole=none', 'toRole=viewer'], ['fromRole=none', 'toRole=viewer']],
   ['membershipChange', { membershipChange: { added: 1, removed: 0 } }, ['added=1', 'removed=0'], ['added=1', 'removed=0']],
   ['ownerTransfer', { ownerTransfer: { from: '0192f000-0000-7000-8000-000000000001', to: '0192f000-0000-7000-8000-000000000002' } }, [], []],
+  ['teamChange', { teamChange: { version: 2, removed: 3 } }, ['teamVersion=2', 'removed=3'], ['teamVersion=2', 'removed=3']],
+  ['teamChange of a membership', { teamChange: { version: 4, personId: '0192f000-0000-7000-8000-000000000001' } }, ['teamVersion=4', 'personId=0192f000-0000-7000-8000-000000000001'], ['teamVersion=4', 'personId=0192f000-0000-7000-8000-000000000001']],
   ['link', { link: { outcome: 'accepted' } }, ['outcome=accepted'], ['outcome=accepted']],
   ['threadClear', { threadClear: { cleared: false } }, ['cleared=false'], ['cleared=false']],
   ['threadRemoval', { threadRemoval: { rule: 'clear', origin: 'variable' } }, ['threadRule=clear', 'ruleOrigin=variable'], ['threadRule=clear', 'ruleOrigin=variable']],

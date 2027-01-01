@@ -35,6 +35,9 @@ const RULES_PROVED = [
   'POST /v1/admin/users',
   'GET /v1/admin/invites',
   'DELETE /v1/admin/invites/:id',
+  'POST /v1/admin/teams',
+  'PUT /v1/admin/teams/:id',
+  'DELETE /v1/admin/teams/:id',
   'GET /v1/auth/oidc/callback',
 ] as const;
 type Rule = (typeof RULES_PROVED)[number];
@@ -132,7 +135,7 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const cookie = String([done.headers['set-cookie']].flat()[0]).split(';')[0] ?? '';
     const me = await api.app().inject({ url: '/v1/me', headers: { host: HOST, cookie } });
     const headers = { host: HOST, origin: ORIGIN, cookie, 'x-neburyx-proof': String(me.headers['x-neburyx-proof']), ...AGENT };
-    return (url: string, payload: object | undefined, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'POST') => api.app().inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
+    return (url: string, payload: object | undefined, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'POST', extra: Record<string, string> = {}) => api.app().inject({ method, url, headers: { ...headers, ...extra }, ...(payload === undefined ? {} : { payload }) });
   };
 
   await record('POST /v1/auth/local/mfa', ['auth.signin'], async () => {
@@ -249,6 +252,24 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const revoked = await send(`/v1/admin/invites/${String(open?.['id'])}`, undefined, 'DELETE');
     expect(revoked.statusCode, revoked.body).toBe(204);
   });
+  let madeTeam = '';
+  await record('POST /v1/admin/teams', ['team.create'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const made = await send('/v1/admin/teams', { name: marked('team name') });
+    expect(made.statusCode, made.body).toBe(200);
+    madeTeam = z.object({ id: z.uuid() }).parse(made.json()).id;
+  });
+  await record('PUT /v1/admin/teams/:id', ['team.rename'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const renamed = await send(`/v1/admin/teams/${madeTeam}`, { name: marked('other team name'), expectedVersion: 1 }, 'PUT');
+    expect(renamed.statusCode, renamed.body).toBe(200);
+  });
+  await record('DELETE /v1/admin/teams/:id', ['team.delete'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const removed = await send(`/v1/admin/teams/${madeTeam}`, undefined, 'DELETE', { 'if-match': '"2"' });
+    expect(removed.statusCode, removed.body).toBe(204);
+  });
+
   await api.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [id]);
 
   await record('POST /v1/auth/local/mfa', ['auth.lockout'], async () => {

@@ -79,6 +79,7 @@ import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
+import { createTeam, deleteTeam, renameTeam } from './directory/team-changes.js';
 import { teamMembersPage, teamPage } from './directory/teams.js';
 import { adminOverview } from './overview/admin-overview.js';
 import { saveRole, saveStatus, transferInvestigations } from './directory/account-changes.js';
@@ -992,6 +993,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>('/v1/admin/users/:id/reset-mfa', { config: { permission: 'principal' } }, async (request) => {
     const principal = await consoleAdministrator(request);
     return recoveryLink(options.identity?.userInvites?.(), 'mfa_reset', { principal, traceId: request.id, personId: request.params.id, body: request.body, confirm: beforeWriteOf(request) });
+  });
+
+  const teamChangeOf = async (request: FastifyRequest) => ({ principal: await consoleAdministrator(request), traceId: request.id, confirm: beforeWriteOf(request) });
+  app.post('/v1/admin/teams', { config: { permission: 'principal' } }, async (request) => {
+    const ask = await teamChangeOf(request);
+    return createTeam(options.identity?.consoleTeams?.()?.changes, ask, request.body);
+  });
+  app.put<{ Params: { id: string } }>('/v1/admin/teams/:id', { config: { permission: 'principal' } }, async (request) => {
+    const ask = await teamChangeOf(request);
+    return renameTeam(options.identity?.consoleTeams?.()?.changes, ask, request.params.id, request.body);
+  });
+  app.delete<{ Params: { id: string } }>('/v1/admin/teams/:id', { config: { permission: 'principal' } }, async (request, reply) => {
+    const ask = await teamChangeOf(request);
+    const expected = ifMatchSchema.safeParse(request.headers['if-match']);
+    await deleteTeam(options.identity?.consoleTeams?.()?.changes, ask, request.params.id, expected.success ? expected.data : undefined);
+    return reply.code(204).send();
   });
 
   app.post('/v1/admin/users', { config: { permission: 'principal' } }, async (request) => {

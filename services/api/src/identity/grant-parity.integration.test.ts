@@ -182,6 +182,11 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'POST /v1/admin/users/:id/disable': 'disables an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-status.integration.test.ts`',
   'POST /v1/admin/users/:id/enable': 'enables an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-status.integration.test.ts`',
   'POST /v1/admin/users/:id/transfer-investigations': 'moves investigations between accounts and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-transfer.integration.test.ts`',
+  'GET /v1/admin/teams': 'lists teams, which give no access, and reads no source',
+  'GET /v1/admin/teams/:id/members': 'lists the people in a team, and reads no source; a person’s grants are not in it',
+  'POST /v1/admin/teams': 'changes a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
+  'PUT /v1/admin/teams/:id': 'changes a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
+  'DELETE /v1/admin/teams/:id': 'changes a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
   'POST /v1/admin/users': 'makes an invite and reads no source; who is refused, and that nothing is then written, is proved in `identity/user-invites.integration.test.ts`',
 };
 

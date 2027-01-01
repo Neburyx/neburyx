@@ -141,6 +141,9 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
   'POST /v1/admin/users/:id/enable': { 'user.enable': [identity('admin-status', 'leaves the account disabled when the event cannot be stored')] },
   'POST /v1/admin/users/:id/transfer-investigations': { 'user.investigations.transfer': [identity('admin-transfer', 'moves nothing when %s cannot be stored', "it.each([\n    ['the event of the accounts'")], 'investigation.transfer': [identity('admin-transfer', 'moves nothing when %s cannot be stored', "it.each([\n    ['the event of the accounts'")] },
   'DELETE /v1/admin/invites/:id': { 'user.invite.revoke': [identity('user-invites', 'keeps an invite open when its revocation cannot be written')] },
+  'POST /v1/admin/teams': { 'team.create': [identity('admin-teams', 'changes nothing when %s cannot be stored', "it.each(['team.create', 'team.rename', 'team.delete'])('changes nothing when %s")] },
+  'PUT /v1/admin/teams/:id': { 'team.rename': [identity('admin-teams', 'changes nothing when %s cannot be stored', "it.each(['team.create', 'team.rename', 'team.delete'])('changes nothing when %s")] },
+  'DELETE /v1/admin/teams/:id': { 'team.delete': [identity('admin-teams', 'changes nothing when %s cannot be stored', "it.each(['team.create', 'team.rename', 'team.delete'])('changes nothing when %s")] },
   'POST /v1/admin/users': { 'user.invite': [identity('user-invites', 'stores nothing and gives no link when its event cannot be written')] },
   'source rebind': { 'source.rebind': [{ file: 'services/api/src/source-rebind/rebind.integration.test.ts', title: 'changes no investigation and exits 1 when the event cannot be written' }] },
 };

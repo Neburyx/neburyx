@@ -174,6 +174,7 @@ function partsOf(detail: AuditDetail): Parts {
   if ('grantChange' in detail && detail.grantChange !== undefined) return { open: [['change', detail.grantChange.change], ['viewSensitive', detail.grantChange.viewSensitive]] };
   if ('roleChange' in detail && detail.roleChange !== undefined) return { open: [['fromRole', detail.roleChange.from ?? 'none'], ['toRole', detail.roleChange.to ?? 'none']] };
   if ('membershipChange' in detail && detail.membershipChange !== undefined) return { open: [['added', detail.membershipChange.added], ['removed', detail.membershipChange.removed]] };
+  if ('teamChange' in detail && detail.teamChange !== undefined) return { open: [['teamVersion', detail.teamChange.version], ['removed', detail.teamChange.removed], ['personId', detail.teamChange.personId]] };
   if ('link' in detail) return { open: [['outcome', detail.link.outcome]] };
   if ('threadClear' in detail && detail.threadClear !== undefined) return { open: [['cleared', detail.threadClear.cleared]] };
   if ('threadRemoval' in detail && detail.threadRemoval !== undefined) return { open: [['threadRule', detail.threadRemoval.rule], ['ruleOrigin', detail.threadRemoval.origin]] };

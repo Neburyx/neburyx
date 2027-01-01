@@ -255,7 +255,8 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     },
     consoleTeams: () => {
       if (database === undefined || mode === undefined || (mode === 'sso' && issuer === undefined)) return undefined;
-      return createConsoleTeams({ pool: database.pool, mode, issuer });
+      const writing = consolePool === undefined || writer === undefined ? undefined : { pool: consolePool, writer, newId: database.newId };
+      return createConsoleTeams({ pool: database.pool, mode, issuer, ...(writing === undefined ? {} : { writing }) });
     },
     userInvites: () => {
       if (mode !== 'user_based' || database === undefined || consolePool === undefined || writer === undefined) return undefined;

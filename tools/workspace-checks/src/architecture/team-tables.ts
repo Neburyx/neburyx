@@ -25,13 +25,13 @@ const TEAM_STORE_PATH = 'ee/auth/src/teams/console-teams.ts';
 /** The statements of the console's store, whole, as the sync's are. */
 const TEAM_STORE_STATEMENTS: readonly string[] = [
   `WITH listed AS (
-     SELECT t.id, t.name, t.created_at, t.synced_at
+     SELECT t.id, t.name, t.version, t.created_at, t.synced_at
        FROM teams t
       WHERE t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
    ), anchor AS (
      SELECT name, id FROM listed WHERE id = $3::uuid
    )
-   SELECT counted.total, counted.anchor_name, page.id, page.name, page.created_at, page.synced_at,
+   SELECT counted.total, counted.anchor_name, page.id, page.name, page.version, page.created_at, page.synced_at,
           (SELECT COUNT(*) FROM team_members m JOIN users u ON u.id = m.user_id
             WHERE m.team_id = page.id
               AND (u.issuer, u.subject) <> ('local', 'local')
@@ -73,6 +73,11 @@ const TEAM_STORE_STATEMENTS: readonly string[] = [
         LIMIT $5
      ) AS page ON true
     ORDER BY page.break_glass, page.display_name, page.id`,
+  `SELECT name, version FROM teams WHERE id = $1 AND origin = 'local' FOR UPDATE`,
+  `INSERT INTO teams (id, origin, name, name_key, created_at) VALUES ($1, 'local', $2, $3, clock_timestamp()) RETURNING version`,
+  `UPDATE teams SET name = $2, name_key = $3, version = version + 1 WHERE id = $1 RETURNING version`,
+  `DELETE FROM team_members WHERE team_id = $1`,
+  `DELETE FROM teams WHERE id = $1`,
 ];
 
 /** What the store may not name or do: it shows people in teams and changes teams, never what anyone may read. */

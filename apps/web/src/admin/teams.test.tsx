@@ -6,7 +6,7 @@ import type { ApiClient, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 
 const admin = me({ identityMode: 'user_based' });
-const team = (id: string, over: Partial<AdminTeam> = {}): AdminTeam => ({ id, name: `Team ${id}`, memberCount: 3, createdAt: '2026-08-12T09:00:00.000Z', syncedAt: null, ...over });
+const team = (id: string, over: Partial<AdminTeam> = {}): AdminTeam => ({ id, name: `Team ${id}`, memberCount: 3, version: 1, createdAt: '2026-08-12T09:00:00.000Z', syncedAt: null, ...over });
 const reply = (mode: 'user_based' | 'sso', items: AdminTeam[], over: Partial<{ total: number; nextCursor: string }> = {}): ApiResult<AdminTeamsResponse> => ({ ok: true, value: { mode, items, total: { value: over.total ?? items.length, quality: 'exact', scope: 'teams' }, nextCursor: over.nextCursor ?? null } });
 const failed = (code: 'ACCESS_DENIED' | 'AUDIT_UNAVAILABLE' | 'CURSOR_INVALIDATED'): ApiResult<AdminTeamsResponse> => ({ ok: false, failure: { code, message: code, retryable: false, traceId: 't' } });
 

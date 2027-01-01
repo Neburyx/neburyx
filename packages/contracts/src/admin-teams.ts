@@ -10,6 +10,8 @@ export const adminTeamSchema = z.strictObject({
   name: z.string(),
   /** The accounts the Users page lists that are in the team, disabled ones included. */
   memberCount: z.number().int().nonnegative(),
+  /** Rises with each change of the team; a change names the version it was made from. */
+  version: z.number().int().positive(),
   /** When a team made in the application was created; null where that was not recorded, and for a team of the identity provider. */
   createdAt: z.iso.datetime().nullable(),
   /** The latest sign-in whose token named the group of this team; null for a team made in the application. */
@@ -45,6 +47,19 @@ export const adminTeamMembersResponseSchema = z.strictObject({
   nextCursor: z.string().min(1).nullable(),
 });
 
+/** The name of a team made in the application, trimmed. */
+const teamNameSchema = z
+  .string()
+  .trim()
+  .refine((name) => [...name].length >= 1 && [...name].length <= 100 && !/\p{Cc}/u.test(name), 'a team name is 1 to 100 characters with no control characters');
+
+export const adminTeamCreateRequestSchema = z.strictObject({ name: teamNameSchema });
+export const adminTeamRenameRequestSchema = z.strictObject({ name: teamNameSchema, expectedVersion: z.number().int().positive() });
+export const adminTeamSavedSchema = z.strictObject({ id: z.uuid(), version: z.number().int().positive() });
+
+export type AdminTeamCreateRequest = z.infer<typeof adminTeamCreateRequestSchema>;
+export type AdminTeamRenameRequest = z.infer<typeof adminTeamRenameRequestSchema>;
+export type AdminTeamSaved = z.infer<typeof adminTeamSavedSchema>;
 export type AdminTeam = z.infer<typeof adminTeamSchema>;
 export type AdminTeamMember = z.infer<typeof adminTeamMemberSchema>;
 export type AdminTeamMembersResponse = z.infer<typeof adminTeamMembersResponseSchema>;

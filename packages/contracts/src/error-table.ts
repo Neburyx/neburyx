@@ -64,6 +64,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'recipient-not-eligible': { message: 'The person chosen cannot receive investigations. Choose an active Administrator or Investigator.', retryable: false },
   'last-administrator': { message: 'At least one active Administrator is required.', retryable: false },
   'key-mismatch': { message: 'The host operator must check the key that protects authenticators. Nothing was changed.', retryable: false },
+  'team-name-in-use': { message: 'A team already has this name.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

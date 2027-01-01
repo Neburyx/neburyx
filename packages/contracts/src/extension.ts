@@ -958,6 +958,42 @@ export interface AccountChangesStore {
   transferInvestigations(change: OwnerTransfer): Promise<OwnerTransferred>;
 }
 
+interface TeamChange {
+  readonly actorId: string;
+  readonly traceId: string;
+  /** The look at the caller, taken while their account is held. */
+  readonly confirm: () => Promise<void>;
+}
+
+export interface TeamCreate extends TeamChange {
+  /** Trimmed and checked by the route. */
+  readonly name: string;
+}
+
+export interface TeamRename extends TeamCreate {
+  readonly teamId: string;
+  readonly expectedVersion: number;
+}
+
+export interface TeamRemoval extends TeamChange {
+  readonly teamId: string;
+  readonly expectedVersion: number;
+}
+
+type TeamRefusal = 'unknown-team' | 'stale-version' | 'not-allowed' | 'not-recorded';
+
+/** `unchanged`: the team already has the name, and nothing was written. `not-recorded`: nothing was changed. */
+export type TeamSaved = { readonly outcome: 'saved' | 'unchanged'; readonly id: string; readonly version: number } | { readonly outcome: 'refused'; readonly refusal: TeamRefusal | 'team-name-in-use' };
+
+export type TeamRemoved = { readonly outcome: 'removed' } | { readonly outcome: 'refused'; readonly refusal: TeamRefusal };
+
+/** The changes an Administrator makes to the teams of a user-based deployment; each and its audit event are stored in one transaction. */
+export interface TeamChangesStore {
+  create(change: TeamCreate): Promise<TeamSaved>;
+  rename(change: TeamRename): Promise<TeamSaved>;
+  remove(change: TeamRemoval): Promise<TeamRemoved>;
+}
+
 export interface DirectoryRequest {
   /** The id of the account the page starts after; absent for the first page. */
   readonly after: string | undefined;
@@ -1069,6 +1105,8 @@ export interface ConsoleTeams {
   readonly list: (request: TeamListRequest) => Promise<TeamListRead>;
   /** Undefined where this mode has no team with that id. */
   readonly members: (request: TeamMembersRequest) => Promise<TeamMembersRead | undefined>;
+  /** Absent where teams cannot be changed: in single sign-on mode they are the provider's. */
+  readonly changes?: TeamChangesStore;
 }
 
 export interface ProfileExtension {

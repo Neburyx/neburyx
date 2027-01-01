@@ -13,7 +13,7 @@ import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const id = (n: number): string => `0192f000-0000-7000-8000-${String(n).padStart(12, '0')}`;
-const team = (n: number, name: string, over: Partial<AdminTeam> = {}): AdminTeam => ({ id: id(n), name, memberCount: n, createdAt: '2026-08-12T00:00:00.000Z', syncedAt: null, ...over });
+const team = (n: number, name: string, over: Partial<AdminTeam> = {}): AdminTeam => ({ id: id(n), name, memberCount: n, version: 1, createdAt: '2026-08-12T00:00:00.000Z', syncedAt: null, ...over });
 
 const member = (n: number, name: string): AdminTeamMember => ({ id: id(100 + n), name, email: null, signInName: `person-${n}`, role: 'viewer', status: 'active', locked: false, syncedAt: null });
 

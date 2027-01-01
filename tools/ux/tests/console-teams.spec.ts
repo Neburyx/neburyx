@@ -7,7 +7,7 @@ const SHOTS = process.env['NBX_TEAMS_SHOTS'];
 const HEADERS = { 'x-neburyx-proof': 'proof-1' };
 
 const id = (number: number) => `0192f000-0000-7000-8000-${String(number).padStart(12, '0')}`;
-const team = (number: number, name: string, memberCount: number, dates: { createdAt?: string; syncedAt?: string }) => ({ id: id(number), name, memberCount, createdAt: dates.createdAt ?? null, syncedAt: dates.syncedAt ?? null });
+const team = (number: number, name: string, memberCount: number, dates: { createdAt?: string; syncedAt?: string }) => ({ id: id(number), name, memberCount, version: 1, createdAt: dates.createdAt ?? null, syncedAt: dates.syncedAt ?? null });
 const LONG = 'regional-investigations-and-recoveries-second-line-reviewers-'.repeat(4).slice(0, 255);
 
 for (const mode of ['user_based', 'sso'] as const) {

@@ -420,6 +420,9 @@ type SensitiveAccessAuditDetail = z.infer<typeof sensitiveAccessAuditDetailSchem
 const membershipChangeAuditDetailSchema = z.strictObject({ added: wholeCount, removed: wholeCount });
 type MembershipChangeAuditDetail = z.infer<typeof membershipChangeAuditDetailSchema>;
 
+/** A change of a team: the version it made or removed, how many memberships a delete ended and whose membership a change was; never a name. */
+const teamChangeAuditDetailSchema = z.strictObject({ version: wholeCount, removed: wholeCount.optional(), personId: z.uuid().optional() });
+
 /** What the retention removed, as the database function that removes it writes it: a month with the count of its events and what was checked of its signatures, or the count of pattern history rows. */
 export const retentionAuditDetailSchema = z.union([
   z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/), events: wholeCount, signatures: z.enum(['checked', 'not-checked-signing-date', 'not-checked-no-key']) }),
@@ -467,6 +470,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ ownerTransfer: ownerTransferAuditDetailSchema }),
   z.strictObject({ link: z.strictObject({ outcome: linkOutcomeSchema }) }),
   z.strictObject({ membershipChange: membershipChangeAuditDetailSchema }),
+  z.strictObject({ teamChange: teamChangeAuditDetailSchema }),
   z.strictObject({ grantChange: grantChangeAuditDetailSchema }),
   z.strictObject({ sensitiveAccess: sensitiveAccessAuditDetailSchema }),
   z.strictObject({ oversightList: z.strictObject({ status: z.enum(['open', 'closed', 'archived']), rows: wholeCount }) }),
@@ -535,7 +539,9 @@ export type AuditDetail =
   /** A person's role before and after; `null` is no role. */
   | { readonly grantChange?: never; readonly roleChange: RoleChangeAuditDetail; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** Whose investigations moved, and to whom: account IDs only. */
-  | { readonly ownerTransfer: OwnerTransferAuditDetail; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never }
+  | { readonly ownerTransfer: OwnerTransferAuditDetail; readonly teamChange?: never; readonly retention?: never; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never }
+  /** A change of a team. */
+  | { readonly teamChange: z.infer<typeof teamChangeAuditDetailSchema>; readonly ownerTransfer?: never; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How many team memberships a sign-in made and ended: counts only, never a group name. */
   | { readonly grantChange?: never; readonly membershipChange: MembershipChangeAuditDetail; readonly roleChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; readonly summary?: never; readonly evidencePack?: never; readonly evidencePackAccess?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly lookup?: never; readonly run?: never; readonly savedList?: never }
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly reason: 'cancelled' | 'timeout' | 'policy-unavailable' | (typeof AI_ROUTE_REFUSAL_REASONS)[number]; readonly target?: never; readonly type?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
