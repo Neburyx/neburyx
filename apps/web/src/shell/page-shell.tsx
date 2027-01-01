@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
+import { ConsolePage } from '../failure-notice.js';
 import { usePageKeyHandler } from '../workspace/key-binding-handler.js';
+import { ADMIN_PATH } from './navigation.js';
 import { Sidebar } from './sidebar.js';
 
 /** `bare` leaves the main area without the content padding, for a page that lays out its own full-height surface. */
@@ -15,9 +17,12 @@ export function PageFrame({ children, bare = false, section }: { readonly childr
 }
 
 export function PageShell() {
+  const { pathname } = useLocation();
   return (
     <PageFrame>
-      <Outlet />
+      <ConsolePage value={pathname === ADMIN_PATH || pathname.startsWith(`${ADMIN_PATH}/`)}>
+        <Outlet />
+      </ConsolePage>
     </PageFrame>
   );
 }

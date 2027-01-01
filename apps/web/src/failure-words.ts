@@ -124,5 +124,8 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
 /** A failure in words. `source` is the name of the source the person works on, which the four sentences about a source state use. */
 export const failureWords = (failure: Worded, source: string): FailureWords => TABLE[failure.code](failure, source);
 
+/** A refusal of a console page is about the page, not about a source. */
+export const PAGE_ACCESS_LOST = 'You no longer have access to this page.';
+
 /** Every code the table has an entry for, so that a test can check it against the contract's list. */
 export const FAILURE_CODES_WITH_WORDS = Object.keys(TABLE) as readonly FailureCode[];

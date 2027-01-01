@@ -1,6 +1,7 @@
+import { createContext, useContext } from 'react';
 import { SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS } from '@neburyx/contracts';
 import type { ApiFailure } from './api/client.js';
-import { failureWords, type FailureCode } from './failure-words.js';
+import { PAGE_ACCESS_LOST, failureWords, type FailureCode } from './failure-words.js';
 
 /** What the sentences call the source when the place that shows them has no name for it. */
 const UNNAMED_SOURCE = 'The source';
@@ -27,8 +28,12 @@ export function failureText(failure: ApiFailure, source: string = UNNAMED_SOURCE
   return reason === undefined ? codeText(failure.code) : SOURCE_UNAVAILABLE_ENTRIES[reason].message;
 }
 
+/** True inside a console page, where a refusal of access says that the page is no longer open to the person. */
+export const ConsolePage = createContext(false);
+
 /** `headline` is a line over the sentence, said with it as one alert. `announced: false` shows the sentence without saying it again, where another place on the page already announces the same failure. */
 export function FailureNotice({ failure, prefix = '', headline, announced = true }: { readonly failure: ApiFailure; readonly prefix?: string; readonly headline?: string; readonly announced?: boolean }) {
+  const onConsole = useContext(ConsolePage);
   return (
     <p role={announced ? 'alert' : undefined} className="failure-notice">
       {headline === undefined ? null : (
@@ -37,7 +42,7 @@ export function FailureNotice({ failure, prefix = '', headline, announced = true
         </>
       )}
       {prefix}
-      {failureText(failure)}
+      {onConsole && failure.code === 'ACCESS_DENIED' ? PAGE_ACCESS_LOST : failureText(failure)}
       {'traceId' in failure ? (
         <>
           {' · trace '}

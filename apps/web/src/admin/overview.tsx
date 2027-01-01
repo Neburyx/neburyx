@@ -295,8 +295,9 @@ function OverviewPage() {
 }
 
 export function Overview() {
-  const { me } = useShellData();
+  const { me, adminRefusal, reloadMe } = useShellData();
   const allowed = useAdministrationWhenProvided();
+  if (adminRefusal !== undefined) return <FailureBox failure={adminRefusal} retry={{ name: RETRY_NAMES.overview, run: reloadMe }} />;
   if (me.phase === 'loading' || me.phase === 'idle') return <p role="status">Loading</p>;
   if (!allowed || me.phase !== 'ready') return <NotFound hideSource />;
   return <OverviewPage />;

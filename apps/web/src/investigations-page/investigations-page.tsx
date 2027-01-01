@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiFailure } from '../api/client.js';
-import { offersRetry, FailureNotice } from '../failure-notice.js';
+import { offersRetry, ConsolePage, FailureNotice } from '../failure-notice.js';
 import { boundedRead } from '../api/read-wait.js';
 import { messageOf } from '../lifecycle/status-flow.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
@@ -346,7 +346,10 @@ export function InvestigationsPage() {
       {state.failure === undefined ? null : (
         <div className="investigations-failure">
           <p>{state.failure.where === 'more' ? MORE_FAILED : COULD_NOT_READ}</p>
-          <FailureNotice failure={state.failure.failure} />
+          {/* the list of everyone's work is a console page of its own */}
+          <ConsolePage value={filters.oversight === true}>
+            <FailureNotice failure={state.failure.failure} />
+          </ConsolePage>
           {offersRetry(state.failure.failure) ? (
             <button type="button" className="secondary" onClick={state.failure.where === 'more' ? list.showMore : list.retry}>
               {TRY_AGAIN}

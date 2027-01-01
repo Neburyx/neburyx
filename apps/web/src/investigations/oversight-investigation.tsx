@@ -6,7 +6,7 @@ import { MappingChangeBanner } from '../draft/mapping-banner.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { DraftAnnouncer, DraftStatusLine } from '../draft/draft-status.js';
 import { SOME_ITEMS_UNAVAILABLE } from '../draft/copy.js';
-import { offersRetry, FailureNotice } from '../failure-notice.js';
+import { offersRetry, ConsolePage, FailureNotice } from '../failure-notice.js';
 import { ReadOnlyBannerSync } from '../lifecycle/read-only-banner.js';
 import { NotFound } from '../shell/not-found.js';
 import { PageFrame } from '../shell/page-shell.js';
@@ -96,7 +96,9 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
         notice={
           failure !== undefined ? (
             <div role="group" aria-label="Opening failed">
-              <FailureNotice failure={failure} />
+              <ConsolePage value>
+                <FailureNotice failure={failure} />
+              </ConsolePage>
               {status.kind === 'failed' && status.sourceId !== undefined ? <AttemptedSource sourceId={status.sourceId} /> : null}
               {offersRetry(failure) ? (
                 <button type="button" className="secondary" onClick={retry}>

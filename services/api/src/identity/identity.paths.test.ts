@@ -19,7 +19,8 @@ const BUILT_WEB = fileURLToPath(new URL('../../../../apps/web/dist', import.meta
 const CLIENT = keycloakClient('neburyx');
 const INES = keycloakUser('ines', 'neburyx-investigators');
 const NORA = keycloakUser('nora', 'another-team');
-const REALM: KeycloakRealm = { name: 'paths', clients: [CLIENT], users: [INES, NORA] };
+const ADDIE = keycloakUser('addie', 'neburyx-administrators');
+const REALM: KeycloakRealm = { name: 'paths', clients: [CLIENT], users: [INES, NORA, ADDIE] };
 const PASSWORD = 'a synthetic passphrase that nobody uses';
 const ADA = { login: 'ada.example', name: 'Ada Example' };
 const WAIT = { timeout: 30_000 };
@@ -104,7 +105,7 @@ async function arrivesAtLink(page: Page, link: string, asked: ReturnType<typeof 
 const linkNotice = (page: Page) => page.getByText('Sign in to open this link.');
 
 /** The application of an installation, as an operator runs it, serving the built web client. */
-async function installation(name: string, auth: Record<string, unknown>, environment: Readonly<Record<string, string>>) {
+async function installation(name: string, auth: Record<string, unknown> | undefined, environment: Readonly<Record<string, string>>) {
   if (postgres === undefined) throw new Error('the installation is made inside a test');
   const mine = current;
   const file = join(folder, `${name}.yaml`);
@@ -126,11 +127,79 @@ const signOutOf = async (page: Page, person: string) => {
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
 };
 
+/** The console's pages, by address and by the name its navigation gives each. */
+const CONSOLE = [
+  { path: '/admin', name: 'Overview' },
+  { path: '/admin/sources', name: 'Sources' },
+  { path: '/admin/users', name: 'Users and access' },
+  { path: '/admin/audit', name: 'Audit log' },
+  { path: '/admin/query-budgets', name: 'Query budgets' },
+  { path: '/admin/ai-privacy', name: 'AI and privacy' },
+] as const;
+/** An oversight view, of an investigation there is none of: a person who may not have the console is told the same for every one. */
+const OVERSIGHT = '/explore/oversight/00000000-0000-4000-8000-000000000000';
+const EVERYONE = '/investigations?oversight=1';
+
+const administration = (page: Page) => page.getByRole('navigation', { name: 'Administration' });
+const consoleData = (url: URL) => url.pathname.startsWith('/v1/admin') || url.pathname.endsWith('/oversight') || url.searchParams.get('oversight') === 'true';
+
+/** The console's data as it reaches the page: every answered read of it. */
+function receivedConsoleData(page: Page): string[] {
+  const received: string[] = [];
+  page.on('response', (response) => void (consoleData(new URL(response.url())) && response.ok() && received.push(response.url())));
+  return received;
+}
+
+/** Opens every console address, each of which has nothing of the console for this person. */
+async function opensNoConsole(page: Page, origin: string): Promise<void> {
+  const received = receivedConsoleData(page);
+  for (const path of [...CONSOLE.map((entry) => entry.path), OVERSIGHT]) {
+    await page.goto(`${origin}${path}`);
+    await browserExpect(heading(page, 'Page not found')).toBeVisible();
+    await browserExpect(administration(page)).toHaveCount(0);
+  }
+  await page.goto(`${origin}${EVERYONE}`);
+  await browserExpect(heading(page, 'Investigations')).toBeVisible();
+  await browserExpect(page.getByRole('button', { name: 'Oversight (Administrator)' })).toHaveCount(0);
+  await browserExpect(administration(page)).toHaveCount(0);
+  expect(received).toEqual([]);
+}
+
+/** A person who is an Administrator is made one no longer on each console page, then opens every address as an Investigator and as a Viewer. */
+async function losesTheConsole(page: Page, origin: string, setRole: (role: 'administrator' | 'investigator' | 'viewer') => Promise<unknown>): Promise<void> {
+  for (const [number, { path }] of CONSOLE.entries()) {
+    const next = CONSOLE[(number + 1) % CONSOLE.length] ?? CONSOLE[0];
+    await setRole('administrator');
+    await page.goto(`${origin}${path}`);
+    await browserExpect(administration(page)).toBeVisible();
+    await browserExpect(page.getByRole('alert')).toHaveCount(0);
+    await setRole('investigator');
+    const received = receivedConsoleData(page);
+    await administration(page).getByRole('link', { name: next.name, exact: true }).click();
+    await browserExpect(page.getByRole('alert').filter({ hasText: 'You no longer have access to this page.' })).toBeVisible();
+    await browserExpect(administration(page)).toHaveCount(0);
+    expect(received, path).toEqual([]);
+    page.removeAllListeners('response');
+  }
+  for (const role of ['investigator', 'viewer'] as const) {
+    await setRole(role);
+    await opensNoConsole(page, origin);
+    page.removeAllListeners('response');
+  }
+}
+
+describe('with no sign-in, in a real browser', () => {
+  it('shows the local workspace user nothing of the console at any of its addresses', async () => {
+    const app = await installation('open', undefined, {});
+    await opensNoConsole(await newPage(), app.origin);
+  });
+});
+
 describe('in user-based mode, in a real browser', () => {
   /** Invites a person with the host command and takes them from the link through their first sign-in; `followed`, a signed link the person follows before it. */
-  async function newlySignedIn(followed = false) {
+  async function newlySignedIn(followed = false, role = 'investigator') {
     const app = await installation('users', USER_BASED, TOTP_ENVIRONMENT);
-    const printed = app.command('admin', 'invite', '--role', 'investigator', '--name', ADA.name, ADA.login);
+    const printed = app.command('admin', 'invite', '--role', role, '--name', ADA.name, ADA.login);
     const link = /^(http\S+\/invite#t=\S+)$/m.exec(printed)?.[1];
     if (link === undefined) throw new Error('the command printed no link');
     const page = await newPage();
@@ -173,7 +242,7 @@ describe('in user-based mode, in a real browser', () => {
     } else {
       await arrivesAtLink(page, linked, asked);
     }
-    expect(await rows(app.database.ownerUrl, "SELECT login_name, role FROM users WHERE login_name = 'ada.example'")).toEqual([{ login_name: ADA.login, role: 'investigator' }]);
+    expect(await rows(app.database.ownerUrl, "SELECT login_name, role FROM users WHERE login_name = 'ada.example'")).toEqual([{ login_name: ADA.login, role }]);
     return { app, page };
   }
 
@@ -200,6 +269,12 @@ describe('in user-based mode, in a real browser', () => {
     await signOutOf(page, ADA.name);
     await signedOutForGood(page);
     expect(await endedSessions(app.database.ownerUrl)).toEqual([{ ended: true }]);
+  });
+
+  it('takes the console from an Administrator who is made one no longer, and gives it to no Investigator or Viewer', async () => {
+    const { app, page } = await newlySignedIn(false, 'administrator');
+    app.command('grant', ADA.login, 'demo');
+    await losesTheConsole(page, app.origin, (role) => rows(app.database.ownerUrl, `UPDATE users SET role = '${role}' WHERE login_name = 'ada.example'`));
   });
 
   it('says that no source is granted on an application that was open when the host command removed the grant', async () => {
@@ -231,7 +306,7 @@ describe('in single sign-on mode, against Keycloak, in a real browser', () => {
   beforeAll(async () => {
     keycloak = await startKeycloak([REALM], { redirectUri: `http://localhost:${port}/v1/auth/oidc/callback`, postLogoutRedirectUri: `http://localhost:${port}/signin` });
   });
-  const sso = (issuer: string) => ({ mode: 'sso', sso: { issuer, client_id: CLIENT.clientId, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: ['neburyx-investigators'] } } });
+  const sso = (issuer: string) => ({ mode: 'sso', sso: { issuer, client_id: CLIENT.clientId, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { administrator: ['neburyx-administrators'], investigator: ['neburyx-investigators'] } } });
   const start = async () => {
     if (keycloak === undefined) throw new Error('the provider is used inside a test');
     return installation('sso', sso(keycloak.issuer(REALM)), { OIDC_CLIENT_SECRET: CLIENT.clientSecret });
@@ -305,6 +380,20 @@ describe('in single sign-on mode, against Keycloak, in a real browser', () => {
 
     await arrivesAtLink(other, linked, asked);
     expect(started.join('')).toMatch(/^\{"returnPath":"\/\?referral=[A-Za-z0-9_-]{22}"\}$/);
+  });
+
+  it('takes the console from an Administrator who is made one no longer, and gives it to no Investigator or Viewer', async () => {
+    const app = await start();
+    const page = await newPage();
+    await page.goto(app.origin);
+    await atProvider(page, ADDIE);
+    await browserExpect(heading(page, NO_SOURCE)).toBeVisible();
+    const [person] = await rows(app.database.ownerUrl, "SELECT id FROM users WHERE issuer <> 'local'");
+    const id = String(person?.['id']);
+    app.command('grant', id, 'demo');
+    await page.reload();
+    await browserExpect(page.getByRole('navigation').first()).toBeVisible();
+    await losesTheConsole(page, app.origin, (role) => rows(app.database.ownerUrl, `UPDATE users SET role = '${role}' WHERE id = '${id}'`));
   });
 
   it('shows a person of no mapped group the no-access state and nothing else', async () => {
