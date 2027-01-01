@@ -22,6 +22,7 @@ import { RoleDialog, RoleSelect, type Role } from './role-change.js';
 import type { AccountNotice } from './account-dialog.js';
 import { RecoveryDialog } from './recovery-link.js';
 import { AccountMenu, StatusDialog, type AccountVerb } from './status-change.js';
+import { TransferDialog } from './transfer-dialog.js';
 import { GRANTS_COPY } from './grants-copy.js';
 import { PAGE_LINES, USERS_COPY, roleName, shownStatus, statusName } from './users-copy.js';
 import { RolePermissions } from './role-permissions.js';
@@ -230,7 +231,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
       {said === undefined ? null : said.kind === 'elsewhere' ? (
         <ChangedElsewhere
           className="admin-role-elsewhere"
-          text={ROLE_COPY.elsewhere}
+          text={said.text ?? ROLE_COPY.elsewhere}
           disabled={state.phase === 'loading'}
           onReload={() => {
             setSaid(undefined);
@@ -318,6 +319,8 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
             reload();
           }}
         />
+      ) : picked.verb === 'transfer' ? (
+        <TransferDialog user={picked.user} onClose={dismissPicked} onSettled={settlePicked} />
       ) : (
         <StatusDialog user={picked.user} verb={picked.verb} onClose={dismissPicked} onSettled={settlePicked} />
       )}

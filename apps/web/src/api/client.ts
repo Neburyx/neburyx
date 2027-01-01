@@ -183,7 +183,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminAccountSaved, type AdminRecoveryLink, AdminRoleRequest, type AdminStatusRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminAccountSaved, type AdminRecoveryLink, AdminRoleRequest, type AdminStatusRequest, type AdminTransferRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
   type AdminLimitsResponse,
   type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
@@ -331,6 +331,8 @@ export interface ApiClient {
   postAdminUserDisable(userId: string, body: AdminStatusRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   postAdminUserEnable(userId: string, body: AdminStatusRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   /** Makes one recovery link; the answer is the only place it appears. */
+  /** Moves the investigations of a disabled account to another; the answer says nothing of how many there were. */
+  postAdminUserTransferInvestigations(userId: string, body: AdminTransferRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   postAdminUserResetPassword(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminRecoveryLink>>;
   postAdminUserResetMfa(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminRecoveryLink>>;
   putAuditRetention(body: AuditRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<AuditRetentionSetting>>;
@@ -904,6 +906,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     putAdminUserRole: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/role`, adminAccountSavedSchema, signal, 'PUT', body),
     postAdminUserDisable: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/disable`, adminAccountSavedSchema, signal, 'POST', body),
     postAdminUserEnable: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/enable`, adminAccountSavedSchema, signal, 'POST', body),
+    postAdminUserTransferInvestigations: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/transfer-investigations`, adminAccountSavedSchema, signal, 'POST', body),
     postAdminUserResetPassword: (userId, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/reset-password`, adminRecoveryLinkSchema, signal, 'POST', {}, { noStore: true }),
     postAdminUserResetMfa: (userId, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/reset-mfa`, adminRecoveryLinkSchema, signal, 'POST', {}, { noStore: true }),
     getAdminAudit: (filters, signal) => {

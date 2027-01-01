@@ -48,7 +48,7 @@ const confirm = (label: string) => userEvent.click(within(dialog()).getByRole('b
 describe('issuing a password-reset link from the Users page', () => {
   it('is offered above Disable, not for a disabled account and not for oneself', async () => {
     open({ people: [user('1'), user('2', { status: 'disabled' }), user(admin.principal.id, { name: 'Person 3' })] });
-    for (const [name, items] of [['Person 1', [ITEM, RECOVERY_COPY.mfa_reset.item, 'Disable']], ['Person 2', ['Enable']], ['Person 3', ['Disable']]] as const) {
+    for (const [name, items] of [['Person 1', [ITEM, RECOVERY_COPY.mfa_reset.item, 'Disable']], ['Person 2', ['Enable', 'Transfer investigations…']], ['Person 3', ['Disable']]] as const) {
       await userEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
       expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(items);
       await userEvent.keyboard('{Escape}');

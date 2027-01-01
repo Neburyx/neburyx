@@ -52,7 +52,7 @@ describe('disabling and enabling on the Users page', () => {
   it('offers Disable for an active or locked account and Enable for a disabled one, and no menu for the emergency row', async () => {
     open({ people: [user('1'), user('2', { status: 'disabled' }), user('3', { locked: true }), user('4', { breakGlass: true })] });
     const recover = ['Issue password-reset link', 'Issue authenticator-reset link'];
-    for (const [name, items] of [['Person 1', [...recover, 'Disable']], ['Person 2', ['Enable']], ['Person 3', [...recover, 'Disable']]] as const) {
+    for (const [name, items] of [['Person 1', [...recover, 'Disable']], ['Person 2', ['Enable', 'Transfer investigations…']], ['Person 3', [...recover, 'Disable']]] as const) {
       await userEvent.click(await menu(name));
       expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(items);
       await userEvent.keyboard('{Escape}');

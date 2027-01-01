@@ -15,7 +15,7 @@ export const STATUS_COPY = {
   disable: {
     item: 'Disable',
     title: (name: string): string => `Disable ${name}?`,
-    lines: ['They are signed out now and can no longer sign in. Their investigations stay where they are.', 'You can enable the account again later. If they lost both sign-in factors, invite them as a new user instead.'],
+    lines: ['They are signed out now and can no longer sign in. Their investigations stay where they are.', 'You can enable the account again later. If they lost both sign-in factors, invite them as a new user instead and then transfer their investigations.'],
     own: ['You will be signed out and can no longer sign in. Your investigations stay where they are.', 'Another Administrator can enable your account again.'],
     confirm: 'Disable',
     busy: 'Disabling',
@@ -30,5 +30,23 @@ export const STATUS_COPY = {
     busy: 'Enabling',
     saved: (name: string): string => `${name} is enabled.`,
     unknown: (name: string): string => `Whether ${name} was enabled is not known here.`,
+  },
+  transfer: {
+    item: 'Transfer investigations…',
+    title: 'Transfer investigations',
+    line: (name: string, signInName: string): string => `Move all of ${name}’s investigations (sign-in name ${signInName}) to another user. Use it for someone who lost both sign-in factors and was invited again as a new user.`,
+    to: 'Move to',
+    choose: 'Choose a person',
+    recipient: (name: string, signInName: string, role: string): string => `${name} · ${signInName} · ${role}`,
+    reading: 'Reading the people who can receive them…',
+    nobody: 'Nobody can receive them. Invite an Investigator or an Administrator first.',
+    own: (name: string): string => `${name}’s investigations become yours, and you will be able to open them, subject to your own access to their sources.`,
+    confirm: 'Transfer',
+    busy: 'Transferring',
+    saved: (from: string, to: string): string => `${to} now owns ${from}’s investigations.`,
+    unknown: (name: string): string => `Whether ${name}’s investigations were moved is not known here.`,
+    elsewhere: 'Nothing was moved. This account or the person chosen has changed since the list was read. Reload to see them as they are now.',
+    notRecorded:
+      'Nothing was moved, because the transfer could not be recorded. Ask the person who runs this installation to look at the audit log. Where there are very many investigations, the time allowed to record them is theirs to raise; see docs/identity.md.',
   },
 } as const;

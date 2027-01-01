@@ -11,7 +11,8 @@ import { ROLE_COPY } from './role-copy.js';
 /** What a change of an account came to, as the page says it once the dialog is gone. */
 export type AccountNotice =
   | { readonly kind: 'saved' | 'gone' | 'unknown'; readonly text: string }
-  | { readonly kind: 'elsewhere' }
+  /** `text` where the change says what did not happen in words of its own. */
+  | { readonly kind: 'elsewhere'; readonly text?: string }
   | { readonly kind: 'access-changed' }
   | { readonly kind: 'refused'; readonly text: string }
   | { readonly kind: 'last-administrator'; readonly userId: string; readonly text: string };
@@ -36,10 +37,15 @@ interface Props<Value> {
   readonly onClose: () => void;
   readonly onSettled: (notice: AccountNotice) => void;
   readonly children: ReactNode;
+  /** False while there is nothing to send yet. */
+  readonly canConfirm?: boolean;
+  /** What is said where the account moved, and where the change could not be recorded, in place of the usual words. */
+  readonly elsewhere?: string;
+  readonly notRecorded?: string;
 }
 
 /** Asks before a change of one account, sends it and says what came of it. */
-export function AccountDialog<Value = AdminAccountSaved>({ user, title, confirmLabel, busyLabel, tone, send, saved, unknown, onClose, onSettled, children }: Props<Value>) {
+export function AccountDialog<Value = AdminAccountSaved>({ user, title, confirmLabel, busyLabel, tone, send, saved, unknown, onClose, onSettled, children, canConfirm = true, elsewhere, notRecorded }: Props<Value>) {
   const { refuseAdminRead } = useShellData();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -59,10 +65,10 @@ export function AccountDialog<Value = AdminAccountSaved>({ user, title, confirmL
       const reason = 'details' in failure ? failure.details?.reason : undefined;
       if (reason === 'read-access-changed') return onSettled({ kind: 'access-changed' });
       if (reason === 'last-administrator') return onSettled({ kind: 'last-administrator', userId: user.id, text: ROLE_COPY.lastAdministrator(user.name) });
-      return onSettled(reason !== undefined && ABOUT_THE_ASK.has(reason) ? { kind: 'refused', text: messageOf(failure) } : { kind: 'elsewhere' });
+      return onSettled(reason !== undefined && ABOUT_THE_ASK.has(reason) ? { kind: 'refused', text: messageOf(failure) } : { kind: 'elsewhere', ...(elsewhere === undefined ? {} : { text: elsewhere }) });
     }
     if (failure.code === 'NOT_FOUND') return onSettled({ kind: 'gone', text: ROLE_COPY.gone(user.name) });
-    if (NOT_STORED.has(failure.code)) return setProblem(messageOf(failure));
+    if (NOT_STORED.has(failure.code)) return setProblem(failure.code === 'AUDIT_UNAVAILABLE' && notRecorded !== undefined ? notRecorded : messageOf(failure));
     onSettled({ kind: 'unknown', text: unknown });
   };
   return (
@@ -71,7 +77,7 @@ export function AccountDialog<Value = AdminAccountSaved>({ user, title, confirmL
       confirmLabel={problem === undefined ? confirmLabel : ROLE_COPY.retry}
       busyLabel={busyLabel}
       busy={busy}
-      canConfirm
+      canConfirm={canConfirm}
       initialFocus="cancel"
       lockWhileBusy
       dialogClassName="sheet rename-dialog confirm-dialog admin-account-dialog"

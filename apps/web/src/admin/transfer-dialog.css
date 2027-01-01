@@ -1,0 +1,23 @@
+.transfer-to {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.transfer-to label {
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
+}
+
+.transfer-to select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--transfer-select-height);
+  padding-left: var(--space-10);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+}
