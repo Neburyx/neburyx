@@ -24,13 +24,18 @@ const neverMade = (failure: string): Case => ({
   failure,
 });
 
+const TEAMS = 'ee/auth/src/teams/console-teams.ts';
+const TEAM_STORE = { file: TEAMS, find: "return actor?.status === 'active' && actor.role === 'administrator';", replace: "return actor?.status === 'active';" };
+const MEMBER_STORE = { file: TEAMS, find: "actor?.status === 'active' && actor.role === 'administrator' ? { person", replace: "actor?.status === 'active' ? { person" };
+const RECOVERY_STORE = { file: 'ee/auth/src/recovery/issue.ts', find: "AND status = 'active' AND role = 'administrator'", replace: "AND status = 'active'" };
+
 const CHECK = 'await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });';
 
 /** The check of one route of `app.ts`, told apart from the same line of another by what follows it. */
 const routeCheck = (after: string, indent = '    '): Edit => ({ file: 'services/api/src/app.ts', find: `${indent}${CHECK}\n${after}`, replace: after });
 
 const SHARED_ROUTE_CHECK = routeCheck('    return principal;\n');
-const ACCOUNT_STORE: Edit = { file: 'ee/auth/src/accounts/account-changes.ts', find: "if (actor?.status !== 'active' || actor.role !== 'administrator') return 'not-allowed';", replace: "if (actor?.status !== 'active') return 'not-allowed';" };
+const ACCOUNT_STORE: Edit = { file: 'ee/auth/src/accounts/account-changes.ts', find: "actor?.status === 'active' && actor.role === 'administrator' ? locked", replace: "actor?.status === 'active' ? locked" };
 const GRANT_STORE: Edit = { file: 'ee/policy/src/grants/store.ts', find: "if (actor?.status !== 'active' || actor.role !== 'administrator') return refused('not-allowed');", replace: "if (actor?.status !== 'active') return refused('not-allowed');" };
 const HELD_ADMINISTRATOR = `"SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND role = 'administrator' FOR SHARE"`;
 const STILL_ACTIVE = `"SELECT 1 FROM users WHERE id = $1 AND status = 'active' FOR SHARE"`;
@@ -109,4 +114,7 @@ export const consoleMutants: readonly Mutant[] = [
       },
     ],
   },
+  { id: 'no-administrator-for-a-team', edits: [SHARED_ROUTE_CHECK, TEAM_STORE], cases: [refusedToViewers('let through: read a person’s grants 200; list the invites 200; create a team 200; rename a team 200')] },
+  { id: 'no-administrator-for-a-team-member', edits: [SHARED_ROUTE_CHECK, MEMBER_STORE], cases: [refusedToViewers('let through: read a person’s grants 200; list the invites 200; add a team member 200')] },
+  { id: 'no-administrator-for-a-recovery-link', edits: [SHARED_ROUTE_CHECK, RECOVERY_STORE], cases: [refusedToViewers('let through: read a person’s grants 200; list the invites 200; issue a password reset link 200; issue an authenticator reset link 200')] },
 ];

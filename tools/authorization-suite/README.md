@@ -158,6 +158,10 @@ Where a second check stands behind the first, each is taken out alone and both t
 | An invite | the route | the store, under its lock | the same | the demotion while the request runs | the same |
 | A revocation of an invite | the route | the store, under its lock | the same | the demotion while it waits | the same |
 | An audit export | the route | the look at the scope before the file is kept | the refusal: the request answers `409` | nothing | the refusal: the file is made |
+| A transfer of investigations | the route | the store, under its lock (the one of the account changes) | the same | nothing | the same |
+| A team made, renamed or deleted | the route | the store, under its lock | the reads of the same route check | nothing | the refusal of a Viewer and an Investigator |
+| A team member added or removed | the route | the store, under its lock | the same | nothing | the same |
+| A recovery link | the route | the store, under its lock | the same | nothing | the same |
 
 Where "nothing" stands, no test notices that look when it alone is gone: it is the second line of defence, behind the
 look at the person just before the change (the release check).
@@ -454,6 +458,14 @@ The query budgets and the settings have one look at the route and the release ch
 | listings | access changed since | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
 | listings | access changed since | `services/api/src/registry/hidden-profile.test.ts` | answers 304 to its own tag and 200 to the tag of another view |
 | listings | access changed since | `services/api/src/gate/schema-read-reuse.test.ts` | does not reuse the schema read of another trace, another source, or the same trace and source under another policy version |
+| listings | source grant | `services/api/src/identity/console-hidden.integration.test.ts` | gives the counts, filters, cursors and rows of an installation without them, in %s |
+| listings | source grant | `services/api/src/identity/admin-overview.integration.test.ts` | counts the refusals of the last 24 hours as the Audit log lists them, and names the newest by role |
+| listings | source grant | `services/api/src/identity/admin-sources.integration.test.ts` | omits an ungranted configured source from the answer and audit in %s |
+| listings | source grant | `services/api/src/identity/user-directory.integration.test.ts` | cannot be told apart, in %s, between a person with no grant and one whose grants the caller cannot read |
+| listings | source grant | `services/api/src/audit/admin-view.integration.test.ts` | shows nothing of a source without a grant, configured or not, and both answer alike |
+| listings | source grant | `services/api/src/audit/admin-export.integration.test.ts` | holds the events the list shows, in its order, and not its own |
+| listings | source grant | `services/api/src/audit/admin-export.integration.test.ts` | writes a file of exactly the limit and refuses one event more |
+| listings | source grant | `services/api/src/registry/admin-limits.test.ts` | answers a source without a grant and one that is not configured alike, naming only the configured one in the record |
 | outside-lookups | source grant | `services/api/src/lookup/prepare.test.ts` | refuses in front of the gate a person who may not read the source, whatever the gate would allow |
 | outside-lookups | source grant | `services/api/src/lookup/send.test.ts` | sends nothing for a person who may no longer read the source of what they approved |
 | outside-lookups | source grant | `services/api/src/lookup/send.test.ts` | prepares nothing and reads nothing under the role policy |

@@ -539,6 +539,26 @@
       "the saved patterns offered to Ask > holds none the narrowed mapping cannot run, though nothing says the view was narrowed"
     ]
   },
+  "services/api/src/audit/admin-export.integration.test.ts": {
+    "holds the events the list shows, in its order, and not its own": [
+      "an export of the audit log against Postgres > holds the events the list shows, in its order, and not its own"
+    ],
+    "writes a file of exactly the limit and refuses one event more": [
+      "an export of the audit log against Postgres > writes a file of exactly the limit and refuses one event more"
+    ]
+  },
+  "services/api/src/audit/admin-export.test.ts": {
+    "is refused to a maker who is no longer an Administrator, and recorded, where it is %s": [
+      "the record of an audit export that is no longer a file > is refused to a maker who is no longer an Administrator, and recorded, where it is expired",
+      "the record of an audit export that is no longer a file > is refused to a maker who is no longer an Administrator, and recorded, where it is never made",
+      "the record of an audit export that is no longer a file > is refused to a maker who is no longer an Administrator, and recorded, where it is past its date"
+    ]
+  },
+  "services/api/src/audit/admin-view.integration.test.ts": {
+    "shows nothing of a source without a grant, configured or not, and both answer alike": [
+      "which events an Administrator sees > shows nothing of a source without a grant, configured or not, and both answer alike"
+    ]
+  },
   "services/api/src/count-register.test.ts": {
     "has a row for every number of a produced evidence capture and export file, and no row for one that is gone": [
       "the register of numbers in responses > has a row for every number of a produced evidence capture and export file, and no row for one that is gone"
@@ -1363,9 +1383,47 @@
       "the access an answer was made under > is one text on /v1/me, the investigation answers and the reads of entities and references"
     ]
   },
+  "services/api/src/identity/admin-overview.integration.test.ts": {
+    "counts the refusals of the last 24 hours as the Audit log lists them, and names the newest by role": [
+      "the overview of the console > counts the refusals of the last 24 hours as the Audit log lists them, and names the newest by role"
+    ]
+  },
+  "services/api/src/identity/admin-sources.integration.test.ts": {
+    "omits an ungranted configured source from the answer and audit in %s": [
+      "the Sources page in Administration > omits an ungranted configured source from the answer and audit in sso",
+      "the Sources page in Administration > omits an ungranted configured source from the answer and audit in user_based"
+    ]
+  },
   "services/api/src/identity/admin-teams.integration.test.ts": {
     "gives a person nothing to search through a team, whatever is done to the team": [
       "a team and what a person may read > gives a person nothing to search through a team, whatever is done to the team"
+    ]
+  },
+  "services/api/src/identity/console-hidden.integration.test.ts": {
+    "gives the counts, filters, cursors and rows of an installation without them, in %s": [
+      "the console beside a source and investigations the Administrator may not read > gives the counts, filters, cursors and rows of an installation without them, in sso",
+      "the console beside a source and investigations the Administrator may not read > gives the counts, filters, cursors and rows of an installation without them, in user_based"
+    ]
+  },
+  "services/api/src/identity/console-refusals.integration.test.ts": {
+    "are each refused to a Viewer and to an Investigator in %s, with nothing changed": [
+      "the console’s operations > are each refused to a Viewer and to an Investigator in sso, with nothing changed",
+      "the console’s operations > are each refused to a Viewer and to an Investigator in user_based, with nothing changed"
+    ],
+    "enables nobody for one demoted while the change waited": [
+      "a change of the console that waits while its maker is demoted > enables nobody for one demoted while the change waited"
+    ],
+    "keeps the chats for one demoted while the rule that removes them waited": [
+      "a change of the console that waits while its maker is demoted > keeps the chats for one demoted while the rule that removes them waited"
+    ],
+    "makes no audit export for one demoted while it waited": [
+      "a change of the console that waits while its maker is demoted > makes no audit export for one demoted while it waited"
+    ],
+    "revokes no invite for one demoted while the revocation waited": [
+      "a change of the console that waits while its maker is demoted > revokes no invite for one demoted while the revocation waited"
+    ],
+    "saves no query budget for one demoted while the save waited": [
+      "a change of the console that waits while its maker is demoted > saves no query budget for one demoted while the save waited"
     ]
   },
   "services/api/src/identity/grant-parity.integration.test.ts": {
@@ -1531,6 +1589,17 @@
     ],
     "is refused at its next download by the process started with the rule, an evidence pack too": [
       "a file handed over before a rule was added > is refused at its next download by the process started with the rule, an evidence pack too"
+    ]
+  },
+  "services/api/src/identity/user-directory.integration.test.ts": {
+    "cannot be told apart, in %s, between a person with no grant and one whose grants the caller cannot read": [
+      "the user directory > cannot be told apart, in sso, between a person with no grant and one whose grants the caller cannot read",
+      "the user directory > cannot be told apart, in user_based, between a person with no grant and one whose grants the caller cannot read"
+    ]
+  },
+  "services/api/src/identity/user-invites.integration.test.ts": {
+    "stores nothing when the caller is demoted while the request runs": [
+      "an invite made in the console > stores nothing when the caller is demoted while the request runs"
     ]
   },
   "services/api/src/investigations/access-narrowed.test.ts": {
@@ -2507,6 +2576,11 @@
     ],
     "refuses a raw value of a keyed type while masked, and reads nothing": [
       "POST /v1/entities/lookup > refuses a raw value of a keyed type while masked, and reads nothing"
+    ]
+  },
+  "services/api/src/registry/admin-limits.test.ts": {
+    "answers a source without a grant and one that is not configured alike, naming only the configured one in the record": [
+      "the limits of one source for an Administrator > answers a source without a grant and one that is not configured alike, naming only the configured one in the record"
     ]
   },
   "services/api/src/registry/hidden-profile.test.ts": {

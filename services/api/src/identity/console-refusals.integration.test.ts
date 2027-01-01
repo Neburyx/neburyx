@@ -38,13 +38,18 @@ const stored = async (site: Installation) => ({ tables: withoutActivity(await si
 const idOf = (rows: readonly Record<string, unknown>[]): string => String(rows[0]?.['id'] ?? randomUUID());
 
 /** What the operations are sent against, as it is stored now. */
-async function targetsOf(site: Installation, accountId: string, investigationId: string, exportId: string): Promise<ConsoleTargets> {
+async function targetsOf(site: Installation, accountId: string, recipientId: string, investigationId: string, exportId: string): Promise<ConsoleTargets> {
   const [account] = await site.sql('SELECT account_version, grants_version FROM users WHERE id = $1', [accountId]);
+  const [team] = await site.sql('SELECT t.id, t.version, m.user_id FROM teams t LEFT JOIN team_members m ON m.team_id = t.id ORDER BY t.name LIMIT 1');
   return {
     accountId,
     accountVersion: Number(account?.['account_version']),
     grantsVersion: Number(account?.['grants_version']),
     inviteId: idOf(await site.sql('SELECT id FROM user_invites WHERE used_at IS NULL AND revoked_at IS NULL ORDER BY created_at LIMIT 1')),
+    teamId: idOf(team === undefined ? [] : [team]),
+    teamVersion: Number(team?.['version'] ?? 1),
+    memberId: String(team?.['user_id'] ?? randomUUID()),
+    recipientId,
     investigationId,
     exportId,
     today: new Date().toISOString().slice(0, 10),
@@ -75,7 +80,14 @@ async function furnished(mode: Mode, emergency = false) {
   }
   // the account the account operations act on is a third person's where accounts are changed here: nobody refused is sending about themselves
   const accountId = mode === 'user_based' ? (await site.signIn(site.people.nogroup)).userId : other.userId;
-  const targets = () => targetsOf(site, accountId, investigationId, exportId);
+  // a team of the deployment's own kind, which sorts before any the operations make, with one member
+  const teamId = randomUUID();
+  await site.sql(
+    "INSERT INTO teams (id, origin, external_group_id, name, name_key, created_at) VALUES ($1, $2, $3, 'A Seeded Team', $4, now())",
+    mode === 'sso' ? [teamId, 'sso', 'console-group', null] : [teamId, 'local', null, 'a seeded team'],
+  );
+  await site.sql('INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)', [teamId, other.userId]);
+  const targets = () => targetsOf(site, accountId, admin.userId, investigationId, exportId);
   return { site, admin, other, targets };
 }
 
@@ -175,7 +187,7 @@ describe('the console’s operations', () => {
     // every request is the local workspace's, which is stored as an Administrator: the refusal is by the sign-in mode alone
     const me = await open.call({ method: 'GET', url: '/v1/me' });
     expect(me.json()).toMatchObject({ principal: { role: 'administrator' } });
-    const at: ConsoleTargets = { accountId: (me.json() as { principal: { id: string } }).principal.id, accountVersion: 1, grantsVersion: 0, inviteId: randomUUID(), investigationId: randomUUID(), exportId: randomUUID(), today: new Date().toISOString().slice(0, 10) };
+    const at: ConsoleTargets = { accountId: (me.json() as { principal: { id: string } }).principal.id, accountVersion: 1, grantsVersion: 0, inviteId: randomUUID(), teamId: randomUUID(), teamVersion: 1, memberId: randomUUID(), recipientId: randomUUID(), investigationId: randomUUID(), exportId: randomUUID(), today: new Date().toISOString().slice(0, 10) };
     // no audit export can be made here, so the two reads of one have none to name: the refused request to make one is what keeps it so
     const before = withoutActivity(await open.tableContents());
     for (const operation of CONSOLE_OPERATIONS) {
@@ -314,6 +326,27 @@ describe('a change of the console that waits while its maker is demoted', () => 
   it('revokes no invite for one demoted while the revocation waited', async () => {
     const { before, after } = await waiting('revoke an invite', (answer) => expect([answer?.statusCode, answer?.body.includes('"ACCESS_DENIED"')], answer?.body).toEqual([403, true]));
     expect(after.get('public.user_invites')).toBe(before.get('public.user_invites'));
+  });
+
+  it.each([
+    'issue a password reset link',
+    'issue an authenticator reset link',
+    'move a disabled person’s investigations',
+    'create a team',
+    'rename a team',
+    'add a team member',
+    'remove a team member',
+    'delete a team',
+  ])('is not made for one demoted while it waited: %s', async (name) => {
+    const { site, admin, targets } = await furnished('user_based');
+    // only a disabled account's investigations can be moved
+    if (name.startsWith('move')) await site.sql("UPDATE users SET status = 'disabled' WHERE id = $1", [(await targets()).accountId]);
+    const at = await targets();
+    const before = await site.tableContents();
+    const [answer] = await held(site, admin.userId, 1, () => [site.call(admin, operationNamed(name).sent(at))], demoted);
+    expect([403, 409], answer?.body).toContain(answer?.statusCode);
+    const after = await site.tableContents();
+    for (const table of ['public.teams', 'public.team_members', 'public.user_invites', 'public.investigations']) expect(after.get(table), table).toBe(before.get(table));
   });
 
   it('enables nobody for one demoted while the change waited', async () => {

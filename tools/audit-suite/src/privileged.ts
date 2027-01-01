@@ -162,6 +162,14 @@ export const STALE: Readonly<Record<string, NamedTest | { readonly none: string 
   'PUT /v1/admin/users/:id/role': identity('admin-roles', 'refuses a change made against an older version, raised also by a change that did not come from here'),
   'POST /v1/admin/users/:id/disable': identity('admin-status', 'refuses to %s for anyone but an Administrator, an account this mode does not list, an older version and a body it does not take'),
   'POST /v1/admin/users/:id/enable': identity('admin-status', 'refuses to %s for anyone but an Administrator, an account this mode does not list, an older version and a body it does not take'),
+  'POST /v1/admin/users/:id/reset-password': identity('admin-recovery', 'leaves exactly one link open after two issues at the same moment'),
+  'POST /v1/admin/users/:id/reset-mfa': identity('admin-recovery', 'leaves exactly one link open after two issues at the same moment'),
+  'POST /v1/admin/users/:id/transfer-investigations': identity('admin-transfer', 'changes and records nothing, whatever the reason'),
+  'POST /v1/admin/teams': identity('admin-teams', 'refuses a name already used, a version behind, an unknown team and a malformed request, changing nothing'),
+  'PUT /v1/admin/teams/:id': identity('admin-teams', 'refuses a name already used, a version behind, an unknown team and a malformed request, changing nothing'),
+  'DELETE /v1/admin/teams/:id': identity('admin-teams', 'refuses a name already used, a version behind, an unknown team and a malformed request, changing nothing'),
+  'POST /v1/admin/teams/:id/members': identity('admin-teams', 'refuses a version behind, an unknown team, a malformed request and anyone who may not, changing nothing'),
+  'DELETE /v1/admin/teams/:id/members/:userId': identity('admin-teams', 'refuses a version behind, an unknown team, a malformed request and anyone who may not, changing nothing'),
   'POST /v1/sources/:id/test': { none: 'it tests the source as it is when asked, and takes nothing an earlier answer gave' },
 };
 

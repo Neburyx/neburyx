@@ -62,7 +62,14 @@ async function furnished(mode: Mode, hidden: boolean) {
   await setRole(site, other.userId, 'investigator');
   await work('demo');
   if (hidden) await work('vault');
-  return { site, admin, other, theirs };
+  // a team of the deployment's own kind, which opens nothing: the other person is in it
+  const teamId = '0192f000-0000-7000-8000-0000000000c1';
+  await site.sql(
+    "INSERT INTO teams (id, origin, external_group_id, name, name_key, created_at) VALUES ($1, $2, $3, 'Claims review', $4, now())",
+    mode === 'sso' ? [teamId, 'sso', 'console-group', null] : [teamId, 'local', null, 'claims review'],
+  );
+  await site.sql('INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)', [teamId, other.userId]);
+  return { site, admin, other, theirs, teamId };
 }
 
 type Furnished = Awaited<ReturnType<typeof furnished>>;
@@ -113,7 +120,26 @@ async function everyRead(at: Furnished, mode: Mode) {
   const settings = await read(at, '/v1/admin/settings');
   const audit = await pages(at, `/v1/admin/audit?from=${today}&to=${today}&limit=3`);
   const file = await exported(at, today);
-  return { oversight, opened, overview, sources, users, invites, limits, aiData, settings, audit, file };
+  const teams = await pages(at, '/v1/admin/teams?');
+  const members = await read(at, `/v1/admin/teams/${at.teamId}/members`);
+  return { oversight, opened, overview, sources, users, invites, limits, aiData, settings, audit, file, teams, members };
+}
+
+/** The other person's account is disabled and their investigations moved to the Administrator: what that answers, and what the console shows of them afterwards. */
+async function transferred(at: Furnished, mode: Mode) {
+  const { site, admin, other } = at;
+  await site.sql("UPDATE users SET status = 'disabled' WHERE id = $1", [other.userId]);
+  const [account] = await site.sql('SELECT account_version FROM users WHERE id = $1', [other.userId]);
+  const moved = await site.call(admin, { method: 'POST', url: `/v1/admin/users/${other.userId}/transfer-investigations`, payload: { toUserId: admin.userId, expectedVersion: Number(account?.['account_version']) } });
+  // accounts are the provider's under single sign-on
+  expect(moved.statusCode, moved.body).toBe(mode === 'sso' ? 404 : 200);
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    answer: comparable(moved.body),
+    oversight: await pages(at, '/v1/investigations?oversight=true&limit=1'),
+    users: await pages(at, '/v1/admin/users?'),
+    audit: await pages(at, `/v1/admin/audit?from=${today}&to=${today}&action=investigation.transfer`),
+  };
 }
 
 describe('the console beside a source and investigations the Administrator may not read', () => {
@@ -129,6 +155,12 @@ describe('the console beside a source and investigations the Administrator may n
     expect(answers).toEqual(expected);
     expect(answers.audit.length, 'the audit log has more than one page').toBeGreaterThan(1);
     expect(JSON.stringify(answers)).not.toContain('vault');
+
+    const after = await transferred(beside, mode);
+    const expectedAfter = await transferred(without, mode);
+    if (mode === 'user_based') expect(after.audit.join(''), 'the moves the Administrator may read are listed').toContain('investigation.transfer');
+    expect(after).toEqual(expectedAfter);
+    expect(JSON.stringify(after)).not.toContain('vault');
 
     // asked last, since a refusal of a configured source is recorded under its name and of another under none
     expect(await read(beside, `/v1/investigations/${beside.theirs['vault']}/oversight`, 404)).toBe(await read(without, `/v1/investigations/${UNKNOWN}/oversight`, 404));

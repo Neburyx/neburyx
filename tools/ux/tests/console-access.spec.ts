@@ -188,6 +188,63 @@ OPEN_PAGES.forEach(({ path, held, next }, number) => {
   });
 });
 
+/** A disabled person beside the Administrator, and one team, as the Users page reads them. */
+async function peopleAndTeams(context: BrowserContext) {
+  await everyConsoleRead(context);
+  const person = (number: number, name: string, status: 'active' | 'disabled') => ({
+    id: `0192f000-0000-7000-8000-00000000000${number}`,
+    name,
+    email: null,
+    signInName: name.toLowerCase().replaceAll(' ', '.'),
+    role: 'investigator' as const,
+    status,
+    sources: [],
+    lastActiveAt: null,
+    locked: false,
+    breakGlass: false,
+    version: 1,
+  });
+  const exact = (value: number, scope: string) => ({ value, quality: 'exact', scope });
+  const items = [person(1, 'Maya Chen', 'active'), person(2, 'Jordan Pike', 'disabled')];
+  await context.route((url) => url.pathname === '/v1/admin/users', (route) => route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items, total: exact(2, 'users'), openInvites: 0, nextCursor: null } }));
+  const team = { id: '0192f000-0000-7000-8000-0000000000c1', name: 'Claims review', memberCount: 2, version: 1, createdAt: '2026-03-01T09:00:00.000Z', syncedAt: null };
+  await context.route((url) => url.pathname === '/v1/admin/teams', (route) => route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [team], total: exact(1, 'teams'), nextCursor: null } }));
+}
+
+test('drops the teams at the next read of an Administrator who is one no longer', async ({ context, page }) => {
+  await peopleAndTeams(context);
+  const who: { role: Role; mode: Mode } = { role: 'administrator', mode: 'user_based' };
+  await signedIn(context, who);
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: /^Teams/ }).click();
+  const table = page.getByRole('table', { name: 'Teams' });
+  await expect(table).toBeVisible();
+  await demote(context, who);
+  await page.getByRole('button', { name: 'Members of Claims review' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: LOST })).toBeVisible();
+  await expect(table).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Claims review');
+  await expect(page.getByRole('navigation', { name: 'Administration' })).toHaveCount(0);
+});
+
+test('drops the transfer dialog and the users when the transfer is refused to an Administrator who is one no longer', async ({ context, page }) => {
+  await peopleAndTeams(context);
+  const who: { role: Role; mode: Mode } = { role: 'administrator', mode: 'user_based' };
+  await signedIn(context, who);
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: 'Actions for Jordan Pike' }).click();
+  await page.getByRole('menuitem', { name: 'Transfer investigations…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transfer investigations' });
+  await dialog.getByRole('combobox', { name: 'Move to' }).selectOption('0192f000-0000-7000-8000-000000000001');
+  await demote(context, who);
+  await dialog.getByRole('button', { name: 'Transfer', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: LOST })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('table', { name: 'Users' })).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Jordan Pike');
+  await expect(page.getByRole('navigation', { name: 'Administration' })).toHaveCount(0);
+});
+
 test('drops everyone’s work at the next read of an Administrator who is one no longer', async ({ context, page }) => {
   const who: { role: Role; mode: Mode } = { role: 'administrator', mode: 'user_based' };
   await signedInForOverview(context);

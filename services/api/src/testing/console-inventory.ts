@@ -1,12 +1,18 @@
 import { WRITABLE_SETTING_KEYS } from '../settings/keys.js';
 import type { Sent } from './installation.js';
 
-/** What the operations are sent against, read afresh before each one: another person's account, an open invite, that person's investigation and an audit export of the caller. */
+/** What the operations are sent against, read afresh before each one: another person's account, an open invite, a team, an account that can take over investigations, that person's investigation and an audit export of the caller. */
 export interface ConsoleTargets {
   readonly accountId: string;
   readonly accountVersion: number;
   readonly grantsVersion: number;
   readonly inviteId: string;
+  /** A team of this deployment, its version and one of its members. */
+  readonly teamId: string;
+  readonly teamVersion: number;
+  readonly memberId: string;
+  /** An account that can take over another's investigations. */
+  readonly recipientId: string;
   readonly investigationId: string;
   readonly exportId: string;
   /** A day the trail holds, as `yyyy-mm-dd`. */
@@ -48,6 +54,7 @@ const SETTING_VALUES: Readonly<Record<(typeof WRITABLE_SETTING_KEYS)[number], bo
 const IDENTITY = 'services/api/src/identity';
 const waitsIn = (file: string, title: string) => ({ test: `${IDENTITY}/${file} :: ${title}` });
 const CONSOLE = 'console-refusals.integration.test.ts';
+const STILL_ADMINISTRATOR = waitsIn(CONSOLE, 'is not made for one demoted while it waited: %s');
 
 /**
  * Every operation of the console. The authorization suite fails when a route of the console is not here, and `console-refusals.integration.test.ts` refuses each to everyone but an Administrator.
@@ -132,6 +139,22 @@ export const CONSOLE_OPERATIONS: readonly ConsoleOperation[] = [
     waits: waitsIn('admin-roles.integration.test.ts', 'looks at the caller again under the lock, and changes nothing for one demoted while the change waited'),
   },
   {
+    name: 'issue a password reset link',
+    route: 'POST /v1/admin/users/:id/reset-password',
+    sent: (at) => ({ method: 'POST', url: `/v1/admin/users/${at.accountId}/reset-password`, payload: {} }),
+    administrator: localOnly(200),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
+  },
+  {
+    name: 'issue an authenticator reset link',
+    route: 'POST /v1/admin/users/:id/reset-mfa',
+    sent: (at) => ({ method: 'POST', url: `/v1/admin/users/${at.accountId}/reset-mfa`, payload: {} }),
+    administrator: localOnly(200),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
+  },
+  {
     name: 'disable a person',
     route: 'POST /v1/admin/users/:id/disable',
     sent: (at) => ({ method: 'POST', url: `/v1/admin/users/${at.accountId}/disable`, payload: { expectedVersion: at.accountVersion } }),
@@ -140,12 +163,62 @@ export const CONSOLE_OPERATIONS: readonly ConsoleOperation[] = [
     waits: waitsIn('admin-status.integration.test.ts', 'looks at the caller again under the lock, and changes nothing for one demoted while the change waited'),
   },
   {
+    name: 'move a disabled person’s investigations',
+    route: 'POST /v1/admin/users/:id/transfer-investigations',
+    sent: (at) => ({ method: 'POST', url: `/v1/admin/users/${at.accountId}/transfer-investigations`, payload: { toUserId: at.recipientId, expectedVersion: at.accountVersion } }),
+    administrator: localOnly(200),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
+  },
+  {
     name: 'enable a person',
     route: 'POST /v1/admin/users/:id/enable',
     sent: (at) => ({ method: 'POST', url: `/v1/admin/users/${at.accountId}/enable`, payload: { expectedVersion: at.accountVersion } }),
     administrator: localOnly(200),
     refused: 403,
     waits: waitsIn(CONSOLE, 'enables nobody for one demoted while the change waited'),
+  },
+  { name: 'list the teams', route: 'GET /v1/admin/teams', sent: () => get('/v1/admin/teams'), administrator: both(200), refused: 403 },
+  { name: 'list the members of a team', route: 'GET /v1/admin/teams/:id/members', sent: (at) => get(`/v1/admin/teams/${at.teamId}/members`), administrator: both(200), refused: 403 },
+  {
+    name: 'create a team',
+    route: 'POST /v1/admin/teams',
+    sent: () => ({ method: 'POST', url: '/v1/admin/teams', payload: { name: 'Console Team' } }),
+    administrator: localOnly(200),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
+  },
+  {
+    name: 'rename a team',
+    route: 'PUT /v1/admin/teams/:id',
+    sent: (at) => ({ method: 'PUT', url: `/v1/admin/teams/${at.teamId}`, payload: { name: 'Console Team Renamed', expectedVersion: at.teamVersion } }),
+    administrator: localOnly(200),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
+  },
+  {
+    name: 'add a team member',
+    route: 'POST /v1/admin/teams/:id/members',
+    sent: (at) => ({ method: 'POST', url: `/v1/admin/teams/${at.teamId}/members`, payload: { userId: at.accountId, expectedVersion: at.teamVersion } }),
+    administrator: localOnly(200),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
+  },
+  {
+    name: 'remove a team member',
+    route: 'DELETE /v1/admin/teams/:id/members/:userId',
+    sent: (at) => ({ method: 'DELETE', url: `/v1/admin/teams/${at.teamId}/members/${at.memberId}`, headers: { 'if-match': `"${at.teamVersion}"` } }),
+    administrator: localOnly(204),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
+  },
+  {
+    name: 'delete a team',
+    route: 'DELETE /v1/admin/teams/:id',
+    sent: (at) => ({ method: 'DELETE', url: `/v1/admin/teams/${at.teamId}`, headers: { 'if-match': `"${at.teamVersion}"` } }),
+    administrator: localOnly(204),
+    refused: 403,
+    waits: STILL_ADMINISTRATOR,
   },
   { name: 'list everyone’s investigations', route: 'GET /v1/investigations', sent: () => get('/v1/investigations?oversight=true'), administrator: both(200), refused: 403 },
   { name: 'open another person’s investigation', route: 'GET /v1/investigations/:id/oversight', sent: (at) => get(`/v1/investigations/${at.investigationId}/oversight`), administrator: both(200), refused: 403 },
