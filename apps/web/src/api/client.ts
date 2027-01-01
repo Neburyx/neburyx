@@ -49,7 +49,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchResultSchema,
   sourceProfileSchema,
   adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, adminInviteCreatedSchema,
-  adminInvitesResponseSchema, adminAccountSavedSchema,
+  adminInvitesResponseSchema, adminAccountSavedSchema, adminRecoveryLinkSchema,
   type AdminInvitesResponse,
   adminLimitsResponseSchema,
   adminLimitsWriteResponseSchema,
@@ -183,7 +183,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminAccountSaved, AdminRoleRequest, type AdminStatusRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminAccountSaved, type AdminRecoveryLink, AdminRoleRequest, type AdminStatusRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
   type AdminLimitsResponse,
   type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
@@ -330,6 +330,8 @@ export interface ApiClient {
   putAdminUserRole(userId: string, body: AdminRoleRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   postAdminUserDisable(userId: string, body: AdminStatusRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   postAdminUserEnable(userId: string, body: AdminStatusRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
+  /** Makes one recovery link; the answer is the only place it appears. */
+  postAdminUserResetPassword(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminRecoveryLink>>;
   putAuditRetention(body: AuditRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<AuditRetentionSetting>>;
   putDayRetention(key: DayRetentionKey, body: DayRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<DayRetentionSetting>>;
   putThreadRetention(body: ThreadRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<ThreadRetentionSetting>>;
@@ -670,7 +672,7 @@ function waitingRoom() {
 }
 
 /** The directory of accounts, and the grants and role of one of them: administration, not a read of any source. */
-const ADMIN_USERS_REQUEST = /^\/v1\/admin\/users(?:\/[^/]+\/(?:grants|role|disable|enable))?$/u;
+const ADMIN_USERS_REQUEST = /^\/v1\/admin\/users(?:\/[^/]+\/(?:grants|role|disable|enable|reset-password))?$/u;
 
 /**
  * When sign-in is required, a current role and source normally release requests held during sign-in. A confirmed Administrator with no grants can also read the empty Administrator source list and the settings.
@@ -901,6 +903,7 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     putAdminUserRole: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/role`, adminAccountSavedSchema, signal, 'PUT', body),
     postAdminUserDisable: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/disable`, adminAccountSavedSchema, signal, 'POST', body),
     postAdminUserEnable: (userId, body, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/enable`, adminAccountSavedSchema, signal, 'POST', body),
+    postAdminUserResetPassword: (userId, signal) => request(fetcher, `/v1/admin/users/${encodeURIComponent(userId)}/reset-password`, adminRecoveryLinkSchema, signal, 'POST', {}, { noStore: true }),
     getAdminAudit: (filters, signal) => {
       const asked = Object.entries(filters).flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
       return request(fetcher, asked.length === 0 ? '/v1/admin/audit' : `/v1/admin/audit?${asked.join('&')}`, adminAuditResponseSchema, signal);

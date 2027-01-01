@@ -15,3 +15,11 @@ export type AdminStatusRequest = z.infer<typeof adminStatusRequestSchema>;
 
 export const adminAccountSavedSchema = z.strictObject({ version: accountVersion });
 export type AdminAccountSaved = z.infer<typeof adminAccountSavedSchema>;
+
+/** A recovery link takes nothing but whose it is, which the address says. */
+export const adminRecoveryRequestSchema = z.strictObject({});
+export type AdminRecoveryRequest = z.infer<typeof adminRecoveryRequestSchema>;
+
+/** The link, in the one answer that ever holds it. */
+export const adminRecoveryLinkSchema = z.strictObject({ link: z.string().min(1).max(2048), expiresAt: z.iso.datetime() });
+export type AdminRecoveryLink = z.infer<typeof adminRecoveryLinkSchema>;

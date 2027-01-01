@@ -1945,7 +1945,7 @@
           "200": {
             "headers": {
               "x-assistant-epoch": {
-                "description": "The count the turn read from its thread before it did any work: it rises when the caller clears their thread and when the investigation is closed, archived or deleted, whether or not the close keeps the chat. Sent with the answer and before the first line of a stream; absent when the turn was refused before it started or the count could not be read.",
+                "description": "The count the turn read from its thread before it did any work: it rises when the caller clears their thread and when the investigation is closed, archived or deleted. Sent with the answer and before the first line of a stream; absent when the turn was refused before it started or the count could not be read.",
                 "schema": {
                   "type": "integer",
                   "minimum": 0
@@ -2063,7 +2063,7 @@
       "get": {
         "operationId": "readAssistantThread",
         "summary": "The caller's own thread of an investigation: each turn with its question and answer, as the mask allows",
-        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Answers the caller's own thread of one of their investigations: for each turn its order, time, route, outcome, cause, intent, the number of things it cited and the number of reads. A turn made under another access to the source than the person holds now keeps its id, order, time, route, outcome and question, with accessChanged true, and has no answer and neither of the two numbers. For a person the policy masks, a turn not stored with the mask on keeps its question, and has no answer and neither of the two numbers. No answer is sent of a source since removed or re-pointed, nor, for a signed-in person to whom a type is hidden, of a turn whose elements do not all read again from the source: such a turn keeps its question with unchecked true, and the newest one whose source could not be reached also has retry true (reading the thread again checks them all). A drawn answer of such a person has no coverage, count of rows or lines, or further or dropped rows, and no sentence or table row that states a number, no sentence that cites no element and no card item or table title that no reference names; leftOut is true where part of the answer was taken out. The fixed sentences of the application stay. The elements are read as one request. It holds the question as the person typed it and the answer item by item (the text, segments that name an element and a property in place of a value the mask may hide, or a marker that the item is withheld), and no hash, token or run id; the query mask says whether the mask is on for the caller, the policy turns it on for a person it masks, and under it an item that may hold a sensitive value is withheld; a thread is cleared when the investigation is deleted and, unless the deployment or an administrator keeps chats, when it is closed or archived, and is never used for training; the field retention says which of the two holds and is left out while that cannot be read. The answer holds the most recent turns of the thread (100 by default, a setting) and earlierTurns, how many older ones there are (nothing stored is trimmed; the bound only limits what one answer and the panel hold). previousThreadClearedAt says when the caller's previous thread was cleared, when they have no thread since; it is null otherwise. epoch is the count a turn of the caller reads before it starts: it rises when the caller clears their thread and when the investigation is closed, archived or deleted, so a window can tell that a turn it holds began before one of them.",
+        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Answers the caller's own thread of one of their investigations: for each turn its order, time, route, outcome, cause, intent, the number of things it cited and the number of reads. A turn made under another access to the source than the person holds now keeps its id, order, time, route, outcome and question, with accessChanged true, and has no answer and neither of the two numbers. For a person the policy masks, a turn not stored with the mask on keeps its question, and has no answer and neither of the two numbers. No answer is sent of a source since removed or re-pointed, nor, for a signed-in person to whom a type is hidden, of a turn whose elements do not all read again from the source: such a turn keeps its question with unchecked true, and the newest one whose source could not be reached also has retry true (reading the thread again checks them all). A drawn answer of such a person has no coverage, count of rows or lines, or further or dropped rows, and no sentence or table row that states a number, no sentence that cites no element and no card item or table title that no reference names; leftOut is true where part of the answer was taken out. The fixed sentences of the application stay. The elements are read as one request. It holds the question as the person typed it and the answer item by item (the text, segments that name an element and a property in place of a value the mask may hide, or a marker that the item is withheld), and no hash, token or run id; the query mask says whether the mask is on for the caller, the policy turns it on for a person it masks, and under it an item that may hold a sensitive value is withheld; a thread is cleared when the investigation is closed, archived or deleted, and is never used for training. The answer holds the most recent turns of the thread (100 by default, a setting) and earlierTurns, how many older ones there are (nothing stored is trimmed; the bound only limits what one answer and the panel hold). previousThreadClearedAt says when the caller's previous thread was cleared, when they have no thread since; it is null otherwise. epoch is the count a turn of the caller reads before it starts: it rises when the caller clears their thread and when the investigation is closed, archived or deleted, so a window can tell that a turn it holds began before one of them.",
         "parameters": [
           {
             "name": "id",
@@ -5264,7 +5264,7 @@
       "put": {
         "operationId": "putAdminSetting",
         "summary": "Change one console setting, for a signed-in Administrator",
-        "description": "Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.assistant_threads` takes `clear` or `keep`, answers the chat retention and is not found where the assistant keeps no chats; saving `clear` also deletes, in the same change, the chats kept for closed and archived investigations. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; the keys `retention.exports_days` and `retention.deleted_investigations_days` take a whole number of days from 1 to 365 and answer that retention; every other key takes `true` or `false` and answers the setting.",
+        "description": "Saves the value as the next version of the setting and records the change; the two commit together. The version the change was made from goes in the body: 1 while nothing is saved. Asking for the value in force changes nothing. A setting that the deployment pins, or whose feature has no provider or is not configured, cannot be changed. The key `retention.audit_days` takes a whole number of days from 90, and answers the audit retention; the keys `retention.exports_days` and `retention.deleted_investigations_days` take a whole number of days from 1 to 365 and answer that retention; every other key takes `true` or `false` and answers the setting.",
         "parameters": [
           {
             "name": "key",
@@ -5278,8 +5278,7 @@
                 "features.assistant",
                 "retention.audit_days",
                 "retention.exports_days",
-                "retention.deleted_investigations_days",
-                "retention.assistant_threads"
+                "retention.deleted_investigations_days"
               ]
             }
           }
@@ -5298,9 +5297,6 @@
                   },
                   {
                     "$ref": "#/components/schemas/DayRetentionWriteRequest"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ThreadRetentionWriteRequest"
                   }
                 ]
               }
@@ -5322,9 +5318,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/DayRetentionSetting"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ThreadRetentionSetting"
                     }
                   ]
                 }
@@ -5483,6 +5476,116 @@
           },
           "409": {
             "description": "CONFLICT: stale-version, account-disabled, last-administrator, or read-access-changed where the caller’s own access changed while saving",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AUDIT_UNAVAILABLE: nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/users/{id}/reset-password": {
+      "post": {
+        "operationId": "postAdminUserResetPassword",
+        "summary": "Make one password-reset link for a local account, for a signed-in Administrator of a user-based deployment",
+        "description": "The link works once, for 72 hours, and asks for the current authenticator code. Earlier recovery links of the account, its sessions and its lockout end with it, in one transaction with the audit event. The answer is the only place the link appears.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRecoveryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link and when it expires",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRecoveryLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ACCESS_DENIED; or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
+          },
+          "404": {
+            "description": "NOT_FOUND: no local account has the id, or people sign in through the identity provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: not-editable for the caller’s own account, account-disabled, key-mismatch, or read-access-changed where the caller’s own access changed while saving",
             "content": {
               "application/json": {
                 "schema": {
@@ -7379,7 +7482,7 @@
                 }
               }
             },
-            "description": "The change could not be recorded (AUDIT_UNAVAILABLE), or the saved chat retention could not be read for a close or an archive (RETENTION_UNAVAILABLE); the status was not changed; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
+            "description": "The change could not be recorded, so the status was not changed (AUDIT_UNAVAILABLE); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -26457,13 +26560,6 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
-          },
-          "retention": {
-            "type": "string",
-            "enum": [
-              "clear",
-              "keep"
-            ]
           }
         },
         "required": [
@@ -26592,13 +26688,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "retention": {
-            "type": "string",
-            "enum": [
-              "clear",
-              "keep"
             ]
           }
         },
@@ -37564,6 +37653,7 @@
                           "stale-version",
                           "account-disabled",
                           "last-administrator",
+                          "key-mismatch",
                           "read-showed-nothing",
                           "access-changed",
                           "export-source-changed",
@@ -37942,7 +38032,7 @@
                   },
                   "message": {
                     "type": "string",
-                    "const": "The retention setting could not be read, so nothing was changed, made or deleted. You can try again."
+                    "const": "The retention setting could not be read, so nothing was made or deleted. You can try again."
                   },
                   "retryable": {
                     "type": "boolean",
@@ -39904,6 +39994,48 @@
                       "reason": {
                         "type": "string",
                         "const": "last-administrator"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The host operator must check the key that protects authenticators. Nothing was changed."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "key-mismatch"
                       }
                     },
                     "required": [
@@ -57050,8 +57182,6 @@
                           "added",
                           "removed",
                           "cleared",
-                          "threadRule",
-                          "ruleOrigin",
                           "clientAddress",
                           "settingBefore",
                           "settingAfter",
@@ -57757,8 +57887,6 @@
                               "added",
                               "removed",
                               "cleared",
-                              "threadRule",
-                              "ruleOrigin",
                               "clientAddress",
                               "settingBefore",
                               "settingAfter",
@@ -58280,13 +58408,6 @@
                     ],
                     "additionalProperties": false
                   },
-                  "threadRetention": {
-                    "type": "string",
-                    "enum": [
-                      "clear",
-                      "keep"
-                    ]
-                  },
                   "examples": {
                     "maxItems": 10,
                     "type": "array",
@@ -58452,9 +58573,6 @@
           "deletedRetention": {
             "$ref": "#/components/schemas/DayRetentionSetting"
           },
-          "threadRetention": {
-            "$ref": "#/components/schemas/ThreadRetentionSetting"
-          },
           "changes": {
             "maxItems": 10,
             "type": "array",
@@ -58608,54 +58726,6 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 365
-                    },
-                    "version": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "by": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                    }
-                  },
-                  "required": [
-                    "key",
-                    "from",
-                    "to",
-                    "version",
-                    "by",
-                    "at"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "key": {
-                      "type": "string",
-                      "const": "retention.assistant_threads"
-                    },
-                    "from": {
-                      "type": "string",
-                      "enum": [
-                        "clear",
-                        "keep"
-                      ]
-                    },
-                    "to": {
-                      "type": "string",
-                      "enum": [
-                        "clear",
-                        "keep"
-                      ]
                     },
                     "version": {
                       "type": "integer",
@@ -59008,93 +59078,28 @@
         ],
         "additionalProperties": false
       },
-      "ThreadRetentionSetting": {
+      "AdminRecoveryRequest": {
         "type": "object",
-        "properties": {
-          "rule": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "clear",
-                  "keep"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "origin": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "deployment",
-                  "console",
-                  "default"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "saved": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "clear",
-                  "keep"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "savedUnreadable": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "changeable": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "rule",
-          "origin",
-          "saved",
-          "savedUnreadable",
-          "version",
-          "changeable"
-        ],
+        "properties": {},
         "additionalProperties": false
       },
-      "ThreadRetentionWriteRequest": {
+      "AdminRecoveryLink": {
         "type": "object",
         "properties": {
-          "value": {
+          "link": {
             "type": "string",
-            "enum": [
-              "clear",
-              "keep"
-            ]
+            "minLength": 1,
+            "maxLength": 2048
           },
-          "expectedVersion": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 2147483646
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           }
         },
         "required": [
-          "value",
-          "expectedVersion"
+          "link",
+          "expiresAt"
         ],
         "additionalProperties": false
       },

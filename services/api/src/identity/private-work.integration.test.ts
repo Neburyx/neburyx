@@ -322,6 +322,7 @@ const ROUTES_WITHOUT_A_CALL: Readonly<Record<string, string>> = {
   'GET /v1/admin/users/:id/grants': NO_ID,
   'PUT /v1/admin/users/:id/grants': NO_ID,
   'PUT /v1/admin/users/:id/role': NO_ID,
+  'POST /v1/admin/users/:id/reset-password': NO_ID,
   'POST /v1/admin/users/:id/disable': NO_ID,
   'POST /v1/admin/users/:id/enable': NO_ID,
   'POST /v1/admin/users': NO_ID,

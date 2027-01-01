@@ -171,6 +171,7 @@ const APP = [
   'putAdminUserRole',
   'postAdminUserDisable',
   'postAdminUserEnable',
+  'postAdminUserResetPassword',
   'postAdminInvite',
   'getAdminInvites',
   'revokeAdminInvite',

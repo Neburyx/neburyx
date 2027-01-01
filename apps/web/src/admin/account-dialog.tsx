@@ -19,15 +19,18 @@ export type AccountNotice =
 /** The answers that say for certain that nothing was stored: the dialog stays and offers the same change again. */
 const NOT_STORED: ReadonlySet<ApiFailure['code']> = new Set<ApiFailure['code']>(['AUDIT_UNAVAILABLE', 'RATE_LIMITED', 'INVALID_REQUEST']);
 
-interface Props {
+/** The conflicts that say why this change cannot be made, where any other says the account moved. */
+const ABOUT_THE_ASK: ReadonlySet<string> = new Set(['sign-in-name-in-use', 'invite-open', 'key-mismatch', 'not-editable']);
+
+interface Props<Value> {
   readonly user: DirectoryUser;
   readonly title: string;
   readonly confirmLabel: string;
   readonly busyLabel: string;
   readonly tone?: 'primary';
-  readonly send: (signal: AbortSignal) => Promise<ApiResult<AdminAccountSaved>>;
-  /** What the page says once the change is stored. */
-  readonly saved: string;
+  readonly send: (signal: AbortSignal) => Promise<ApiResult<Value>>;
+  /** What the page says once the change is stored, or what takes the answer where the dialog goes on with it. */
+  readonly saved: string | ((value: Value) => void);
   /** What the page says where no answer told whether it was. */
   readonly unknown: string;
   readonly onClose: () => void;
@@ -36,7 +39,7 @@ interface Props {
 }
 
 /** Asks before a change of one account, sends it and says what came of it. */
-export function AccountDialog({ user, title, confirmLabel, busyLabel, tone, send, saved, unknown, onClose, onSettled, children }: Props) {
+export function AccountDialog<Value = AdminAccountSaved>({ user, title, confirmLabel, busyLabel, tone, send, saved, unknown, onClose, onSettled, children }: Props<Value>) {
   const { refuseAdminRead } = useShellData();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -46,7 +49,7 @@ export function AccountDialog({ user, title, confirmLabel, busyLabel, tone, send
     const result = await boundedRead(send).catch(() => UNEXPECTED);
     setBusy(false);
     // of the caller's own account too: their sessions have ended, so the list read that follows is refused and signs the page out
-    if (result.ok) return onSettled({ kind: 'saved', text: saved });
+    if (result.ok) return typeof saved === 'string' ? onSettled({ kind: 'saved', text: saved }) : saved(result.value);
     const { failure } = result;
     if (failure.code === 'ACCESS_DENIED' || failure.code === 'UNAUTHENTICATED') {
       refuseAdminRead?.(failure);
@@ -56,7 +59,7 @@ export function AccountDialog({ user, title, confirmLabel, busyLabel, tone, send
       const reason = 'details' in failure ? failure.details?.reason : undefined;
       if (reason === 'read-access-changed') return onSettled({ kind: 'access-changed' });
       if (reason === 'last-administrator') return onSettled({ kind: 'last-administrator', userId: user.id, text: ROLE_COPY.lastAdministrator(user.name) });
-      return onSettled(reason === 'sign-in-name-in-use' || reason === 'invite-open' ? { kind: 'refused', text: messageOf(failure) } : { kind: 'elsewhere' });
+      return onSettled(reason !== undefined && ABOUT_THE_ASK.has(reason) ? { kind: 'refused', text: messageOf(failure) } : { kind: 'elsewhere' });
     }
     if (failure.code === 'NOT_FOUND') return onSettled({ kind: 'gone', text: ROLE_COPY.gone(user.name) });
     if (NOT_STORED.has(failure.code)) return setProblem(messageOf(failure));

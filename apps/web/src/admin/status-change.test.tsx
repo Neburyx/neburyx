@@ -51,9 +51,10 @@ describe('disabling and enabling on the Users page', () => {
 
   it('offers Disable for an active or locked account and Enable for a disabled one, and no menu for the emergency row', async () => {
     open({ people: [user('1'), user('2', { status: 'disabled' }), user('3', { locked: true }), user('4', { breakGlass: true })] });
-    for (const [name, item] of [['Person 1', 'Disable'], ['Person 2', 'Enable'], ['Person 3', 'Disable']] as const) {
+    const recover = 'Issue password-reset link';
+    for (const [name, items] of [['Person 1', [recover, 'Disable']], ['Person 2', ['Enable']], ['Person 3', [recover, 'Disable']]] as const) {
       await userEvent.click(await menu(name));
-      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual([item]);
+      expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(items);
       await userEvent.keyboard('{Escape}');
     }
     expect(screen.queryByRole('button', { name: 'Actions for Person 4' })).toBeNull();
@@ -82,6 +83,7 @@ describe('disabling and enabling on the Users page', () => {
     const { sent } = open();
     (await menu()).focus();
     await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{End}');
     expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Disable' }));
     await userEvent.keyboard('{Enter}');
     await userEvent.tab();
@@ -247,6 +249,8 @@ describe('the row menu while the list is being read again', () => {
     await waitFor(() => expect(reads).toBe(2));
 
     await userEvent.click(button);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Issue password-reset link/u }));
+    await userEvent.keyboard('{End}');
     const item = screen.getByRole('menuitem', { name: /Disable/u });
     expect(document.activeElement).toBe(item);
     expect(item.textContent).toContain(STATUS_COPY.waiting);

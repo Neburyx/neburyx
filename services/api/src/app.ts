@@ -82,7 +82,7 @@ import { userDirectoryPage } from './directory/user-directory.js';
 import { adminOverview } from './overview/admin-overview.js';
 import { saveRole, saveStatus } from './directory/account-changes.js';
 import { personGrants, savePersonGrants } from './directory/person-grants.js';
-import { inviteUser, invitesPage, revokeConsoleInvite } from './directory/invites.js';
+import { inviteUser, invitesPage, recoveryLink, revokeConsoleInvite } from './directory/invites.js';
 import { createOversightList, requireAdministrator } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
 import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
@@ -444,7 +444,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/overview' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === '/v1/admin/invites' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants' || request.routeOptions.url === '/v1/admin/users/:id/role' || request.routeOptions.url === '/v1/admin/users/:id/disable' || request.routeOptions.url === '/v1/admin/users/:id/enable') reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/overview' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === '/v1/admin/invites' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants' || request.routeOptions.url === '/v1/admin/users/:id/role' || request.routeOptions.url === '/v1/admin/users/:id/disable' || request.routeOptions.url === '/v1/admin/users/:id/enable' || request.routeOptions.url === '/v1/admin/users/:id/reset-password') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -955,6 +955,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return answer;
     });
   }
+
+  app.post<{ Params: { id: string } }>('/v1/admin/users/:id/reset-password', { config: { permission: 'principal' } }, async (request) => {
+    const principal = await consoleAdministrator(request);
+    return recoveryLink(options.identity?.userInvites?.(), 'password_reset', { principal, traceId: request.id, personId: request.params.id, body: request.body, confirm: beforeWriteOf(request) });
+  });
 
   app.post('/v1/admin/users', { config: { permission: 'principal' } }, async (request) => {
     const principal = await consoleAdministrator(request);

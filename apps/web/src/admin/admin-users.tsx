@@ -20,7 +20,8 @@ import { ROLE_COPY } from './role-copy.js';
 import { ChangedElsewhere } from './changed-elsewhere.js';
 import { RoleDialog, RoleSelect, type Role } from './role-change.js';
 import type { AccountNotice } from './account-dialog.js';
-import { AccountMenu, StatusDialog, type StatusVerb } from './status-change.js';
+import { RecoveryDialog } from './recovery-link.js';
+import { AccountMenu, StatusDialog, type AccountVerb } from './status-change.js';
 import { GRANTS_COPY } from './grants-copy.js';
 import { PAGE_LINES, USERS_COPY, roleName, shownStatus, statusName } from './users-copy.js';
 import { RolePermissions } from './role-permissions.js';
@@ -61,7 +62,7 @@ interface RowProps {
   readonly waiting: boolean;
   readonly onView: (opener: HTMLButtonElement) => void;
   readonly onRole: (role: Role, control: HTMLSelectElement) => void;
-  readonly onStatus: (verb: StatusVerb, button: HTMLButtonElement) => void;
+  readonly onStatus: (verb: AccountVerb, button: HTMLButtonElement) => void;
 }
 
 function Row({ user, userBased, viewed, refused, waiting, onView, onRole, onStatus }: RowProps) {
@@ -116,7 +117,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
   const { reloadMe, refuseAdminRead } = useShellData();
   const [viewed, setViewed] = useState<string>();
   const opener = useRef<HTMLButtonElement | null>(null);
-  const [picked, setPicked] = useState<{ readonly user: DirectoryUser } & ({ readonly role: Role } | { readonly verb: StatusVerb })>();
+  const [picked, setPicked] = useState<{ readonly user: DirectoryUser } & ({ readonly role: Role } | { readonly verb: AccountVerb })>();
   const [said, setSaid] = useState<AccountNotice>();
   const control = useRef<HTMLElement | null>(null);
   const controls = useRef<HTMLDivElement>(null);
@@ -306,6 +307,17 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
       <RolePermissions />
       {picked === undefined || !userBased ? null : 'role' in picked ? (
         <RoleDialog user={picked.user} role={picked.role} onClose={dismissPicked} onSettled={settlePicked} />
+      ) : picked.verb === 'password_reset' ? (
+        <RecoveryDialog
+          user={picked.user}
+          purpose={picked.verb}
+          onClose={dismissPicked}
+          onSettled={settlePicked}
+          onDone={() => {
+            dismissPicked();
+            reload();
+          }}
+        />
       ) : (
         <StatusDialog user={picked.user} verb={picked.verb} onClose={dismissPicked} onSettled={settlePicked} />
       )}

@@ -9,7 +9,7 @@ export type { OpenApiDocument } from './openapi.js';
 export { EXTENSION_STREAM_MEDIA_TYPE, INVESTIGATION_LABEL_IDS_MAX, EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, SENSITIVE_TITLE_KEY, extensionRefusalSchema, isAccessChanged, parseExtensionRefusal, isFault, rethrowRulesFailure, rulesFailureOf, sourceVersionNow, withheldByPolicy } from './extension.js';
 export type { RulesFailure } from './extension.js';
 export type { ExtensionCursorBinding, ExtensionCursors, InvestigationLabel, ExtensionRefusalFields } from './extension.js';
-export type { DirectoryAccount, DirectoryRead, DirectoryRequest, PersonGrantsRead, PersonGrantsSave, PersonGrantsSaveOutcome, PersonGrantsStore, InviteIssue, InviteIssued, InviteListRequest, InviteRevoked, InviteListRead, UserInvitesStore, RoleChange, RoleChanged, StatusChange, StatusChanged, AccountChangesStore } from './extension.js';
+export type { DirectoryAccount, DirectoryRead, DirectoryRequest, PersonGrantsRead, PersonGrantsSave, PersonGrantsSaveOutcome, PersonGrantsStore, InviteIssue, InviteIssued, InviteListRequest, InviteRevoked, InviteListRead, UserInvitesStore, RoleChange, RoleChanged, StatusChange, StatusChanged, AccountChangesStore, RecoveryIssue, RecoveryIssued } from './extension.js';
 export type { SavedLimits, SavedLimitsVersion, SourceLimitsStore } from './extension.js';
 export type { ExtensionTask, ExtensionTaskContext } from './extension.js';
 export type { OpenRunRecordRemoval, RunRecordRemoval, RunRecordRemovalContext } from './extension.js';
@@ -56,7 +56,7 @@ export { ADMIN_SOURCES_LIMIT, adminSourcesQuerySchema, adminSourceSchema, adminS
 export { ACTION_NAMES, actionName, AUDIT_RESOURCE_NAMES, AUDIT_ROLE_NAMES, SETTING_NAMES } from './audit-names.js';
 export { ADMIN_AUDIT_EXPORT_MAX_EVENTS, adminAuditExportRequestSchema, type AdminAuditExportRequest } from './admin-audit.js';
 export { ADMIN_AUDIT_DETAIL_FIELDS, ADMIN_AUDIT_DEFAULT_LIMIT, ADMIN_AUDIT_MAX_CHOICES, ADMIN_AUDIT_MAX_DAYS, ADMIN_AUDIT_MAX_LIMIT, adminAuditEventSchema, adminAuditQuerySchema, adminAuditResponseSchema, type AdminAuditDetail, type AdminAuditEvent, type AdminAuditResponse } from './admin-audit.js';
-export { adminAccountSavedSchema, adminRoleRequestSchema, adminStatusRequestSchema, type AdminAccountSaved, type AdminRoleRequest, type AdminStatusRequest } from './admin-accounts.js';
+export { adminAccountSavedSchema, adminRecoveryLinkSchema, adminRecoveryRequestSchema, adminRoleRequestSchema, adminStatusRequestSchema, type AdminAccountSaved, type AdminRecoveryLink, type AdminRecoveryRequest, type AdminRoleRequest, type AdminStatusRequest } from './admin-accounts.js';
 export { ADMIN_GRANTS_MAX_CHANGES, adminUserGrantsRequestSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, grantChangeSchema, grantSourceSchema, type AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type GrantChange, type GrantSource } from './admin-grants.js';
 export { ADMIN_OVERVIEW_ACTIVE_DAYS, ADMIN_OVERVIEW_CHANGES, adminOverviewResponseSchema, overviewDeniedSchema, overviewEmergencySignInsSchema, overviewUsersSchema, type AdminOverviewResponse, type OverviewDenied, type OverviewEmergencySignIns, type OverviewUsers } from './admin-overview.js';
 export { ADMIN_INVITES_DAYS, ADMIN_INVITES_PAGE, SIGN_IN_NAME_PATTERN, adminInviteCreatedSchema, adminInviteRequestSchema, adminInviteRowSchema, adminInvitesQuerySchema, adminInvitesResponseSchema, type AdminInviteCreated, type AdminInviteRequest, type AdminInviteRow, type AdminInvitesResponse } from './admin-invites.js';

@@ -61,6 +61,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'stale-version': { message: 'This account changed since it was shown. Reload it and make your change again.', retryable: false },
   'account-disabled': { message: 'This account is disabled: enable it before changing its role.', retryable: false },
   'last-administrator': { message: 'At least one active Administrator is required.', retryable: false },
+  'key-mismatch': { message: 'The host operator must check the key that protects authenticators. Nothing was changed.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

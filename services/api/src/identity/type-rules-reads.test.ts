@@ -420,6 +420,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'GET /v1/admin/users/:id/grants': 'source ids and aliases with what a person holds: reads no source and holds no type name',
   'PUT /v1/admin/users/:id/grants': 'changes grants and answers a version: holds no type name',
   'PUT /v1/admin/users/:id/role': 'changes a role and answers a version: holds no type name',
+  'POST /v1/admin/users/:id/reset-password': 'answers a link and its end: holds no type name',
   'POST /v1/admin/users/:id/disable': 'disables an account and answers a version: holds no type name',
   'POST /v1/admin/users/:id/enable': 'enables an account and answers a version: holds no type name',
   'POST /v1/admin/users': 'answers an invite and its link: holds no type name',

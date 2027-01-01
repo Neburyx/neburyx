@@ -35,7 +35,7 @@ export const USERS_COPY = {
 
 export const PAGE_LINES = {
   sso: 'Roles and source grants. Identity and roles come from SSO.',
-  user_based: 'Roles and source grants. People sign in with a password and a one-time code.',
+  user_based: 'Roles and source grants. People sign in with a password and a one-time code. Invites and recovery links are managed here.',
 } as const;
 
 export const IDENTITY_LINES = {

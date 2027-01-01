@@ -1,0 +1,151 @@
+import { adminRecoveryLinkSchema } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { held } from '../testing/held-row.js';
+import { useInstallations, type Installation, type Mode, type Session } from '../testing/installation.js';
+
+const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+
+async function started(mode: Mode = 'user_based') {
+  const site = await install(mode);
+  const admin = await site.signIn(site.people.first);
+  const other = await site.signIn(site.people.second);
+  await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [admin.userId]);
+  await site.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [other.userId]);
+  return { site, admin, other };
+}
+
+const issue = (site: Installation, by: Session, id: string, verb = 'reset-password', payload: object = {}) => site.call(by, { method: 'POST', url: `/v1/admin/users/${id}/${verb}`, payload });
+const tokenOf = (answer: { json: () => unknown }): string => /\/recover#t=([A-Za-z0-9_-]{43})$/.exec(adminRecoveryLinkSchema.parse(answer.json()).link)?.[1] ?? '';
+const openLinks = (site: Installation) => site.sql("SELECT purpose, user_id, created_by, round(extract(epoch FROM expires_at - created_at) / 3600)::int AS hours FROM user_invites WHERE purpose <> 'invite' AND used_at IS NULL AND revoked_at IS NULL ORDER BY purpose");
+const events = (site: Installation) => site.sql("SELECT action, actor_id, actor_role, resource_type FROM audit_events WHERE action IN ('user.password_reset', 'user.authenticator_reset') ORDER BY action");
+const statusOfMe = async (site: Installation, session: Session): Promise<number> => (await site.call(session, { method: 'GET', url: '/v1/me' })).statusCode;
+const opened = async (site: Installation, token: string) => (await (await site.browser()).post('/v1/auth/local/links/redeem', { token })).json() as Record<string, unknown>;
+
+describe('a password-reset link issued from the Users page', () => {
+  it('is one link of 72 hours under the Administrator, ends the sessions and the lockout and replaces the earlier link', async () => {
+    const { site, admin, other } = await started();
+    const earlier = tokenOf(await issue(site, admin, other.userId));
+    await site.sql("UPDATE local_credentials SET failed_attempts = 5, locked_until = now() + interval '1 hour' WHERE user_id = $1", [other.userId]);
+
+    const answer = await issue(site, admin, other.userId);
+
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(answer.headers['cache-control']).toBe('no-store');
+    expect(await openLinks(site)).toEqual([{ purpose: 'password_reset', user_id: other.userId, created_by: admin.userId, hours: 72 }]);
+    expect(await statusOfMe(site, other)).toBe(401);
+    expect(await statusOfMe(site, admin)).toBe(200);
+    expect(await site.sql('SELECT failed_attempts, locked_until FROM local_credentials WHERE user_id = $1', [other.userId])).toEqual([{ failed_attempts: 0, locked_until: null }]);
+    const event = { action: 'user.password_reset', actor_id: admin.userId, actor_role: 'administrator', resource_type: 'user_invite' };
+    expect(await events(site)).toEqual([event, event]);
+    expect(await opened(site, earlier)).toMatchObject({ error: { code: 'NOT_FOUND' } });
+  });
+
+  it('is in its one answer and nowhere else, and asks for the authenticator code when redeemed', async () => {
+    const { site, admin, other } = await started();
+
+    const answer = await issue(site, admin, other.userId);
+    const token = tokenOf(answer);
+
+    expect(token).toHaveLength(43);
+    const stored = JSON.stringify([await site.sql('SELECT * FROM audit_events'), await site.sql('SELECT * FROM user_invites')]);
+    expect(stored).not.toContain(token);
+    const listed = await site.call(admin, { method: 'GET', url: '/v1/admin/users' });
+    const invites = await site.call(admin, { method: 'GET', url: '/v1/admin/invites' });
+    expect(listed.body + invites.body).not.toContain(token);
+    expect(Object.keys(await opened(site, token))).toEqual(['purpose', 'expiresAt']);
+  });
+});
+
+const failure = (answer: { statusCode: number; json: () => unknown }) => {
+  const { error } = answer.json() as { error: { code: string; details?: { reason?: string } } };
+  return [answer.statusCode, error.code, error.details?.reason];
+};
+const refusing = async (site: Installation, action: string): Promise<void> => {
+  await site.sql(`CREATE FUNCTION refuse_events() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action = '${action}' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$`);
+  await site.sql('CREATE TRIGGER refuse_events BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_events()');
+};
+/** Every link, session and lockout: what a refused issue must leave as it was. */
+const state = async (site: Installation) => ({
+  links: await site.sql('SELECT id, revoked_at, used_at FROM user_invites ORDER BY id'),
+  sessions: await site.sql('SELECT user_id FROM sessions WHERE revoked_at IS NULL ORDER BY user_id'),
+  credentials: await site.sql('SELECT user_id, credential_version, failed_attempts, locked_until FROM local_credentials ORDER BY user_id'),
+});
+
+describe('an issue that is refused or fails', () => {
+  it.each(['user.password_reset'])('makes no link, keeps the earlier one and every session when %s cannot be stored', async (action) => {
+    const { site, admin, other } = await started();
+    const earlier = tokenOf(await issue(site, admin, other.userId));
+    // the earlier issue ended this session, and the refused one must leave a live session as it is
+    await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [other.userId]);
+    expect(await statusOfMe(site, other)).toBe(200);
+    await refusing(site, action);
+    const before = await state(site);
+
+    expect(failure(await issue(site, admin, other.userId))).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
+
+    expect(await state(site)).toEqual(before);
+    expect(await statusOfMe(site, other)).toBe(200);
+    expect(await opened(site, earlier)).toMatchObject({ purpose: 'password_reset' });
+  });
+
+  it('is refused for the caller themself, a disabled account and accounts the page does not list, and changes nothing', async () => {
+    const { site, admin, other } = await started();
+    await site.sql("INSERT INTO users (id, issuer, subject, display_name, role, status, break_glass) VALUES ('0192f000-0000-7000-8000-0000000000e1', 'local', 'emergency', 'Emergency', 'administrator', 'active', true)");
+    const [seeded] = await site.sql("SELECT id FROM users WHERE issuer = 'local' AND subject = 'local'");
+    const before = await state(site);
+
+    expect(failure(await issue(site, admin, admin.userId.toUpperCase()))).toEqual([409, 'CONFLICT', 'not-editable']);
+    for (const id of ['0192f000-0000-7000-8000-0000000000ff', '0192f000-0000-7000-8000-0000000000e1', String(seeded?.['id']), 'not-an-id']) {
+      expect(failure(await issue(site, admin, id)), id).toEqual([404, 'NOT_FOUND', undefined]);
+    }
+    expect(failure(await issue(site, admin, other.userId, 'reset-password', { more: true }))).toEqual([400, 'INVALID_REQUEST', undefined]);
+    expect(failure(await issue(site, other, admin.userId))).toEqual([403, 'ACCESS_DENIED', undefined]);
+    expect(await state(site)).toEqual(before);
+    await site.sql("UPDATE users SET status = 'disabled' WHERE id = $1", [other.userId]);
+    expect(failure(await issue(site, admin, other.userId))).toEqual([409, 'CONFLICT', 'account-disabled']);
+    expect((await state(site)).links).toEqual(before.links);
+    expect(await events(site)).toEqual([]);
+  });
+
+  it('is not there under single sign-on', async () => {
+    const { site, admin, other } = await started('sso');
+    expect(failure(await issue(site, admin, other.userId))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(await events(site)).toEqual([]);
+  });
+
+  it('says the key must be checked where it cannot open the authenticator, and keeps the sessions', async () => {
+    const { site, admin, other } = await started();
+    await site.sql("UPDATE local_credentials SET totp_secret = set_byte(totp_secret, 20, (get_byte(totp_secret, 20) + 1) % 256) WHERE user_id = $1", [other.userId]);
+    const before = await state(site);
+
+    expect(failure(await issue(site, admin, other.userId))).toEqual([409, 'CONFLICT', 'key-mismatch']);
+
+    expect(await state(site)).toEqual(before);
+  });
+
+  it('looks at the caller again under the lock, and makes no link for one demoted while the issue waited', async () => {
+    const { site, admin, other } = await started();
+    const before = await state(site);
+    const [answer] = await held(site, admin.userId, 1, () => [issue(site, admin, other.userId)], "UPDATE users SET role = 'viewer' WHERE id = $1");
+    expect(answer && failure(answer)).toEqual([409, 'CONFLICT', 'read-access-changed']);
+    expect((await state(site)).links).toEqual(before.links);
+  });
+
+  it('leaves exactly one link open after two issues at the same moment', async () => {
+    const { site, admin, other } = await started();
+    const answers = await held(site, other.userId, 2, () => [issue(site, admin, other.userId), issue(site, admin, other.userId)]);
+    expect(answers.map(({ statusCode }) => statusCode)).toEqual([200, 200]);
+    expect(await openLinks(site)).toHaveLength(1);
+  });
+
+  it.each([
+    ['disable', (site: Installation, by: Session, id: string, version: number) => site.call(by, { method: 'POST', url: `/v1/admin/users/${id}/disable`, payload: { expectedVersion: version } })],
+    ['demotion', (site: Installation, by: Session, id: string, version: number) => site.call(by, { method: 'PUT', url: `/v1/admin/users/${id}/role`, payload: { role: 'viewer', expectedVersion: version } })],
+  ])('finishes beside the %s of the person it is for, without a deadlock', async (_name, change) => {
+    const { site, admin, other } = await started();
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+    const [row] = await site.sql('SELECT account_version AS version FROM users WHERE id = $1', [other.userId]);
+    const answers = await held(site, other.userId, 2, () => [issue(site, admin, other.userId), change(site, admin, other.userId, Number(row?.['version']))]);
+    expect(answers.map(({ statusCode }) => statusCode < 500)).toEqual([true, true]);
+  });
+});

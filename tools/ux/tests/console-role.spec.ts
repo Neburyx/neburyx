@@ -123,6 +123,8 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   await expectFocusVisible(page);
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu', { name: 'Actions for Jordan Pike' });
+  await expect(menu.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
+  await page.keyboard.press('End');
   await expect(menu.getByRole('menuitem', { name: 'Disable' })).toBeFocused();
   await expectInsideViewport(page, { menu });
   // inside the window is not enough: the table's box must not cut the item off
@@ -144,6 +146,7 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   expect(sent).toEqual([]);
 
   await page.keyboard.press('Enter');
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
@@ -189,3 +192,48 @@ for (const open of [0, 2]) {
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/50-demote-other-${open}-${info.project.name}-${page.viewportSize()?.width}.png` });
   });
 }
+
+test('asks before a password-reset link is issued, and shows it once, by keyboard', async ({ context, page }, info) => {
+  await signedInForInvites(context);
+  const link = `https://graph.example.test/recover#t=${'k'.repeat(43)}`;
+  let sent = 0;
+  await context.route((url) => url.pathname.endsWith('/reset-password'), (route) => {
+    sent += 1;
+    return route.fulfill({ headers: HEADERS, json: { link, expiresAt: '2026-11-03T10:30:00.000Z' } });
+  });
+  await page.goto('/admin/users');
+  const shot = async (name: string) => {
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${page.viewportSize()?.width}.png` });
+  };
+  const button = page.getByRole('button', { name: 'Actions for Taylor Reed' });
+  const ask = async () => {
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
+    await page.keyboard.press('Enter');
+  };
+  await ask();
+  const dialog = page.getByRole('dialog', { name: 'Issue a password-reset link?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectInsideViewport(page, { dialog });
+  await shot('50-password-link');
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+  expect(sent).toBe(0);
+
+  await ask();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  const made = page.getByRole('dialog', { name: 'Password-reset link issued' });
+  await expect(made.getByRole('textbox', { name: 'One-time link' })).toBeFocused();
+  await expect(made.getByRole('textbox', { name: 'One-time link' })).toHaveValue(link);
+  await expectInsideViewport(page, { made });
+  await shot('password-link-issued');
+  await page.keyboard.press('Escape');
+  await expect(made).toBeVisible();
+  await made.getByRole('button', { name: 'Done' }).press('Enter');
+  await expect(made).toHaveCount(0);
+  await expect(button).toBeFocused();
+  expect(await page.content()).not.toContain('k'.repeat(43));
+  expect(sent).toBe(1);
+});

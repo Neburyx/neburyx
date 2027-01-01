@@ -1,4 +1,4 @@
-import { ADMIN_INVITES_DAYS, ADMIN_INVITES_PAGE, adminInviteCreatedSchema, adminInviteRequestSchema, adminInvitesQuerySchema, adminInvitesResponseSchema, type AdminInviteCreated, type AdminInvitesResponse, type UserInvitesStore } from '@neburyx/contracts';
+import { ADMIN_INVITES_DAYS, ADMIN_INVITES_PAGE, adminInviteCreatedSchema, adminInviteRequestSchema, adminInvitesQuerySchema, adminInvitesResponseSchema, adminRecoveryLinkSchema, adminRecoveryRequestSchema, type AdminInviteCreated, type AdminInvitesResponse, type AdminRecoveryLink, type RecoveryIssue, type UserInvitesStore } from '@neburyx/contracts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { recordDelivery } from '../audit/delivery.js';
@@ -84,4 +84,17 @@ export async function revokeConsoleInvite(store: UserInvitesStore | undefined, {
   if (revoked === 'not-allowed') throw new AppError('ACCESS_DENIED');
   if (revoked === 'not-recorded') throw new AppError('AUDIT_UNAVAILABLE');
   throw new AppError('CONFLICT', { reason: revoked === 'used' ? 'invite-used' : 'invite-closed' });
+}
+
+/** Issues one recovery link. The caller is an Administrator already; the answer holds the link and nothing keeps it. */
+export async function recoveryLink(store: UserInvitesStore | undefined, purpose: RecoveryIssue['purpose'], { principal, traceId, personId, body, confirm }: Ask & { readonly personId: string }): Promise<AdminRecoveryLink> {
+  const id = z.uuid().safeParse(personId);
+  if (store === undefined || !id.success) throw new AppError('NOT_FOUND');
+  if (!adminRecoveryRequestSchema.safeParse(body).success) throw new AppError('INVALID_REQUEST');
+  const issued = await store.recover({ personId: id.data.toLowerCase(), purpose, actorId: principal.id, traceId, confirm });
+  if (issued.outcome === 'created') return adminRecoveryLinkSchema.parse({ link: issued.link, expiresAt: issued.expiresAt.toISOString() });
+  if (issued.refusal === 'unknown-person') throw new AppError('NOT_FOUND');
+  if (issued.refusal === 'not-allowed') throw new AppError('ACCESS_DENIED');
+  if (issued.refusal === 'not-recorded') throw new AppError('AUDIT_UNAVAILABLE');
+  throw new AppError('CONFLICT', { reason: issued.refusal });
 }

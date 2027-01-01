@@ -131,6 +131,11 @@
   gap: var(--space-8);
 }
 
+/* the line between the groups of a row's menu runs from edge to edge of it */
+.admin-user-actions .menu-separator {
+  margin-inline: calc(-1 * var(--space-6));
+}
+
 .admin-user-view:hover {
   text-decoration: underline;
 }

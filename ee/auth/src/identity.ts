@@ -254,7 +254,7 @@ export function createIdentityExtension({ createThrottle = createMemorySignInThr
     },
     userInvites: () => {
       if (mode !== 'user_based' || database === undefined || consolePool === undefined || writer === undefined) return undefined;
-      return createConsoleInvites({ pool: consolePool, newId: database.newId, writer, publicOrigin: settled().publicOrigin });
+      return createConsoleInvites({ pool: consolePool, newId: database.newId, writer, publicOrigin: settled().publicOrigin, totpKey: settled().accounts.totpKey });
     },
     principalResolver: () => createSessionResolver({ checks: { sessionToken: (cookie) => settled().checks.sessionToken(cookie) }, store }),
     requestGuard: (): RequestGuard => {

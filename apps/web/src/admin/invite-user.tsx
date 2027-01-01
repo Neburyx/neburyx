@@ -23,12 +23,13 @@ const EMPTY = { name: '', email: '', signInName: '', role: 'investigator' };
 type Field = keyof typeof FIELD_PROBLEMS;
 
 /** 31 Oct 2026 10:30 */
-const moment = (at: string): string => {
+export const moment = (at: string): string => {
   const [date, time] = formatUtcUnzoned(Date.parse(at)).split(', ');
   return `${date} ${time?.slice(0, 5)}`;
 };
 
-function Created({ name, invite, onDone }: { readonly name: string; readonly invite: AdminInviteCreated; readonly onDone: () => void }) {
+/** A link that is shown here and nowhere again, with Copy and what whoever holds it can do. */
+export function LinkOnce({ name, value, warning, recorded, done, onDone }: { readonly name: string; readonly value: string; readonly warning: string; readonly recorded: string; readonly done: string; readonly onDone: () => void }) {
   const [byHand, setByHand] = useState(false);
   const link = useRef<HTMLInputElement>(null);
   // the form that had the focus is gone
@@ -37,19 +38,19 @@ function Created({ name, invite, onDone }: { readonly name: string; readonly inv
     <div className="view-form">
       <p className="view-scope">{sendIt(name)}</p>
       <div className="invite-link">
-        <input ref={link} type="text" readOnly aria-label={INVITE_COPY.link} value={invite.link} onFocus={(event) => {
+        <input ref={link} type="text" readOnly aria-label={INVITE_COPY.link} value={value} onFocus={(event) => {
           // selected from the end to the start, so that the box shows where the link begins
           event.target.setSelectionRange(0, event.target.value.length, 'backward');
           event.target.scrollLeft = 0;
         }} />
-        <CopyButton label={INVITE_COPY.copyLabel} text={invite.link} caption={INVITE_COPY.copy} onRefused={() => setByHand(true)} />
+        <CopyButton label={INVITE_COPY.copyLabel} text={value} caption={INVITE_COPY.copy} onRefused={() => setByHand(true)} />
       </div>
       {byHand ? <p className="view-hint">{COPY_BY_HAND}</p> : null}
-      <p className="invite-warning">{linkWarning(moment(invite.expiresAt))}</p>
-      <p className="view-hint">{INVITE_COPY.recorded}</p>
+      <p className="invite-warning">{warning}</p>
+      <p className="view-hint">{recorded}</p>
       <div className="rename-actions">
         <button type="button" className="primary" onClick={onDone}>
-          {INVITE_COPY.done}
+          {done}
         </button>
       </div>
     </div>
@@ -146,7 +147,7 @@ export function InviteUserDialog({ onClose, onCreated }: { readonly onClose: () 
             </div>
           </form>
         ) : (
-          <Created name={created.name} invite={created.invite} onDone={onClose} />
+          <LinkOnce name={created.name} value={created.invite.link} warning={linkWarning(moment(created.invite.expiresAt))} recorded={INVITE_COPY.recorded} done={INVITE_COPY.done} onDone={onClose} />
         )
       }
     </Dialog>

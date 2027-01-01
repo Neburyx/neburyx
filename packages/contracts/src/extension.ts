@@ -879,9 +879,25 @@ export interface InviteListRead {
 /** `closed`: expired or taken back already. `unknown`: no invite has this id. */
 export type InviteRevoked = 'revoked' | 'used' | 'closed' | 'unknown' | 'not-allowed' | 'not-recorded';
 
+export interface RecoveryIssue {
+  readonly personId: string;
+  readonly purpose: 'password_reset' | 'mfa_reset';
+  readonly actorId: string;
+  readonly traceId: string;
+  /** The look at the caller, taken while their account and the person's are held. */
+  readonly confirm: () => Promise<void>;
+}
+
+/** `not-editable`: the caller asked for themself. `not-recorded`: nothing was changed. */
+export type RecoveryIssued =
+  | { readonly outcome: 'created'; readonly link: string; readonly expiresAt: Date }
+  | { readonly outcome: 'refused'; readonly refusal: 'unknown-person' | 'not-editable' | 'account-disabled' | 'key-mismatch' | 'not-allowed' | 'not-recorded' };
+
 /** The invites of a user-based deployment; every change and its audit event are stored in one transaction. */
 export interface UserInvitesStore {
   issue(request: InviteIssue): Promise<InviteIssued>;
+  /** One recovery link for one account, ending its earlier ones, its sessions and its lockout. */
+  recover(request: RecoveryIssue): Promise<RecoveryIssued>;
   list(request: InviteListRequest): Promise<InviteListRead>;
   revoke(request: { readonly id: string; readonly actorId: string; readonly traceId: string; readonly confirm: () => Promise<void> }): Promise<InviteRevoked>;
 }

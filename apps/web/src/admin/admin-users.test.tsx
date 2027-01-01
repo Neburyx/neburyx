@@ -74,7 +74,7 @@ describe('the Users and access page', () => {
     const table = await screen.findByRole('table', { name: 'Users' });
     expect(table.textContent).toContain('fincrimeclaims');
     expect(screen.getByText('Assigned sources lists the sources you can read.')).toBeTruthy();
-    expect(screen.getByText('Roles and source grants. People sign in with a password and a one-time code.')).toBeTruthy();
+    expect(screen.getByText('Roles and source grants. People sign in with a password and a one-time code. Invites and recovery links are managed here.')).toBeTruthy();
   });
 
   it('says where identity comes from in SSO mode', async () => {

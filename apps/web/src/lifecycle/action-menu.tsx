@@ -7,6 +7,8 @@ export interface ActionMenuItem {
   readonly disabled: boolean;
   /** Red, and set apart from the items before it. */
   readonly tone?: 'danger';
+  /** Set apart from the items before it by a line. */
+  readonly separated?: boolean;
   /** Runs when the item is chosen; `close` shuts the menu, with or without giving the focus back to its button. */
   readonly run: (close: (restoreFocus: boolean) => void) => void;
 }
@@ -71,7 +73,7 @@ export function ActionMenu({ buttonRef, buttonLabel, menuLabel, items, align = '
         <div ref={panel} id={menuId} className={`menu-panel investigation-menu-panel${align === 'end' ? ' investigation-menu-panel-end' : ''}`} role="menu" aria-label={menuLabel} onKeyDown={onKeyDown}>
           {items.map((item) => (
             <Fragment key={item.id}>
-            {item.tone === 'danger' ? <div role="separator" className="menu-separator" /> : null}
+            {item.tone === 'danger' || item.separated === true ? <div role="separator" className="menu-separator" /> : null}
             <button
               type="button"
               role="menuitem"
