@@ -417,6 +417,21 @@ describe('adding and removing members', () => {
     expect(sent).toEqual([['add', '1', { userId: 'p4', expectedVersion: 1 }]]);
     expect(screen.queryByRole('button', { name: /^Noor Haddad/ })).toBeNull();
     expect((button('Add to team') as HTMLButtonElement).disabled).toBe(true);
+    // ready for the next name, with nothing said about the one just added
+    expect((search() as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText(/No active account/)).toBeNull();
+  });
+
+  it('keeps a name typed while a person is being added', async () => {
+    const { actor, search, release } = await changing([stored], { holdWrites: true });
+    await actor.type(search(), 'noor');
+    await actor.click(await screen.findByRole('button', { name: /^Noor Haddad/ }));
+    await actor.click(button('Add to team'));
+    await actor.clear(search());
+    await actor.type(search(), 'taylor');
+    release();
+    expect(await screen.findByText('Noor Haddad was added to the team.')).toBeTruthy();
+    expect((search() as HTMLInputElement).value).toBe('taylor');
   });
 
   it('says why a person cannot be added', async () => {

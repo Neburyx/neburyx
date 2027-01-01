@@ -76,6 +76,8 @@ async function readPool(client: ApiClient, teamId: string, signal: AbortSignal):
 }
 
 interface FinderProps {
+  readonly typed: string;
+  readonly onType: (typed: string) => void;
   readonly pool: Pool | undefined;
   readonly busy: boolean;
   readonly onUse: () => void;
@@ -84,8 +86,7 @@ interface FinderProps {
   readonly input: { current: HTMLInputElement | null };
 }
 
-function Finder({ pool, busy, onUse, onRetry, onAdd, input }: FinderProps) {
-  const [typed, setTyped] = useState('');
+function Finder({ typed, onType, pool, busy, onUse, onRetry, onAdd, input }: FinderProps) {
   const [chosen, setChosen] = useState<string>();
   const id = useId();
   const wanted = typed.trim().toLocaleLowerCase();
@@ -127,7 +128,7 @@ function Finder({ pool, busy, onUse, onRetry, onAdd, input }: FinderProps) {
           value={typed}
           onChange={(event) => {
             onUse();
-            setTyped(event.target.value);
+            onType(event.target.value);
           }}
         />
       </div>
@@ -204,6 +205,7 @@ export function TeamMembers({ team, onClose, onGone, onChanged, onLate }: Props)
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ readonly kind: 'done'; readonly text: string } | { readonly kind: 'refused'; readonly text: string } | { readonly kind: 'elsewhere' } | { readonly kind: 'unknown' }>();
   const input = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState('');
   const readAgain = () => {
     reload();
     onChanged();
@@ -213,6 +215,7 @@ export function TeamMembers({ team, onClose, onGone, onChanged, onLate }: Props)
     // a press from a page that is being read again would name an old version
     if (busy || answer === undefined || state.phase === 'loading') return;
     const { version } = answer;
+    const searched = typed;
     setBusy(true);
     setSaid(undefined);
     const outcome = await sendTeamChange((signal) =>
@@ -234,6 +237,8 @@ export function TeamMembers({ team, onClose, onGone, onChanged, onLate }: Props)
       return readAgain();
     }
     setSaid({ kind: 'done', text: verb === 'add' ? CHANGE.added(person.name) : CHANGE.removed(person.name) });
+    // the person added is no longer one to search for; a name typed since the press stays
+    if (verb === 'add') setTyped((held) => (held === searched ? '' : held));
     setPool((held) => {
       if (held?.phase !== 'ready') return held;
       const members = new Set(held.members);
@@ -302,7 +307,7 @@ export function TeamMembers({ team, onClose, onGone, onChanged, onLate }: Props)
       {body()}
       {answer?.mode === 'user_based' && failure === undefined ? (
         <>
-          <Finder pool={pool} busy={busy} input={input} onUse={() => setWanted(true)} onRetry={() => setRound((held) => held + 1)} onAdd={(user) => void change(user, 'add')} />
+          <Finder typed={typed} onType={setTyped} pool={pool} busy={busy} input={input} onUse={() => setWanted(true)} onRetry={() => setRound((held) => held + 1)} onAdd={(user) => void change(user, 'add')} />
           <p className="admin-user-line team-saved">{CHANGE.saved}</p>
         </>
       ) : null}
