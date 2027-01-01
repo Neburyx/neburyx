@@ -86,7 +86,8 @@ export type AuditFileCheck = (principal: Principal, row: { readonly heldReferenc
 export function createAuditFileCheck(deps: MarkDeps & { readonly store: Pick<AuditViewStore, 'liveInvestigations'> }): AuditFileCheck {
   return async (principal, row) => {
     const held = row.heldReferences?.auditExport;
-    const answer = held === undefined ? 'unsure' : await stillHeld(deps, principal, held);
+    // a row that never named a file holds no scope, and is still not for a maker who is no longer an Administrator
+    const answer = principal.role !== 'administrator' ? 'no' : held === undefined ? 'unsure' : await stillHeld(deps, principal, held);
     if (answer === 'yes') return undefined;
     // in doubt nothing is handed out, and the file is kept for a later request
     return answer === 'no' ? { reason: 'access-changed', keepsFile: false, result: 'denied' } : { reason: 'access-changed', keepsFile: true, result: 'refused' };

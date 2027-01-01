@@ -352,3 +352,48 @@ describe('the download of an audit export while something changes', () => {
     expect(row()).toBe('ready');
   });
 });
+
+describe('the record of an audit export that is no longer a file', () => {
+  const made = async (status: 'expired' | 'past its date' | 'never made') => {
+    const built = rig();
+    await built.run();
+    const id = built.exports.rows[0]?.id ?? '';
+    if (status === 'expired') await built.exports.expireExport(id);
+    const refusals: unknown[] = [];
+    const service = createExportService({
+      retentionDays: () => Promise.resolve(7),
+      store:
+        status === 'expired'
+          ? built.exports
+          : { ...built.exports, readExport: async (...args: Parameters<typeof built.exports.readExport>) => {
+              const found = await built.exports.readExport(...args);
+              if (found === undefined) return undefined;
+              return status === 'past its date' ? { ...found, expiredNow: true } : { ...found, row: { ...found.row, status: 'failed' as const, heldReferences: null } };
+            } },
+      files: createExportFileStore(built.directory),
+      mapping,
+      audit: { record: () => Promise.resolve() },
+      refusalAudit: { record: (event: unknown) => (refusals.push(event), Promise.resolve()) },
+      auditFiles: createAuditFileCheck({
+        store: { liveInvestigations: () => Promise.resolve(built.state.live) },
+        mapping,
+        declaredTypesOf: (source) => ({ ...DECLARED(source), ruleDigestOf: ruleDigestForTest, confirmRules: () => Promise.resolve() }),
+        policy: createRolePolicy(),
+      }),
+      logger: { warn: () => undefined },
+    } as unknown as Parameters<typeof createExportService>[0]);
+    return { read: (principal: Principal) => service.get({ traceId: 'trace', principal, id }), refusals };
+  };
+
+  it.each(['expired', 'past its date', 'never made'] as const)('is refused to a maker who is no longer an Administrator, and recorded, where it is %s', async (status) => {
+    const { read, refusals } = await made(status);
+    await expect(read({ ...ADMIN, role: 'investigator' })).rejects.toMatchObject({ code: 'ACCESS_DENIED', details: { reason: 'access-changed' } });
+    expect(refusals).toMatchObject([{ action: 'audit.export.download', result: 'denied', actorId: ADMIN.id }]);
+  });
+
+  it.each(['expired', 'past its date', 'never made'] as const)('is still told to the Administrator who made it where it is %s', async (status) => {
+    const { read, refusals } = await made(status);
+    expect(await read(ADMIN)).toMatchObject({ status: status === 'never made' ? 'failed' : 'expired', filename: null, sizeBytes: null });
+    expect(refusals).toEqual([]);
+  });
+});

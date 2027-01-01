@@ -346,11 +346,15 @@ export function createExportService(deps: Deps): ExportService {
 
   async function auditRecord(call: { readonly traceId: string; readonly principal: Principal }, { row, expiredNow }: { readonly row: ExportRow; readonly expiredNow: boolean }): Promise<ExportRecord> {
     const record = exportRecordOf(row);
-    if (row.status !== 'ready' || expiredNow) return { ...record, status: row.status === 'ready' ? 'expired' : record.status, filename: null, sizeBytes: null };
-    const refusal = await auditRefusalOf(call, row);
-    if (refusal === undefined) return record;
-    await recordAuditRefusal(call, refusal.result, refusal.reason);
-    throw new AppError('ACCESS_DENIED', { reason: refusal.reason });
+    const gone = row.status !== 'ready' || expiredNow;
+    // the record of a file that is gone is refused by the same rule as a ready one; a row that never came to hold a file has only its maker's role to ask
+    const neverHeld = row.status !== 'ready' && row.heldReferences?.auditExport === undefined && call.principal.role === 'administrator';
+    const refusal = neverHeld ? undefined : await auditRefusalOf(call, row);
+    if (refusal !== undefined) {
+      await recordAuditRefusal(call, refusal.result, refusal.reason);
+      throw new AppError('ACCESS_DENIED', { reason: refusal.reason });
+    }
+    return gone ? { ...record, status: row.status === 'ready' ? 'expired' : record.status, filename: null, sizeBytes: null } : record;
   }
 
   /** The download of an audit export: judged by the right to what was read, never by reading it again. */
