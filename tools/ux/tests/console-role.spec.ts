@@ -26,9 +26,9 @@ async function roleChanges(context: BrowserContext, ...answers: ReturnType<typeo
   return sent;
 }
 
-/** The open invites the person of the dialog issued: the count is all the dialog takes from the answer. */
-const issuedInvites = (context: BrowserContext, open: number) =>
-  context.route((url) => url.pathname === '/v1/admin/invites' && url.searchParams.has('issuedBy'), (route) => route.fulfill({ headers: HEADERS, json: { items: [], open: { value: open, quality: 'exact', scope: 'invites' }, olderNotShown: false, nextCursor: null } }));
+/** The open invites and recovery links the person of the dialog issued: the counts are all the dialog takes from the answer. */
+const issuedInvites = (context: BrowserContext, open: number, links = 0) =>
+  context.route((url) => url.pathname === '/v1/admin/invites' && url.searchParams.has('issuedBy'), (route) => route.fulfill({ headers: HEADERS, json: { items: [], open: { value: open, quality: 'exact', scope: 'invites' }, openRecoveryLinks: { value: links, quality: 'exact', scope: 'links' }, olderNotShown: false, nextCursor: null } }));
 
 test('asks before a role changes, and says what a refused change came to, by keyboard', async ({ context, page }, info) => {
   await signedInForInvites(context);
@@ -105,7 +105,7 @@ test('signs an Administrator who demotes themself out, with no error page', asyn
 
 test('asks before an account is disabled or enabled, and shows what is stored, by keyboard', async ({ context, page }, info) => {
   await signedInForInvites(context);
-  await issuedInvites(context, 2);
+  await issuedInvites(context, 2, 1);
   let status: 'active' | 'disabled' = 'active';
   const sent: unknown[] = [];
   await context.route((url) => /\/(?:disable|enable)$/u.test(url.pathname), (route) => {
@@ -138,7 +138,7 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Disable Jordan Pike?' });
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(dialog).toContainText('The open invites they made will end (2 now).');
+  await expect(dialog).toContainText('The open invites and recovery links they made will end (2 invites, 1 recovery link now).');
   await expectInsideViewport(page, { dialog });
   await shot('50-disable');
   await page.keyboard.press('Escape');
@@ -201,6 +201,7 @@ test('asks before a password-reset link is issued, and shows it once, by keyboar
     sent += 1;
     return route.fulfill({ headers: HEADERS, json: { link, expiresAt: '2026-11-03T10:30:00.000Z' } });
   });
+  await context.route((url) => url.pathname.endsWith('/reset-mfa'), (route) => route.fulfill({ headers: HEADERS, json: { link, expiresAt: '2026-11-03T10:30:00.000Z' } }));
   await page.goto('/admin/users');
   const shot = async (name: string) => {
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${page.viewportSize()?.width}.png` });
@@ -224,6 +225,8 @@ test('asks before a password-reset link is issued, and shows it once, by keyboar
   // the other link asks in its own words, and Cancel sends nothing
   await button.focus();
   await page.keyboard.press('Enter');
+  // a key sent before the menu has its focus is lost
+  await expect(page.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   const authenticator = page.getByRole('dialog', { name: 'Issue an authenticator-reset link?' });
@@ -248,6 +251,21 @@ test('asks before a password-reset link is issued, and shows it once, by keyboar
   await expect(button).toBeFocused();
   expect(await page.content()).not.toContain('k'.repeat(43));
   expect(sent).toBe(1);
+
+  await page.keyboard.press('Enter');
+  // a key sent before the menu has its focus is lost
+  await expect(page.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(authenticator.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  const second = page.getByRole('dialog', { name: 'Authenticator-reset link issued' });
+  await expect(second.getByRole('textbox', { name: 'One-time link' })).toHaveValue(link);
+  await expectInsideViewport(page, { second });
+  await shot('authenticator-link-issued');
+  await second.getByRole('button', { name: 'Done' }).press('Enter');
+  await expect(second).toHaveCount(0);
 });
 
 test('offers a link to a locked person, and says what a link that was not issued came to', async ({ context, page }, info) => {
@@ -297,7 +315,7 @@ test('offers a link to a locked person, and says what a link that was not issued
   await ask();
   await dialog.getByRole('button', { name: 'Issue link' }).press('Enter');
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText('Whether a password-reset link was made for Jordan Pike is not known here.')).toBeVisible();
+  await expect(page.getByText('It is not known whether a password-reset link was made for Jordan Pike. A new one replaces it.')).toBeVisible();
   await shot('link-answer-lost');
   expect(sent).toBe(3);
 });

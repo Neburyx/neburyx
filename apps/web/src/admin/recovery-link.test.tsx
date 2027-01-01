@@ -116,12 +116,13 @@ describe('issuing a password-reset link from the Users page', () => {
     expect(sent).toHaveLength(2);
   });
 
-  it('cannot tell after a lost answer, says that issuing again replaces it and reads the list again', async () => {
+  it('cannot tell after a lost answer, says that a new one replaces it and reads the list again', async () => {
     open({ answers: [failed('NETWORK_UNAVAILABLE')] });
     await choose();
     await confirm('Issue link');
     expect(await screen.findByText(`${RECOVERY_COPY.password_reset.unknown('Person 1')} ${ROLE_COPY.listed}`)).toBeTruthy();
-    expect(RECOVERY_COPY.password_reset.unknown('Person 1')).toContain('Issuing again replaces it.');
+    expect(RECOVERY_COPY.password_reset.unknown('Person 1')).toBe('It is not known whether a password-reset link was made for Person 1. A new one replaces it.');
+    expect(RECOVERY_COPY.mfa_reset.unknown('Person 1')).toBe('It is not known whether an authenticator-reset link was made for Person 1. A new one replaces it.');
   });
 
   it('asks in its own words for an authenticator-reset link and sends that request', async () => {
