@@ -52,13 +52,13 @@ function exportOf(sink: AuditStore['sink'] = audit.sink) {
   return (key: string = uuidv7()) => create({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), key, fingerprint: 'same', request: { from: TODAY, to: TODAY } });
 }
 
-/** `count` events of the granted source, one microsecond apart. */
-const seed = (count: number): Promise<unknown> =>
+/** `count` events of a source, the granted one unless another is named, one microsecond apart. */
+const seed = (count: number, sourceId = 'demo'): Promise<unknown> =>
   rows(
     database.ownerUrl,
     `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id)
-     SELECT gen_random_uuid(), $1::timestamptz + n * interval '1 microsecond', $2::uuid, 'investigator', 'graph.expand', 'success', 'demo', 'trace' FROM generate_series(1, $3::int) AS n`,
-    [`${TODAY}T00:00:01Z`, OTHER, count],
+     SELECT gen_random_uuid(), $1::timestamptz + n * interval '1 microsecond', $2::uuid, 'investigator', 'graph.expand', 'success', $4, 'trace' FROM generate_series(1, $3::int) AS n`,
+    [`${TODAY}T00:00:01Z`, OTHER, count, sourceId],
   );
 
 const exportRows = async (): Promise<{ status: string; storage_key: string | null }[]> => (await rows(database.ownerUrl, 'SELECT status, storage_key FROM exports ORDER BY created_at')) as { status: string; storage_key: string | null }[];
@@ -193,6 +193,8 @@ describe('an export of the audit log against Postgres', () => {
 
   it('writes a file of exactly the limit and refuses one event more', async () => {
     await seed(10_000);
+    // events of a source without a grant are no part of the selection, so they use up none of the limit
+    await seed(5, 'ungranted');
     const started = performance.now();
     await exportOf()();
     // eslint-disable-next-line no-console -- the measured time is recorded from the test output
