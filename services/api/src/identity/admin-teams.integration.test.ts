@@ -454,3 +454,30 @@ describe('a team and what a person may read', () => {
     await drop('the team is deleted', `/v1/admin/teams/${id}`);
   });
 });
+
+describe('two Administrators changing one team from the same version', () => {
+  type Change = (id: string, userId: string) => Parameters<Site['call']>[1];
+  const renameTo = (name: string): Change => (id) => ({ method: 'PUT', url: `/v1/admin/teams/${id}`, payload: { name, expectedVersion: 1 } });
+  const deleted: Change = (id) => ({ method: 'DELETE', url: `/v1/admin/teams/${id}`, headers: { 'if-match': '"1"' } });
+  const joined: Change = (id, userId) => ({ method: 'POST', url: `/v1/admin/teams/${id}/members`, payload: { userId, expectedVersion: 1 } });
+
+  it.each([
+    ['a rename and a rename', renameTo('First'), renameTo('Second'), [200, 409]],
+    ['a rename and a delete', renameTo('First'), deleted, [200, 409]],
+    ['an addition and a rename', joined, renameTo('Second'), [200, 409]],
+  ] as const)('stores the first of %s and refuses the second', async (_what, one, two, statuses) => {
+    const site = await install('user_based');
+    const { person: admin } = await administrator(site);
+    const other = await site.signIn(site.people.second);
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+    const made = await site.call(admin, { method: 'POST', url: '/v1/admin/teams', payload: { name: 'Fraud Ops' } });
+    const { id } = adminTeamSavedSchema.parse(made.json());
+
+    // the two callers hold no row in common: only the team's own row can make the second see what the first stored
+    const answers = await inTurn(site, { text: 'SELECT 1 FROM teams WHERE id = $1 FOR UPDATE', values: [id] }, [() => site.call(admin, one(id, other.userId)), () => site.call(other, two(id, other.userId))]);
+
+    expect(answers.map((answer) => answer.statusCode)).toEqual(statuses);
+    expect((answers[1]?.json() as { error: { details?: { reason?: string } } }).error.details?.reason).toBe('stale-version');
+    expect(await site.sql('SELECT version FROM teams')).toEqual([{ version: 2 }]);
+  });
+});

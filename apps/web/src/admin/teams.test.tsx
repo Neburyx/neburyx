@@ -324,15 +324,16 @@ describe('creating, renaming and deleting a team', () => {
 const account = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => ({ id, name: `Person ${id}`, email: null, role: 'investigator', status: 'active', lastActiveAt: null, signInName: `person.${id}`, locked: false, breakGlass: false, version: 1, sources: [], ...over });
 
 /** The team holds Maya on its first page and Taylor on its second; the accounts come in two pages. */
-async function changing(writes: Write[], { holdUsers = false }: { holdUsers?: boolean } = {}) {
+async function changing(writes: Write[], { holdUsers = false, holdWrites = false, membersFailFrom }: { holdUsers?: boolean; holdWrites?: boolean; membersFailFrom?: number } = {}) {
   const sent: unknown[][] = [];
   const reads = { users: 0, members: 0, teams: 0 };
   let version = 1;
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const next = (...call: unknown[]) => {
+  const next = async (...call: unknown[]) => {
     sent.push(call);
     const result = writes[Math.min(sent.length, writes.length) - 1] as Write;
+    if (holdWrites) await held;
     version += 1;
     return result;
   };
@@ -352,12 +353,13 @@ async function changing(writes: Write[], { holdUsers = false }: { holdUsers?: bo
     },
     getAdminTeamMembers: async (_id, cursor) => {
       reads.members += 1;
+      if (membersFailFrom !== undefined && reads.members >= membersFailFrom) return refusedPeople('AUDIT_UNAVAILABLE');
       const answer = cursor === undefined ? people([person()], { nextCursor: 'm' }) : people([taylor]);
       return answer.ok ? { ok: true, value: { ...answer.value, version } } : answer;
     },
     postAdminTeamMember: async (id, body) => next('add', id, body),
     deleteAdminTeamMember: async (id, userId, from) => {
-      const result = next('remove', id, userId, from);
+      const result = await next('remove', id, userId, from);
       return result.ok ? { ok: true, value: null } : result;
     },
   };
@@ -450,5 +452,73 @@ describe('adding and removing members', () => {
     await actor.click(button('Remove Maya Chen'));
     await vi.waitFor(() => expect(screen.queryByText('Maya Chen · Investigator')).toBeNull());
     expect(screen.queryByRole('complementary', { name: 'Members of Fraud Ops' })).toBeNull();
+  });
+});
+
+describe('a change of members that is answered late or not at all', () => {
+  it('reads the people again where one is removed while the search is still being read', async () => {
+    const { actor, reads, search, release } = await changing([stored], { holdUsers: true });
+    await actor.type(search(), 'maya');
+    await vi.waitFor(() => expect(reads.users).toBe(3));
+    const before = reads.users;
+    await actor.click(button('Remove Maya Chen'));
+    await screen.findByText('Maya Chen was removed from the team.');
+    await vi.waitFor(() => expect(reads.users).toBeGreaterThan(before));
+    release();
+  });
+
+  it.each([
+    ['a refusal', conflict('stale-version'), 'The change to the members of Fraud Ops was not saved.'],
+    ['a lost answer', refusedWrite('NETWORK_UNAVAILABLE'), 'Whether the change to the members of Fraud Ops was saved is not known here.'],
+    ['a team that is gone', refusedWrite('NOT_FOUND'), 'The change to the members of Fraud Ops was not saved.'],
+  ])('says %s on the page where the panel was closed before it came', async (_what, write, said) => {
+    const { actor, release } = await changing([write], { holdWrites: true });
+    await actor.click(button('Remove Maya Chen'));
+    await actor.click(button('Close members'));
+    release();
+    expect(await screen.findByText(said)).toBeTruthy();
+    expect(screen.queryByText('That team is gone. The list was read again.')).toBeNull();
+  });
+
+  it('leaves another panel open where the answer for a closed one says its team is gone', async () => {
+    const { actor, release } = await changing([refusedWrite('NOT_FOUND')], { holdWrites: true });
+    await actor.click(button('Remove Maya Chen'));
+    await actor.click(button('Close members'));
+    await actor.click(button('Members of Fraud Ops'));
+    await screen.findByText('Maya Chen · Investigator');
+    release();
+    await screen.findByText('The change to the members of Fraud Ops was not saved.');
+    expect(screen.getByRole('complementary', { name: 'Members of Fraud Ops' })).toBeTruthy();
+  });
+
+  it('does not say the members were read again where that read failed', async () => {
+    const { actor } = await changing([refusedWrite('NETWORK_UNAVAILABLE')], { membersFailFrom: 2 });
+    await actor.click(button('Remove Maya Chen'));
+    expect(await screen.findByText('Whether the change was saved is not known here.')).toBeTruthy();
+    expect(screen.queryByText(/were read again/)).toBeNull();
+  });
+});
+
+describe('a name typed over a list that has moved on', () => {
+  it('stays in the dialog where the read again finds the page gone', async () => {
+    let listed = 0;
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUsers: async () => ({ ok: true, value: { mode: 'user_based', items: [], total: { value: 4, quality: 'exact', scope: 'users' }, openInvites: 0, nextCursor: null } }),
+      getAdminTeams: async () => {
+        listed += 1;
+        return listed === 1 ? reply('user_based', [team('1', { name: 'Fraud Ops' })]) : failed('CURSOR_INVALIDATED');
+      },
+      putAdminTeam: async () => conflict('stale-version'),
+    };
+    renderApp('/admin/users', client);
+    const actor = userEvent.setup();
+    await actor.click(await screen.findByRole('button', { name: 'Teams' }));
+    await actor.click(await screen.findByRole('button', { name: 'Rename Fraud Ops' }));
+    await actor.type(field(), ' north');
+    await actor.click(button('Save name'));
+    await actor.click(await screen.findByRole('button', { name: 'Reload' }));
+    await vi.waitFor(() => expect(listed).toBe(2));
+    expect((field() as HTMLInputElement).value).toBe('Fraud Ops north');
   });
 });

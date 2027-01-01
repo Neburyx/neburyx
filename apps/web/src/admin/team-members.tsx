@@ -154,10 +154,12 @@ interface Props {
   readonly onClose: () => void;
   /** The team is no longer one the list can open. */
   readonly onGone: () => void;
+  /** The answer of a change that came back after the panel was closed: the page is left to say it. */
+  readonly onLate: (outcome: 'saved' | 'not-saved' | 'unknown') => void;
 }
 
 /** The people in one team, beside the list. Nothing of them is held once the panel closes or the read is refused. */
-export function TeamMembers({ team, onClose, onGone, onChanged }: Props) {
+export function TeamMembers({ team, onClose, onGone, onChanged, onLate }: Props) {
   const client = useApiClient();
   const [pages, setPages] = useState<readonly string[]>([]);
   const cursor = pages.at(-1);
@@ -177,6 +179,17 @@ export function TeamMembers({ team, onClose, onGone, onChanged }: Props) {
   const [wanted, setWanted] = useState(false);
   const [round, setRound] = useState(0);
   const [pool, setPool] = useState<Pool>();
+  const reading = useRef(false);
+  useLayoutEffect(() => {
+    reading.current = pool?.phase === 'loading';
+  }, [pool]);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
   useEffect(() => {
     if (!wanted) return;
     const stop = new AbortController();
@@ -189,7 +202,7 @@ export function TeamMembers({ team, onClose, onGone, onChanged }: Props) {
     return () => stop.abort();
   }, [wanted, round, client, team.id, refuseAdminRead]);
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ readonly kind: 'done' | 'refused'; readonly text: string } | { readonly kind: 'elsewhere' }>();
+  const [said, setSaid] = useState<{ readonly kind: 'done'; readonly text: string } | { readonly kind: 'refused'; readonly text: string } | { readonly kind: 'elsewhere' } | { readonly kind: 'unknown' }>();
   const input = useRef<HTMLInputElement>(null);
   const readAgain = () => {
     reload();
@@ -208,15 +221,16 @@ export function TeamMembers({ team, onClose, onGone, onChanged }: Props) {
     setBusy(false);
     if (outcome.kind === 'no-access') return refuseAdminRead?.(outcome.failure);
     if (outcome.kind === 'access-changed') {
-      onClose();
+      if (!closed.current) onClose();
       return reloadMe();
     }
+    if (closed.current) return onLate(outcome.kind === 'saved' || outcome.kind === 'unknown' ? outcome.kind : 'not-saved');
     if (outcome.kind === 'elsewhere') return setSaid({ kind: 'elsewhere' });
     if (outcome.kind === 'refused') return setSaid({ kind: 'refused', text: outcome.text });
     if (outcome.kind === 'gone') return onGone();
     input.current?.focus();
     if (outcome.kind === 'unknown') {
-      setSaid({ kind: 'refused', text: CHANGE.unknown });
+      setSaid({ kind: 'unknown' });
       return readAgain();
     }
     setSaid({ kind: 'done', text: verb === 'add' ? CHANGE.added(person.name) : CHANGE.removed(person.name) });
@@ -227,6 +241,8 @@ export function TeamMembers({ team, onClose, onGone, onChanged }: Props) {
       else members.delete(person.id);
       return { ...held, members };
     });
+    // a search still being read may have read the members before this change
+    if (reading.current) setRound((held) => held + 1);
     reload();
     onChanged();
   };
@@ -277,6 +293,9 @@ export function TeamMembers({ team, onClose, onGone, onChanged }: Props) {
             input.current?.focus();
           }}
         />
+      ) : said.kind === 'unknown' ? (
+        // what is stored is only on show once the members have been read again
+        <p role="alert">{state.phase === 'ready' && failure === undefined ? CHANGE.unknown : CHANGE.unsure}</p>
       ) : (
         <p role={said.kind === 'done' ? 'status' : 'alert'}>{said.text}</p>
       )}

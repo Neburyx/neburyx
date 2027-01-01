@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AdminTeam, AdminTeamsResponse } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
@@ -111,9 +111,11 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
   const opener = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState<AdminTeam>();
   const [gone, setGone] = useState(false);
+  const [late, setLate] = useState<string>();
   const openMembers = useCallback((team: AdminTeam, button: HTMLButtonElement) => {
     opener.current = button;
     setGone(false);
+    setLate(undefined);
     setOpen(team);
   }, []);
   const [managing, setManaging] = useState<{ readonly verb: 'create' } | { readonly verb: 'rename' | 'delete'; readonly team: AdminTeam }>();
@@ -125,6 +127,7 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
     setOpen(undefined);
     setGone(false);
     setSaid(undefined);
+    setLate(undefined);
     setManaging(verb === 'create' || team === undefined ? { verb: 'create' } : { verb, team });
   }, []);
   const closeManaging = () => {
@@ -147,92 +150,106 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
     setGone(true);
     reload();
   }, [reload]);
+  const onLate = (team: AdminTeam, outcome: 'saved' | 'not-saved' | 'unknown') => {
+    if (outcome !== 'saved') setLate(outcome === 'unknown' ? TEAMS_COPY.change.lateUnknown(team.name) : TEAMS_COPY.change.lateNotSaved(team.name));
+    reload();
+  };
   const focused = useRef(false);
   useEffect(() => {
     if (!paged || focused.current || answer === undefined) return;
     focused.current = true;
     controls.current?.querySelector<HTMLElement>('.admin-users-pages button')?.focus();
   }, [paged, answer]);
-  if (failure?.code === 'CURSOR_INVALIDATED') {
-    return (
-      <>
-        <AdminTabs {...views} />
-        <p role="alert">{TEAMS_COPY.listChanged}</p>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            restart();
-            // on the first page the cursor stays as it is, so the read is asked for here
-            if (cursor === undefined) reload();
-          }}
-        >
-          {USERS_COPY.startAgain}
-        </button>
-      </>
-    );
-  }
-  // nothing of an earlier answer stays once the person is refused
-  if (failure !== undefined && (refused || answer === undefined)) {
-    return (
-      <>
-        <AdminTabs {...views} />
-        <FailureBox failure={failure} retry={{ name: RETRY_NAMES.teams, run: refused ? reloadMe : reload }} />
-      </>
-    );
-  }
   const next = answer?.nextCursor ?? null;
   const held = (team: AdminTeam): AdminTeam | null => answer?.items.find((each) => each.id === team.id) ?? null;
+  const body = () => {
+    if (failure?.code === 'CURSOR_INVALIDATED') {
+      return (
+        <>
+          <AdminTabs {...views} />
+          <p role="alert">{TEAMS_COPY.listChanged}</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              restart();
+              // on the first page the cursor stays as it is, so the read is asked for here
+              if (cursor === undefined) reload();
+            }}
+          >
+            {USERS_COPY.startAgain}
+          </button>
+        </>
+      );
+    }
+    // nothing of an earlier answer stays once the person is refused
+    if (failure !== undefined && (refused || answer === undefined)) {
+      return (
+        <>
+          <AdminTabs {...views} />
+          <FailureBox failure={failure} retry={{ name: RETRY_NAMES.teams, run: refused ? reloadMe : reload }} />
+        </>
+      );
+    }
+    return (
+      <>
+        <div className="admin-users-toolbar">
+          <AdminTabs {...views} />
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setSaid(undefined);
+              reload();
+            }}
+          >
+            {TEAMS_COPY.refresh}
+          </button>
+          {answer?.mode === 'user_based' ? (
+            <button ref={create} type="button" className="primary" onClick={(event) => manage('create', undefined, event.currentTarget)}>
+              {TEAMS_COPY.manage.create}
+            </button>
+          ) : null}
+        </div>
+        {failure === undefined ? null : <FailureBox failure={failure} prefix={TEAMS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.teams, run: reload }} />}
+        {gone ? <p role="alert">{TEAMS_COPY.teamGone}</p> : null}
+        {late === undefined ? null : <p role="alert">{late}</p>}
+        {said === undefined || state.phase !== 'ready' || failure !== undefined ? null : <p role="status">{said.text}</p>}
+        {state.phase === 'loading' ? <p role="status">{answer === undefined ? TEAMS_COPY.loading : USERS_COPY.refreshing}</p> : null}
+        {answer === undefined ? null : (
+          <>
+            {answer.mode === 'sso' ? <p className="admin-team-banner">{TEAMS_COPY.sso.line}</p> : null}
+            {answer.total.value === 0 ? <p>{answer.mode === 'sso' ? TEAMS_COPY.sso.none : TEAMS_COPY.local.none}</p> : <Table answer={answer} onMembers={openMembers} onManage={manage} />}
+            {answer.mode === 'sso' ? null : <p className="admin-user-line">{TEAMS_COPY.local.line}</p>}
+          </>
+        )}
+        {previous === undefined && next === null ? null : (
+          <nav className="admin-users-pages" aria-label={TEAMS_COPY.pages}>
+            {previous === undefined ? null : (
+              <button type="button" className="secondary" onClick={previous}>
+                {USERS_COPY.previous}
+              </button>
+            )}
+            {next === null ? null : (
+              <button type="button" className="secondary" onClick={() => advance(next)}>
+                {USERS_COPY.next}
+              </button>
+            )}
+          </nav>
+        )}
+      </>
+    );
+  };
+  // a dialog and the panel stay as they are while the list under them is read again or has moved on: what was typed is not lost
   return (
     <div className="admin-users-page" ref={controls}>
-      <div className="admin-users-toolbar">
-        <AdminTabs {...views} />
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            setSaid(undefined);
-            reload();
-          }}
-        >
-          {TEAMS_COPY.refresh}
-        </button>
-        {answer?.mode === 'user_based' ? (
-          <button ref={create} type="button" className="primary" onClick={(event) => manage('create', undefined, event.currentTarget)}>
-            {TEAMS_COPY.manage.create}
-          </button>
-        ) : null}
-      </div>
-      {failure === undefined ? null : <FailureBox failure={failure} prefix={TEAMS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.teams, run: reload }} />}
-      {gone ? <p role="alert">{TEAMS_COPY.teamGone}</p> : null}
-      {said === undefined || state.phase !== 'ready' || failure !== undefined ? null : <p role="status">{said.text}</p>}
-      {state.phase === 'loading' ? <p role="status">{answer === undefined ? TEAMS_COPY.loading : USERS_COPY.refreshing}</p> : null}
-      {answer === undefined ? null : (
-        <>
-          {answer.mode === 'sso' ? <p className="admin-team-banner">{TEAMS_COPY.sso.line}</p> : null}
-          {answer.total.value === 0 ? <p>{answer.mode === 'sso' ? TEAMS_COPY.sso.none : TEAMS_COPY.local.none}</p> : <Table answer={answer} onMembers={openMembers} onManage={manage} />}
-          {answer.mode === 'sso' ? null : <p className="admin-user-line">{TEAMS_COPY.local.line}</p>}
-        </>
-      )}
-      {previous === undefined && next === null ? null : (
-        <nav className="admin-users-pages" aria-label={TEAMS_COPY.pages}>
-          {previous === undefined ? null : (
-            <button type="button" className="secondary" onClick={previous}>
-              {USERS_COPY.previous}
-            </button>
-          )}
-          {next === null ? null : (
-            <button type="button" className="secondary" onClick={() => advance(next)}>
-              {USERS_COPY.next}
-            </button>
-          )}
-        </nav>
-      )}
-      {open === undefined || answer === undefined ? null : <TeamMembers key={open.id} team={open} onClose={closeMembers} onGone={onGone} onChanged={reload} />}
-      {managing === undefined || answer === undefined ? null : managing.verb === 'delete' ? (
-        <TeamDeleteDialog deleting={managing.team} team={held(managing.team)} onClose={closeManaging} onSettled={settle} onReload={reload} reading={state.phase === 'loading'} />
+      <Fragment key="list">{body()}</Fragment>
+      {open === undefined || refused ? null : <TeamMembers key={open.id} team={open} onClose={closeMembers} onGone={onGone} onChanged={reload} onLate={(outcome) => onLate(open, outcome)} />}
+      {managing === undefined || refused ? null : managing.verb === 'delete' ? (
+        <TeamDeleteDialog key="delete" deleting={managing.team} team={held(managing.team)} onClose={closeManaging} onSettled={settle} onReload={reload} reading={state.phase === 'loading'} />
       ) : (
         <TeamNameDialog
+          key="name"
           renaming={managing.verb === 'rename' ? managing.team : undefined}
           team={managing.verb === 'rename' ? held(managing.team) : undefined}
           onClose={closeManaging}

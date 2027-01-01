@@ -59,6 +59,9 @@ export const TEAMS_COPY = {
     removed: (name: string): string => `${name} was removed from the team.`,
     added: (name: string): string => `${name} was added to the team.`,
     unknown: 'Whether the change was saved is not known here. The members were read again and show what is stored.',
+    unsure: 'Whether the change was saved is not known here.',
+    lateNotSaved: (team: string): string => `The change to the members of ${team} was not saved.`,
+    lateUnknown: (team: string): string => `Whether the change to the members of ${team} was saved is not known here.`,
   },
   /** The page's own line and tag while the teams of single sign-on are shown. */
   ssoPageLine: 'Roles come from your identity provider. Teams are read-only copies of its groups.',
