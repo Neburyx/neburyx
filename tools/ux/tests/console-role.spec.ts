@@ -253,8 +253,11 @@ test('asks before a password-reset link is issued, and shows it once, by keyboar
   expect(sent).toBe(1);
 
   await page.keyboard.press('Enter');
+  const first = page.getByRole('menuitem', { name: 'Issue password-reset link' });
+  // the list is read again once the link is done with, and an item chosen before that read ends starts nothing
+  await expect(first).not.toContainText('Not until the list is read again.');
   // a key sent before the menu has its focus is lost
-  await expect(page.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
+  await expect(first).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(authenticator.getByRole('button', { name: 'Cancel' })).toBeFocused();

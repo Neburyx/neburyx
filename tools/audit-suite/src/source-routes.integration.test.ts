@@ -585,6 +585,20 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('POST', `/v1/admin/users/${NO_ID}/enable`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: `/v1/admin/users/${NO_ID}/enable`, payload: {} }))],
   },
+  'POST /v1/admin/users/:id/transfer-investigations': {
+    success: [
+      signed('of a disabled account that owns an investigation', 200, [privileged('user.investigations.transfer'), privileged('investigation.transfer')], async (world) => {
+        const investigation = await openInvestigation(world);
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const [leaver, heir] = [randomUUID(), randomUUID()];
+        await world.app.sql("INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, 'local', $2, 'Morgan Example', 'investigator', 'disabled')", [leaver, `morgan.${leaver}`]);
+        await world.app.sql("INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, 'local', $2, 'Riley Example', 'investigator', 'active')", [heir, `riley.${heir}`]);
+        await world.app.sql('UPDATE investigations SET owner_id = $1 WHERE id = $2', [leaver, investigation]);
+        return { method: 'POST', url: `/v1/admin/users/${leaver}/transfer-investigations`, payload: { toUserId: heir, expectedVersion: 1 } };
+      }),
+    ],
+    refusal: [unsigned('POST', `/v1/admin/users/${NO_ID}/transfer-investigations`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: `/v1/admin/users/${NO_ID}/transfer-investigations`, payload: {} }))],
+  },
   'PUT /v1/admin/users/:id/grants': {
     success: [
       signed('with the Administrator role', 200, [privileged('admin.grants.update')], async (world) => {

@@ -121,7 +121,7 @@ describe('a stored pack served through the real application on Postgres', () => 
     const insert = (id: string, identity: string | null, policy: string | null, zip: string | null) =>
       rows(
         env.database.ownerUrl,
-        `INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key, source_identity_hash, policy_version, zip_sha256) VALUES ('${id}', '${investigation.id}', 'demo', 'p', now(), ${String(record['size_bytes'])}, '${String(record['sha256'])}', '${String(record['storage_key'])}', ${identity === null ? 'NULL' : `'${identity}'`}, ${policy === null ? 'NULL' : `'${policy}'`}, ${zip === null ? 'NULL' : `'${zip}'`})`,
+        `INSERT INTO evidence_packs (pack_id, investigation_id, source_id, created_by, created_at, size_bytes, sha256, storage_key, source_identity_hash, policy_version, zip_sha256) VALUES ('${id}', '${investigation.id}', 'demo', '${String(record['created_by'])}', now(), ${String(record['size_bytes'])}, '${String(record['sha256'])}', '${String(record['storage_key'])}', ${identity === null ? 'NULL' : `'${identity}'`}, ${policy === null ? 'NULL' : `'${policy}'`}, ${zip === null ? 'NULL' : `'${zip}'`})`,
       );
     await insert('legacy-1', null, null, null);
     await insert('rebound-1', 'e'.repeat(64), String(record['policy_version']), String(record['zip_sha256']));
