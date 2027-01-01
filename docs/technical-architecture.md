@@ -1887,7 +1887,7 @@ A change of the mapping applies after a restart. A session that exists keeps the
 2. For a method other than `GET`, `HEAD` or `OPTIONS`, `Origin` must be present and equal, and the header `X-Neburyx-Proof` must equal `HMAC-SHA256(key = session token, "neburyx.session.v1")` in base64url. The page reads the proof from the `X-Neburyx-Proof` header of the `GET /v1/me` answer. A `GET` that can change data (`changesOnRead`) needs the proof too.
 3. A route that opens in a tab (`navigation`) asks for no proof; its handler refuses a navigation another site started.
 
-The cookie is also `SameSite=Strict`. A request with no session cookie has nothing to misuse; it is answered as signed out (`401 UNAUTHENTICATED`, one `access.denied` event naming nobody).
+The cookie is also `SameSite=Strict`. A request with no session cookie has nothing to misuse; it is answered as signed out (`401 UNAUTHENTICATED`, one `access.denied` event naming nobody, except from `GET /v1/me`: see [audit events](audit-events.md)).
 
 Requests that start a sign-in (the password step, an invite or recovery link, the start of a single sign-on) carry a second cookie, `nbx_pre` (`__Host-nbx_pre` over `https`), made by `GET /v1/auth/sign-in` for the application's own page. Its value is an HMAC-signed nonce with a key held in process memory, valid for one hour; the same proof rule applies to it. A script or `curl` call to a sign-in route is therefore refused with 403 by design.
 
@@ -2029,7 +2029,7 @@ interface PrincipalResolver {
 
 `again` reads the person of a request already let in, from what the request arrived with. Where people sign in, it is asked before anything is released, before each call to a model, before an outside lookup is sent and before each part of a streamed answer (`identity/release-check.ts`). Where the person changed in the meantime, what had not yet been released is withheld: a person signed out or disabled is answered `UNAUTHENTICATED`; a source the person lost is `NOT_FOUND` (`ACCESS_DENIED` on a route that answers lost access that way); any other change of role or grants is `CONFLICT`, reason `read-access-changed`, unless the route has an answer of its own for it (a capture, an outside lookup, an export download). [Audit events](audit-events.md#a-person-read-again-while-a-request-runs) says what each records.
 
-It returns `{ id, displayName, role, localAccount? }` or nothing. Nothing answers `401 UNAUTHENTICATED` with an `access.denied` event under the anonymous actor; a person with no role answers `403 ACCESS_DENIED` on every route that does not set `withoutRole`. The resolver writes nothing: a session is renewed only after the request has passed every check. The resolved person is held for the request (`principalOf(request)`), and the gate, the export service, the investigation service and the audit all take the person from it.
+It returns `{ id, displayName, role, localAccount? }` or nothing. Nothing answers `401 UNAUTHENTICATED` with an `access.denied` event under the anonymous actor (none for `GET /v1/me` asked with no credential, see [audit events](audit-events.md)); a person with no role answers `403 ACCESS_DENIED` on every route that does not set `withoutRole`. The resolver writes nothing: a session is renewed only after the request has passed every check. The resolved person is held for the request (`principalOf(request)`), and the gate, the export service, the investigation service and the audit all take the person from it.
 
 ## Audit
 
@@ -2788,7 +2788,7 @@ A source read is refused, and its result not returned, when its audit event cann
 | A person with no role on a route that does not declare `withoutRole` | `403 ACCESS_DENIED` | same file; only `GET /v1/me` and `POST /v1/auth/logout` declare `withoutRole` |
 | A request refused by the origin, proof or transport checks | `403 ACCESS_DENIED` | `identity/request-checks.ts`; see "Request checks" |
 
-Each refusal queues an `access.denied` audit event. With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Where a mode is set, a person reads a source only with a grant for it ([docs/grants.md](grants.md)); a role limits what a source holds only through the `hidden_types` rules of the mapping ([docs/identity.md](identity.md), [restricted types](#restricted-types)). With single sign-on, a person with no mapped role has no role and reads nothing.
+Each refusal queues an `access.denied` audit event, except a `GET /v1/me` that carries no credential ([audit events](audit-events.md)). With no `auth.mode` in the settings, the resolver returns the one local person, who has a role (administrator); there is no sign-in and the request checks below are off. Where a mode is set, a person reads a source only with a grant for it ([docs/grants.md](grants.md)); a role limits what a source holds only through the `hidden_types` rules of the mapping ([docs/identity.md](identity.md), [restricted types](#restricted-types)). With single sign-on, a person with no mapped role has no role and reads nothing.
 
 #### Permission declarations
 

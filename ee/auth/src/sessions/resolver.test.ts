@@ -51,4 +51,17 @@ describe('the person of a request with sessions', () => {
     expect(await resolve(cookie)).toBeUndefined();
     expect(lookup).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['no cookie', undefined, false],
+    ['another cookie', 'theme=dark; nbx_pre=x', false],
+    ['a session cookie of either name', `nbx_session=${TOKEN}`, true],
+    ['a malformed token', '__Host-nbx_session=short', true],
+    ['an empty value', 'theme=dark; nbx_session=', true],
+    ['two session cookies', `__Host-nbx_session=${TOKEN}; __Host-nbx_session=${TOKEN}`, true],
+  ])('says whether a request carries its credential: %s', (_, cookie, carries) => {
+    const resolver = createSessionResolver({ checks: { sessionToken: () => undefined }, store: { lookup: vi.fn(), personNow: vi.fn() } });
+
+    expect(resolver.carriesCredential?.({ cookie })).toBe(carries);
+  });
 });

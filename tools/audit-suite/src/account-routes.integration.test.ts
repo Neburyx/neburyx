@@ -5,7 +5,8 @@ import { totpStepAt } from '@neburyx/ee-auth/testing';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import { marked } from '../../../services/api/src/testing/audit-markers.js';
-import type { Installation, Session } from '../../../services/api/src/testing/installation.js';
+import { rows } from '../../../services/api/src/testing/database.js';
+import { MODES, type Installation, type Mode, type Session } from '../../../services/api/src/testing/installation.js';
 import { codeAt, codeOf, LOGIN, PASSWORD, WRONG_PASSWORD, wrongCodeOf } from '../../../services/api/src/testing/sign-in-rig.js';
 import { expectNothingMarked } from './marked-events.js';
 import { useMarkedInstallations } from './marked-installations.js';
@@ -55,6 +56,29 @@ async function signedInWithKey(app: Installation) {
   await account.forgetCode();
   return { account, session: { userId: account.id, cookie, proof: String(me.headers['x-neburyx-proof']) } satisfies Session };
 }
+
+const FOREIGN = { 'sec-fetch-site': 'cross-site', origin: 'https://elsewhere.example' };
+
+const askedWith = (mode: Mode, what: string, headers: Readonly<Record<string, string>>): Call => ({
+  what: `${what}, ${mode}`,
+  mode,
+  arrange: async (app) => () => app.call(undefined, { method: 'GET', url: '/v1/me', headers }),
+  status: 401,
+  events: [DENIED],
+});
+
+/** The cookie of a person who was signed in, sent after the statement has ended their session. */
+const askedAsWhom = (mode: Mode, what: string, ending: string): Call => ({
+  what: `${what}, ${mode}`,
+  mode,
+  arrange: async (app) => {
+    const session = await app.signIn(app.people.first);
+    await rows(app.database.ownerUrl, ending);
+    return () => app.call(session, { method: 'GET', url: '/v1/me' });
+  },
+  status: 401,
+  events: [DENIED],
+});
 
 const asked = (url: string): Call => ({ what: 'asked', arrange: async (app) => () => app.call(undefined, { method: 'GET', url }), status: 200, events: [] });
 
@@ -279,7 +303,30 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('POST', '/v1/auth/logout')],
   },
-  'GET /v1/me': { success: [signedCall('GET', '/v1/me', undefined, (answer) => expect(answer.body).toContain(ADA))], refusal: [unsigned('GET', '/v1/me')] },
+  // the one refusal that leaves no event is of a request with no credential; each other refusal of the same route leaves one
+  'GET /v1/me': {
+    success: [signedCall('GET', '/v1/me', undefined, (answer) => expect(answer.body).toContain(ADA))],
+    refusal: MODES.flatMap((mode) => [
+      { ...unsigned('GET', '/v1/me'), what: `with no credential, ${mode}`, mode, events: [] },
+      askedAsWhom(mode, 'with a session that has expired', "UPDATE sessions SET expires_at = now() - interval '1 minute', idle_expires_at = now() - interval '1 minute'"),
+      askedAsWhom(mode, 'with a session that was revoked', 'UPDATE sessions SET revoked_at = now()'),
+      askedWith(mode, 'with a session cookie that is no token', { cookie: '__Host-nbx_session=not-a-token' }),
+      askedWith(mode, 'with an empty session cookie', { cookie: '__Host-nbx_session=' }),
+      askedWith(mode, 'with a session nobody was given', { cookie: `__Host-nbx_session=${'A'.repeat(43)}` }),
+      askedWith(mode, 'with a session cookie of the other name', { cookie: `nbx_session=${'A'.repeat(43)}` }),
+      askedWith(mode, 'with a credential of another kind', { authorization: 'Bearer synthetic' }),
+      // an origin is looked at only for a request that carries a session: without one it is the same unrecorded refusal
+      { ...askedWith(mode, 'with no credential, from another site', FOREIGN), events: [] },
+      {
+        ...askedWith(mode, 'with a live session, from another site', FOREIGN),
+        arrange: async (app) => {
+          const session = await app.signIn(app.people.first);
+          return () => app.call(session, { method: 'GET', url: '/v1/me', headers: FOREIGN });
+        },
+        status: 403,
+      },
+    ]),
+  },
   'POST /v1/me/password': {
     success: [passwordChange('with the current password and a code', PASSWORD, 204, [privileged('user.password.change')])],
     refusal: [
@@ -414,5 +461,36 @@ describe('the check of when a row is written', () => {
     const excused = { ...doesNotWait, status: 200, unrecorded: { 'auth.signout success': () => undefined } };
     await expect(proveWaits(await install('user_based', INSTALL), excused, 'auth.signout success')).rejects.toThrow('auth.signout success was not waited for');
     await behind;
+  });
+});
+
+describe('the pages a person opens before they have signed in', () => {
+  it.each(MODES)('leave no denial in the Overview count, %s', async (mode) => {
+    const app = await install(mode, INSTALL);
+    const administrator = await app.signIn(app.people.first);
+    await app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [administrator.userId]);
+    const denied = async (): Promise<unknown> => {
+      await settled(app);
+      const answer = await app.call(administrator, { method: 'GET', url: '/v1/admin/overview' });
+      expect(answer.statusCode, answer.body).toBe(200);
+      return answer.json<{ denied: { count: number } }>().denied.count;
+    };
+    /** What a page asks first: how to sign in, and whether anyone is, with the cookie the first answer set. */
+    const page = async () => {
+      const visitor = await app.browser();
+      const me = await app.call(undefined, { method: 'GET', url: '/v1/me', headers: { cookie: visitor.headers.cookie } });
+      expect(me.statusCode, me.body).toBe(401);
+      return visitor;
+    };
+    await page();
+    if (mode === 'user_based') {
+      const token = tokenIn((await app.command('invite', '--role', 'investigator', CARA)).stdout);
+      const opened = await (await page()).post(REDEEM, { token });
+      expect(opened.statusCode, opened.body).toBe(200);
+    }
+    expect(await denied()).toBe(0);
+    // the same question of another route is a refusal as before
+    expect((await app.call(undefined, { method: 'GET', url: '/v1/me/preferences' })).statusCode).toBe(401);
+    expect(await denied()).toBe(1);
   });
 });

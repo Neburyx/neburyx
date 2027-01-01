@@ -218,3 +218,9 @@ describe('the events the rules name', () => {
     expect(unlistedEventsOf({ 'GET /v1/a': { releases: 'source', events: [{ name: 'entity.unknown', path: 'durable' }, { name: 'entity.load', path: 'queued' }] } })).toEqual(['GET /v1/a: entity.unknown durable', 'GET /v1/a: entity.load queued']);
   });
 });
+
+describe('a refusal that leaves no event', () => {
+  it('is of one route only, and of a request that carries no credential', () => {
+    expect(Object.entries(ROUTE_RULES).filter(([, rule]) => rule.refusalWithoutCredential !== undefined).map(([route]) => route)).toEqual(['GET /v1/me']);
+  });
+});

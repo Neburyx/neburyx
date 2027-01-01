@@ -38,7 +38,7 @@ const eventsOf = (installation: Installation) => installation.sql('SELECT id, ac
  * Calls every route of a person with a body that is not JSON, which only a refusal made before the body is read can answer, and holds the whole installation to what a refusal
  * may leave behind: no read of the source, no row or file changed, and one `access.denied` event for each call.
  */
-async function sweep(installation: Installation, session: Session | undefined, expected: { readonly status: number; readonly code: string; readonly actor: string }, skipped: readonly string[] = []) {
+async function sweep(installation: Installation, session: Session | undefined, expected: { readonly status: number; readonly code: string; readonly actor: string }, skipped: readonly string[] = [], silent: readonly string[] = []) {
   const routes = registeredRoutesOf(installation.app).filter((route) => route.permission === 'principal' && !skipped.includes(`${route.method} ${route.url}`));
   await settled(installation);
   const before = { tables: await installation.tables(), files: installation.files(), events: new Set((await eventsOf(installation)).map((row) => String(row['id']))), reads: installation.executor.calls.length };
@@ -50,9 +50,9 @@ async function sweep(installation: Installation, session: Session | undefined, e
     expect(answer.statusCode, label).toBe(expected.status);
     if (method !== 'HEAD') expect(errorResponseSchema.parse(answer.json()).error.code, label).toBe(expected.code);
     expect(answer.headers['x-trace-id'], label).toEqual(expect.stringMatching(/./));
-    traces.push(String(answer.headers['x-trace-id']));
+    if (!silent.includes(label)) traces.push(String(answer.headers['x-trace-id']));
   }
-  expect(new Set(traces).size).toBe(routes.length);
+  expect(new Set(traces).size).toBe(routes.length - silent.length);
   await settled(installation);
   const added = (await eventsOf(installation)).filter((row) => !before.events.has(String(row['id'])));
   expect(added.map((row) => String(row['trace_id'])).sort()).toEqual([...traces].sort());
@@ -75,7 +75,8 @@ describe.each(MODES)('every route of a person, in %s mode', (mode) => {
     expect(operations.map((operation) => [operation.label, permissions.get(operation.label)])).toEqual(operations.map((operation) => [operation.label, operation.permission]));
     const heads = routes.filter((route) => route.method === 'HEAD');
     expect(heads.map((route) => [route.url, route.permission])).toEqual(heads.map((route) => [route.url, permissions.get(`GET ${route.url}`)]));
-    await sweep(installation, undefined, NOBODY);
+    // the one refusal that leaves no event: every page asks it before anyone is signed in
+    await sweep(installation, undefined, NOBODY, [], ['GET /v1/me']);
   });
 
   it('refuses the session of a person disabled since they signed in, reading and changing nothing', async () => {

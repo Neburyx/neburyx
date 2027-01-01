@@ -66,6 +66,8 @@ export interface PrincipalRequest {
 
 export interface PrincipalResolver {
   readonly resolve: (request: PrincipalRequest) => Promise<ResolvedPrincipal | undefined>;
+  /** Whether the request carries a credential this resolver reads, of any value, good or not. Absent, every request counts as carrying one. */
+  readonly carriesCredential?: (request: Pick<PrincipalRequest, 'cookie'>) => boolean;
   /** The person with this ID as the store holds them now, with their role and grants; undefined when nobody of this ID may act, and it rejects when that cannot be read. For work that outlives the request that started it; absent, the person cannot change. */
   readonly current?: (principalId: string) => Promise<ResolvedPrincipal | undefined>;
   /** The person of a request already let in, read again from what it arrived with: undefined once its session or account has ended, and it rejects when that cannot be read. Writes nothing. Absent, the person of a request cannot change. */

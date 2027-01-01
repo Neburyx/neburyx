@@ -502,7 +502,7 @@ app.get('/v1/me', { config: { permission: 'principal', withoutRole: true } }, ha
 - The person of a request is resolved once for every `principal` route, before the body is read. A request that names
   nobody is `401` (`UNAUTHENTICATED`), and a person with no role is `403` (`ACCESS_DENIED`) everywhere but `GET /v1/me`
   and `POST /v1/auth/logout`, which declare `withoutRole`: `GET /v1/me` answers them with no source, and the sign-out lets them sign out. Each of the two refusals queues one `access.denied`
-  event. With no `auth.mode`, every request of a `principal` route resolves to the one local person, who has a role, so neither of
+  event, except a `GET /v1/me` that carries no credential ([audit events](audit-events.md)). With no `auth.mode`, every request of a `principal` route resolves to the one local person, who has a role, so neither of
   these two refusals is answered there; a route may still answer a `403` of its own.
 - A route of an extension's route groups is always `principal`; one that declares anything else stops the start. The sign-in
   routes are the exception: they live under `/v1/auth/` (and `POST /v1/me/password`, the password change) and may be `public`.

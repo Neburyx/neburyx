@@ -27,6 +27,12 @@ export function clearedCookie(kind: CookieKind, https: boolean): SecurityCookie 
   return { ...setCookie(kind, '', https), maxAgeSeconds: 0 };
 }
 
+/** Whether the header names that cookie at all, with either form of its name and whatever its value. */
+export function namesCookie(header: string | undefined, kind: CookieKind): boolean {
+  const names = [cookieName(kind, true), cookieName(kind, false)];
+  return header !== undefined && header.split(';').some((part) => names.includes((part.split('=', 1)[0] ?? '').trim()));
+}
+
 /** The value of the one cookie of that name; undefined when there is none, more than one, or its text is not of the form. */
 export function readCookie(header: string | undefined, name: string, isValid: (value: string) => boolean): string | undefined {
   if (header === undefined) return undefined;

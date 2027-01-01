@@ -13,7 +13,7 @@ interface RuleEvent {
  * events (`entity.load`, `edge.load`, the other edge actions and `entity.degree_preview` for its counts), for which its `graph.read_refs` stands. Any first read of a source also writes `source.schema_indexes`,
  * which only the rows of the source test name, and a signed-in person who may see values and asks a route for them without the mask has `sensitive.access` written first, once for each turn of the mask switch: that holds on every route that takes `mask`, a row with `none` or one that releases only `application` included. `runsAskedReads` is set where a question or a plan names the reads that run: each writes the event of the route that runs it by itself, and those are not listed again.
  */
-export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type'; readonly runsAskedReads?: true } & ({ readonly events: readonly RuleEvent[]; readonly storedAnswer?: PersistedPayload['id'] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
+export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type'; readonly runsAskedReads?: true; readonly refusalWithoutCredential?: 'unrecorded' } & ({ readonly events: readonly RuleEvent[]; readonly storedAnswer?: PersistedPayload['id'] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
 
 const durable = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'durable' }));
 const privileged = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'privileged' }));
@@ -42,7 +42,8 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/auth/oidc/callback': { releases: 'application', events: [...privileged('auth.signin', 'user.role.changed'), ...queued('team.membership.changed')] },
   'GET /v1/auth/oidc/logout': { releases: 'nothing', none: 'a redirect after the session ended' },
   'POST /v1/auth/logout': { releases: 'nothing', events: queued('auth.signout') },
-  'GET /v1/me': { releases: 'application', none: PERSONS_OWN_FACTS },
+  // every page asks this to learn whether anyone is signed in, so a refusal of a request that carries no credential is no event; every other refusal of it is
+  'GET /v1/me': { releases: 'application', none: PERSONS_OWN_FACTS, refusalWithoutCredential: 'unrecorded' },
   'POST /v1/me/password': { releases: 'nothing', events: privileged('user.password.change') },
   'GET /v1/me/preferences': { releases: 'application', none: PERSONS_OWN_SETTINGS },
   'PUT /v1/me/preferences': { releases: 'application', none: PERSONS_OWN_SETTINGS },

@@ -1,6 +1,7 @@
 import { ANONYMOUS_ACTOR_ID, type AuditSink, type PrincipalResolver } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
+import { ROUTE_RULES } from '../audit/route-rules.js';
 import type { RequestIdentity } from './request-checks.js';
 import { AppError } from '../errors.js';
 import { isRoutePermission } from '../permissions.js';
@@ -32,6 +33,12 @@ export function replacePrincipal(request: FastifyRequest, principal: Principal):
 export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResolver, audit: AuditSink, identity?: RequestIdentity): void {
   const refused = (request: FastifyRequest, actorId: string): Promise<void> => audit.record({ actorId, actorRole: null, action: ACCESS_DENIED_ACTION, result: 'denied', traceId: request.id });
 
+  // a route its audit rule names, asked by a request that carries nothing: the one refusal that leaves no event
+  const unrecorded = (request: FastifyRequest): boolean =>
+    ROUTE_RULES[`${request.method} ${request.routeOptions.url ?? ''}`]?.refusalWithoutCredential === 'unrecorded' &&
+    request.headers.authorization === undefined &&
+    resolver.carriesCredential?.({ cookie: request.headers.cookie }) === false;
+
   app.addHook('onRequest', async (request) => {
     if (request.is404) return;
     const permission: unknown = request.routeOptions.config.permission;
@@ -39,7 +46,7 @@ export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResol
     if (permission === 'public') return;
     const principal = await resolveOrFail((input) => resolver.resolve(input), request, identity === undefined ? request.ip : identity.clientAddress(request));
     if (principal === undefined) {
-      await refused(request, ANONYMOUS_ACTOR_ID);
+      if (!unrecorded(request)) await refused(request, ANONYMOUS_ACTOR_ID);
       throw new AppError('UNAUTHENTICATED');
     }
     if (principal.role === null && request.routeOptions.config.withoutRole !== true) {
