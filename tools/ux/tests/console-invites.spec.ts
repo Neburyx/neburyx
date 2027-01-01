@@ -29,7 +29,9 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
   await expect(done.getByLabel('One-time link')).toBeVisible();
   await expectInsideViewport(page, { done });
   // the pending list stands behind the link
-  await expect(page.getByRole('table', { name: 'Pending invites' })).toContainText('morgan.example@example.test');
+  // by its class: what is behind a modal dialog is inert, so it has no role to find it by
+  await expect(page.locator('.admin-invite-list table')).toContainText('morgan.example@example.test');
+  await expect(page.locator('.admin-tab[aria-current="page"]')).toContainText('Pending invites');
   await shot('48-created');
   await expect(done.getByLabel('One-time link')).toBeFocused();
   // the ring is drawn on the box that holds the link
@@ -59,6 +61,11 @@ test('invites a person, lists the invites and revokes one, by keyboard', async (
   await expectInsideViewport(page, { table });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await shot('49-pending');
+  // and the table keeps inside its frame
+  expect(await page.locator('.admin-invite-list table').evaluate((list) => list.scrollWidth <= (list.parentElement?.clientWidth ?? 0))).toBe(true);
+  // a sender's name and the word on the button stand on one line at either width
+  expect((await page.locator('.admin-invite-list tbody tr', { hasText: 'Host command' }).boundingBox())?.height).toBeLessThan(70);
+  for (const button of await page.locator('.admin-invite-list td button').all()) expect((await button.boundingBox())?.height).toBeLessThan(40);
   const revoke = table.getByRole('button', { name: 'Revoke the invite for leah.novak@example.test' });
   await revoke.focus();
   await page.keyboard.press('Enter');

@@ -77,7 +77,9 @@ function Row({ invite, onRevoke }: { readonly invite: AdminInviteRow; readonly o
     <tr>
       <th scope="row">{nameOf(invite)}</th>
       <td>{roleName(invite.role)}</td>
-      <td>{invite.issuer.kind === 'host' ? PENDING_COPY.host : invite.issuer.name}</td>
+      <td>
+        <span className="invite-sender">{invite.issuer.kind === 'host' ? PENDING_COPY.host : invite.issuer.name}</span>
+      </td>
       <td>{invite.expired ? <When at={invite.expiresAt} prefix={PENDING_COPY.expired} /> : <When at={invite.expiresAt} />}</td>
       <td>{invite.usedAt === null ? PENDING_COPY.unused : <When at={invite.usedAt} />}</td>
       <td>

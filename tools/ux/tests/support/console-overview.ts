@@ -182,10 +182,10 @@ export async function signedInForInvites(context: BrowserContext) {
   const account = (number: number, name: string, role: string) => ({ id: `0192f000-0000-7000-8000-${String(number).padStart(12, '0')}`, name, email: `${name.toLowerCase().replace(' ', '.')}@example.test`, role, status: 'active', lastActiveAt: '2026-03-01T10:18:00.000Z', signInName: name.toLowerCase().replace(' ', '.'), locked: false, breakGlass: false, sources: [{ sourceId: 'demo', name: 'demo', viewSensitive: false }] });
   const accounts = [account(1, 'Avery Quinn', 'administrator'), account(2, 'Taylor Reed', 'investigator'), account(3, 'Jordan Pike', 'viewer')];
   await context.route((url) => url.pathname === '/v1/admin/users', (route) => {
-    if (route.request().method() === 'POST') items = [invite(9, { ...(route.request().postDataJSON() as { email: string; signInName: string }), role: 'investigator' }), ...items];
-    return route.request().method() === 'POST'
-    ? route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { id: id(9), link: 'https://neburyx.example.test/invite#t=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG', expiresAt: '2026-03-03T10:30:00.000Z' } })
-    : route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items: accounts, total: { value: 3, quality: 'exact', scope: 'users' }, openInvites: 2, nextCursor: null } });
+    if (route.request().method() !== 'POST') return route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { mode: 'user_based', items: accounts, total: { value: 3, quality: 'exact', scope: 'users' }, openInvites: 2, nextCursor: null } });
+    const { email, signInName } = route.request().postDataJSON() as { email: string; signInName: string };
+    items = [invite(9, { email, signInName }), ...items];
+    return route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { id: id(9), link: 'https://neburyx.example.test/invite#t=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG', expiresAt: '2026-03-03T10:30:00.000Z' } });
   });
   await context.route((url) => url.pathname === '/v1/admin/invites', (route) => route.fulfill({ headers: { 'x-neburyx-proof': 'proof-1' }, json: { items, open: { value: items.filter((row) => !row.expired && row.usedAt === null).length, quality: 'exact', scope: 'invites' }, olderNotShown: true, nextCursor: null } }));
   await context.route((url) => url.pathname.startsWith('/v1/admin/invites/'), (route) => {

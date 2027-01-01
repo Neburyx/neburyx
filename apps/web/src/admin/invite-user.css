@@ -33,6 +33,16 @@
   width: min(var(--invite-revoke-width), calc(var(--viewport-width) - 2 * var(--sheet-margin)));
 }
 
+/* the sender keeps room for a name on one line; the address has the width to spare */
+.invite-sender {
+  display: block;
+  min-width: var(--invite-sender-width);
+}
+
+.invite-revoke-dialog .rename-form {
+  gap: var(--space-16);
+}
+
 .invite-recorded {
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
@@ -41,10 +51,12 @@
   line-height: var(--line-height-sheet-text);
 }
 
-/* a role or a date is never broken in the middle: the address gives way instead */
+/* a role, a date or a button's word is never broken in the middle: the address, the row's header, gives way instead */
+.admin-invite-list thead th,
 .admin-invite-list td:nth-child(2),
 .admin-invite-list td:nth-child(4),
-.admin-invite-list td:nth-child(5) {
+.admin-invite-list td:nth-child(5),
+.admin-invite-list td:nth-child(6) {
   white-space: nowrap;
 }
 
