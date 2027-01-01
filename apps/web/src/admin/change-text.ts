@@ -53,6 +53,10 @@ const SENTENCES: Readonly<Record<string, Say>> = {
   'user.invite.redeem': (event) => `Invitation · ${event.actor.name} · accepted`,
   'user.disable': account('disabled'),
   'user.enable': account('enabled'),
+  'user.investigations.transfer': (_event, { person, of }) => {
+    const to = of('toAccount');
+    return person === undefined || to === undefined ? undefined : `Account · ${person} · investigations transferred to ${to}`;
+  },
   'user.break_glass.create': emergency('created'),
   'user.break_glass.replace': emergency('replaced'),
   'user.break_glass.unlock': emergency('unlocked'),

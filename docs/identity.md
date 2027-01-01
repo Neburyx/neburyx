@@ -338,9 +338,17 @@ To give a new password and authenticator to a person who has lost both:
 2. [Invite](#issue-an-invite) the same sign-in name, with the role the person should have.
 3. The person joins again, with a new password and authenticator.
 
-This makes a new account. The person's private work stays with the old, disabled account, and the new one does not see it; a saved pattern that was shared stays available as before.
+This makes a new account. The person's private work stays with the old, disabled account, and the new one does not see it until an Administrator [moves their investigations](#move-a-disabled-accounts-investigations); a saved pattern that was shared stays available as before.
 
 If the person is the only active Administrator, the first step is refused. Invite a replacement Administrator under another sign-in name, have that person join, and then disable the old account. Signing in as them first checks that their authenticator works.
+
+### Move a disabled account's investigations
+
+In user-based mode an Administrator can give the investigations of a disabled local account to another person, so that the work of someone who left is not stranded. The request is `POST /v1/admin/users/{id}/transfer-investigations`, where `{id}` is the disabled account and the body names the person who receives the work (`toUserId`) and the account's version as the directory of users lists it (`expectedVersion`). The receiver is an active local account whose role can save investigations; an Administrator may name themself. Disable the account first: an active account is refused.
+
+Every investigation the account owns moves in one step, open, closed, archived and deleted ones still within their purge period, each with its draft, saved views, notes and AI notes. Nothing is granted: the receiver sees an investigation only with access to its source, under their own hidden types and masking, and the answer says nothing of how many there were or on which sources. Titles and notes are text a person typed and are carried as typed, so they can hold a value that the receiver would see masked in the graph. Exports, evidence packs, saved patterns, lookup approvals, assistant chats and agent runs stay with the account that made them. The move cannot be undone by enabling the account again; to give the work back, disable the person who received it and move it from them, which moves their own investigations too.
+
+The audit log records one event for the transfer and one for each investigation, and the move is made only when all of them are stored. The events must be stored within `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` (5 seconds by default). On a developer machine 240,000 investigations moved within the default limits, in about 11 seconds for the whole request; a slower or busier database holds fewer. Where they do not fit, the answer is `AUDIT_UNAVAILABLE`, nothing is moved and the request can be sent again. The person who runs the installation can raise `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` (see [the audit settings](audit-events.md#settings)) and restart; values above 10 seconds do not help, because one statement of the database is stopped at 10 seconds.
 
 ## Hide types from a role
 
@@ -570,7 +578,7 @@ What sign-in does not do, in one place. Each is also said where it applies.
 |---|---|
 | The password (the authenticator is kept) | A [recovery link](#replace-a-lost-password-or-authenticator) with `--reset password`. |
 | The authenticator (the password is kept) | A recovery link with `--reset authenticator`. |
-| Both | [Disable the account and invite the same name again](#replace-an-account-or-change-its-role). The saved work stays with the old account. |
+| Both | [Disable the account and invite the same name again](#replace-an-account-or-change-its-role). The saved work stays with the old account; an Administrator can [move its investigations](#move-a-disabled-accounts-investigations). |
 | The only Administrator, with both factors lost (user-based) | Invite a replacement Administrator under another name, have them sign in, then disable the old account. |
 | The only Administrator at the provider (single sign-on) | Restore the person's groups at the provider; while the provider is down, use the break-glass account. `invite` is refused in this mode. |
 | The break-glass password or authenticator | `admin break-glass create --replace`; a recovery link does not apply. |

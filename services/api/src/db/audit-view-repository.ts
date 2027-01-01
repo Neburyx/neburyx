@@ -59,6 +59,8 @@ export interface StoredAuditView {
   readonly resourceRef: string | null;
   /** The name of the account the resource is, where the resource is a user with one. */
   readonly resourceName: string | null;
+  /** The names of the two accounts a transfer's detail holds; absent for every other event. */
+  readonly transfer?: { readonly from: string | null; readonly to: string | null } | undefined;
   /** The case reference of the event's investigation, only while it is live on the event's source. */
   readonly caseRef: string | null;
   /** The event's detail as stored: what of it is released is decided by the reader of this row. */
@@ -128,10 +130,13 @@ const SEEN = `
 const ACTORS = `SELECT DISTINCT e.actor_id, u.display_name ${SEEN} ORDER BY u.display_name, e.actor_id LIMIT $10`;
 const ACTIONS = `SELECT DISTINCT e.action ${SEEN} ORDER BY e.action LIMIT $10`;
 
+const transferred = (side: 'from' | 'to') => `CASE WHEN e.detail ? 'ownerTransfer' THEN (SELECT display_name FROM users WHERE id::text = e.detail #>> '{ownerTransfer,${side}}') END AS transfer_${side}`;
+
 const READ = `
   SELECT e.id, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at, e.actor_id, u.display_name, e.actor_role, e.action, e.detail, e.result, e.source_id, e.resource_type, e.resource_ref, t.display_name AS resource_name,
     CASE WHEN i.deleted_at IS NULL AND i.source_id = e.source_id THEN i.case_ref WHEN r.deleted_at IS NULL AND r.source_id = e.source_id THEN r.case_ref END AS case_ref,
     COALESCE(r.deleted_at IS NULL AND r.source_id = e.source_id, false) AS resource_is_live,
+    ${transferred('from')}, ${transferred('to')},
     CASE WHEN i.deleted_at IS NULL THEN i.id END AS investigation_id, i.source_id AS investigation_source_id,
     CASE WHEN r.deleted_at IS NULL THEN r.id END AS named_id, r.source_id AS named_source_id
   ${SEEN}
@@ -167,6 +172,8 @@ interface Row {
   readonly resource_type: string | null;
   readonly resource_ref: string | null;
   readonly resource_name: string | null;
+  readonly transfer_from: string | null;
+  readonly transfer_to: string | null;
   readonly case_ref: string | null;
   readonly resource_is_live: boolean;
   readonly investigation_id: string | null;
@@ -233,6 +240,7 @@ export async function listTrailEvents(pool: pg.Pool, query: AuditViewQuery): Pro
     resourceType: row.resource_type,
     resourceRef: row.resource_ref,
     resourceName: row.resource_name,
+    ...(row.transfer_from === null && row.transfer_to === null ? {} : { transfer: { from: row.transfer_from, to: row.transfer_to } }),
     caseRef: row.case_ref,
     detail: row.detail,
     resourceIsLive: row.resource_is_live,

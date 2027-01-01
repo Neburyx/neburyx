@@ -95,7 +95,7 @@ export function auditEventOf(mapping: MappingModel, row: StoredAuditView, scope:
     caseRef: row.caseRef,
     source: source === undefined ? null : { id: source.id, name: source.id },
     resource: resourceOf(row, restricted),
-    ...releasedDetails(row.action, row.detail, restricted),
+    ...releasedDetails(row.action, row.detail, restricted, row.transfer),
   };
 }
 

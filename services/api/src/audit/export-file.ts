@@ -34,12 +34,15 @@ function headerLines({ exportedBy, exportedAt, from, to, actor, filters }: Audit
   ].map((line) => csvCell(`# ${line}`));
 }
 
-function resourceCells(resource: AdminAuditEvent['resource']): [string, string] {
+function resourceCells({ resource, details }: AdminAuditEvent): [string, string] {
   if (resource === null) return ['', ''];
   const type = Object.hasOwn(AUDIT_RESOURCE_NAMES, resource.type) ? (AUDIT_RESOURCE_NAMES[resource.type] ?? resource.type) : resource.type;
   // a setting is told by its feature’s name, never by its key
   if (resource.type === 'setting') return ['Console setting', resource.ref !== null && Object.hasOwn(SETTING_NAMES, resource.ref) ? SETTING_NAMES[resource.ref as keyof typeof SETTING_NAMES] : ''];
-  return [type, resource.name ?? resource.ref ?? ''];
+  const name = resource.name ?? resource.ref ?? '';
+  // the account that received a transfer has no column of its own, so it stands beside the one the work came from
+  const received = resource.type === 'user' ? details.find((detail) => detail.field === 'toAccount')?.value : undefined;
+  return [type, received === undefined ? name : `${name} → ${String(received)}`];
 }
 
 function cellsOf(event: AdminAuditEvent): string[] {
@@ -51,7 +54,7 @@ function cellsOf(event: AdminAuditEvent): string[] {
     event.action,
     event.caseRef ?? '',
     event.source?.name ?? '',
-    ...resourceCells(event.resource),
+    ...resourceCells(event),
     // the page's word, so that a row of the file can be matched with its row there
     event.result,
   ];

@@ -273,6 +273,27 @@ describe('which events an Administrator sees', () => {
     expect(page.items.map((item) => [item.caseRef, item.resource?.ref])).toEqual(Array.from({ length: 6 }, () => [null, null]));
   });
 
+  it('tells a transfer to every reader with both accounts by name, and each moved investigation only to a reader who may see it', async () => {
+    await clear();
+    const detail = { ownerTransfer: { from: OTHER, to: ADMIN } };
+    const whole = await seed({ action: 'user.investigations.transfer', actorId: ADMIN, actorRole: 'administrator', source: null, resourceType: 'user', resourceRef: OTHER, detail, at: `${TODAY}T00:00:04Z` });
+    const live = await seed({ action: 'investigation.transfer', actorId: ADMIN, actorRole: 'administrator', investigation: LIVE, detail, at: `${TODAY}T00:00:03Z` });
+    await seed({ action: 'investigation.transfer', actorId: ADMIN, actorRole: 'administrator', investigation: DELETED, detail, at: `${TODAY}T00:00:02Z` });
+    await seed({ action: 'investigation.transfer', actorId: ADMIN, actorRole: 'administrator', source: 'ungranted', investigation: ELSEWHERE, detail, at: `${TODAY}T00:00:01Z` });
+    const names = [{ field: 'fromAccount', value: 'Sam Synthetic' }, { field: 'toAccount', value: 'Avery Admin' }];
+
+    const page = await viewOf()();
+
+    expect(page.items.map(({ id, resource, details }) => ({ id, resource, details }))).toEqual([
+      { id: whole, resource: { type: 'user', ref: OTHER, name: 'Sam Synthetic' }, details: names },
+      { id: live, resource: null, details: names },
+    ]);
+    expect((await viewOf({ restricted: ['demo'] })()).items.map((item) => item.details)).toEqual([names, names]);
+    const withoutGrant = await viewOf()({ principal: person(['second']) });
+    expect(idsOf(withoutGrant)).toEqual([whole]);
+    expect(withoutGrant.items[0]?.details).toEqual(names);
+  });
+
   it('names the people and the system', async () => {
     await clear();
     await seed({ actorId: ADMIN, at: `${TODAY}T00:00:04Z` });

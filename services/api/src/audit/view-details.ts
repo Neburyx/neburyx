@@ -185,11 +185,13 @@ function released(fields: Fields, role?: AdminAuditDetail['role']): AdminAuditDe
   return fields.flatMap(([field, value]) => (value === undefined || value === null ? [] : [{ field, value: Array.isArray(value) ? [...value] : value, ...(role === undefined ? {} : { role }) }]));
 }
 
-/** The released fields of a stored detail of an event of `action`. `restricted` says the reader may not be told everything of the event's source. */
-export function releasedDetails(action: string, stored: unknown, restricted: boolean): ReleasedDetails {
+/** The released fields of a stored detail of an event of `action`. `restricted` says the reader may not be told everything of the event's source; `transfer` names the accounts the detail holds the ids of. */
+export function releasedDetails(action: string, stored: unknown, restricted: boolean, transfer?: { readonly from: string | null; readonly to: string | null }): ReleasedDetails {
   if (stored === null || stored === undefined) return { details: [], detailsUnavailable: false };
   if (!isAuditDetailOf(action, stored)) return { details: [], detailsUnavailable: true };
-  const parts = partsOf(auditDetailSchema.parse(stored) as AuditDetail);
+  const parsed = auditDetailSchema.parse(stored) as AuditDetail;
+  // an account's name is shown to every reader of the log, as an actor's is
+  const parts: Parts = 'ownerTransfer' in parsed ? { open: [['fromAccount', transfer?.from], ['toAccount', transfer?.to]] } : partsOf(parsed);
   const open = released(parts.open ?? []);
   if (restricted) return { details: open, detailsUnavailable: false };
   const roles = (parts.roles ?? []).flatMap(({ role, mapping }) => released(mapping, role));

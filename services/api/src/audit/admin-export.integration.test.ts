@@ -176,6 +176,21 @@ describe('an export of the audit log against Postgres', () => {
     expect((await download()).bytes.length).toBeGreaterThan(0);
   });
 
+  it('names both accounts of a transfer in the file', async () => {
+    await rows(
+      database.ownerUrl,
+      `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, resource_type, resource_ref, trace_id, detail)
+       VALUES (gen_random_uuid(), $1::timestamptz, $2::uuid, 'administrator', 'user.investigations.transfer', 'success', 'user', $3, 'trace', $4::jsonb)`,
+      [`${TODAY}T00:00:01Z`, ADMIN, OTHER, JSON.stringify({ ownerTransfer: { from: OTHER, to: ADMIN } })],
+    );
+
+    await exportOf()();
+
+    const [source] = await rows(database.ownerUrl, 'SELECT display_name FROM users WHERE id = $1', [OTHER]);
+    const [, line] = await fileLines();
+    expect(line).toContain(`"User","${String(source?.['display_name'])} → Avery Admin"`);
+  });
+
   it('writes a file of exactly the limit and refuses one event more', async () => {
     await seed(10_000);
     const started = performance.now();

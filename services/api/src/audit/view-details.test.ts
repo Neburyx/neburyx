@@ -52,6 +52,16 @@ const SHAPES: readonly [string, unknown, readonly string[], readonly string[]][]
 
 const told = (action: string, stored: unknown, restricted: boolean): string[] => releasedDetails(action, stored, restricted).details.map(({ field, value, role }) => `${role === undefined ? '' : `${role}:`}${field}=${String(value)}`);
 
+describe('the accounts of a transfer', () => {
+  const stored = { ownerTransfer: { from: '0192f000-0000-7000-8000-000000000001', to: '0192f000-0000-7000-8000-000000000002' } };
+
+  it.each([false, true])('are released by name, restricted %s, and never by id', (restricted) => {
+    const { details } = releasedDetails('user.investigations.transfer', stored, restricted, { from: 'Jordan Pike', to: 'Riley Quinn' });
+
+    expect(details).toEqual([{ field: 'fromAccount', value: 'Jordan Pike' }, { field: 'toAccount', value: 'Riley Quinn' }]);
+  });
+});
+
 describe('the released details of an event', () => {
   it.each(SHAPES)('of the shape %s, whole and for a restricted reader', (_name, stored, whole, restricted) => {
     expect(auditDetailSchema.safeParse(stored).error?.issues).toBeUndefined();

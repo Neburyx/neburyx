@@ -860,6 +860,7 @@ describe('the recent changes', () => {
     ['user.authenticator_reset', { resource: invite }, actionName('user.authenticator_reset')],
     ['user.disable', { resource: jordan }, 'Account · Jordan Pike · disabled'],
     ['user.enable', { resource: jordan }, 'Account · Jordan Pike · enabled'],
+    ['user.investigations.transfer', { resource: jordan, details: [{ field: 'fromAccount', value: 'Jordan Pike' }, { field: 'toAccount', value: 'Riley Quinn' }] }, 'Account · Jordan Pike · investigations transferred to Riley Quinn'],
     ['user.break_glass.create', { resource: jordan }, 'Emergency account · Jordan Pike · created'],
     ['user.break_glass.replace', { resource: jordan }, 'Emergency account · Jordan Pike · replaced'],
     ['user.break_glass.unlock', { resource: jordan }, 'Emergency account · Jordan Pike · unlocked'],
