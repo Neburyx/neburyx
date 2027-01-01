@@ -76,7 +76,7 @@ describe('the migration and the app role', () => {
     const first = await columns();
     expect(JSON.parse(first).map((column: { column_name: string }) => column.column_name)).toEqual([
       'id', 'edition', 'identity_mode', 'initialized_at', 'reference_key',
-      'id', 'issuer', 'subject', 'login_name', 'break_glass', 'display_name', 'email', 'role', 'status', 'grants_version', 'last_active_at', 'created_at', 'updated_at',
+      'id', 'issuer', 'subject', 'login_name', 'break_glass', 'display_name', 'email', 'role', 'status', 'grants_version', 'last_active_at', 'created_at', 'updated_at', 'account_version',
     ]);
     const second = await runCli(['migrate'], env).done;
     expect(second.stdout).toContain('nothing to apply');
