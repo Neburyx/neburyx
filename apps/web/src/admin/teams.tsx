@@ -121,6 +121,7 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
   const [managing, setManaging] = useState<{ readonly verb: 'create' } | { readonly verb: 'rename' | 'delete'; readonly team: AdminTeam }>();
   const [said, setSaid] = useState<TeamNotice>();
   const create = useRef<HTMLButtonElement>(null);
+  const startAgain = useRef<HTMLButtonElement>(null);
   const manager = useRef<HTMLButtonElement | null>(null);
   const manage = useCallback((verb: 'create' | 'rename' | 'delete', team: AdminTeam | undefined, button: HTMLButtonElement) => {
     manager.current = button;
@@ -132,8 +133,8 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
   }, []);
   const closeManaging = () => {
     setManaging(undefined);
-    // the row's button may be gone with its team
-    (manager.current?.isConnected === true ? manager.current : create.current)?.focus();
+    // the row's button may be gone with its team, and all of the list with its page
+    (manager.current?.isConnected === true ? manager.current : (create.current ?? startAgain.current))?.focus();
   };
   const settle = (notice: TeamNotice) => {
     closeManaging();
@@ -161,7 +162,8 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
     controls.current?.querySelector<HTMLElement>('.admin-users-pages button')?.focus();
   }, [paged, answer]);
   const next = answer?.nextCursor ?? null;
-  const held = (team: AdminTeam): AdminTeam | null => answer?.items.find((each) => each.id === team.id) ?? null;
+  // a page the list has moved off holds no team: what is kept of it would name a version already refused
+  const held = (team: AdminTeam): AdminTeam | null => (failure?.code === 'CURSOR_INVALIDATED' ? null : (answer?.items.find((each) => each.id === team.id) ?? null));
   const body = () => {
     if (failure?.code === 'CURSOR_INVALIDATED') {
       return (
@@ -169,6 +171,7 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
           <AdminTabs {...views} />
           <p role="alert">{TEAMS_COPY.listChanged}</p>
           <button
+            ref={startAgain}
             type="button"
             className="secondary"
             onClick={() => {

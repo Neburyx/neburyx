@@ -520,5 +520,10 @@ describe('a name typed over a list that has moved on', () => {
     await actor.click(await screen.findByRole('button', { name: 'Reload' }));
     await vi.waitFor(() => expect(listed).toBe(2));
     expect((field() as HTMLInputElement).value).toBe('Fraud Ops north');
+    // the dialog says why it can do nothing more, and closing it leaves the focus on the way forward
+    expect(await screen.findByText('This team is no longer on this page of the list. Close this and find it again.')).toBeTruthy();
+    expect(screen.queryByText('Changed elsewhere')).toBeNull();
+    await actor.click(button('Cancel'));
+    expect(document.activeElement).toBe(button('Start list again'));
   });
 });
