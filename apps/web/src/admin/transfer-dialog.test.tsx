@@ -150,7 +150,7 @@ describe('moving a disabled account’s investigations on the Users page', () =>
     await start();
     await choose('1');
     await userEvent.click(button(copy.confirm));
-    expect((await within(dialog()).findByRole('alert')).textContent).toBe(copy.notRecorded);
+    expect((await within(dialog()).findByRole('alert')).textContent).toBe('Nothing was moved, because the transfer could not be recorded in the audit log. Ask the person who runs this installation to check it. A very large transfer may need more time; see docs/identity.md.');
     await userEvent.click(button(ROLE_COPY.retry));
     expect(await screen.findByText(copy.saved('Person left', 'Person 1'))).toBeDefined();
     expect(sent).toHaveLength(2);
@@ -170,7 +170,7 @@ describe('moving a disabled account’s investigations on the Users page', () =>
     await start();
     await choose('1');
     await userEvent.click(button(copy.confirm));
-    expect(await screen.findByText(copy.unknown('Person left'), { exact: false })).toBeDefined();
+    expect(await screen.findByText('It is not known whether Person left’s investigations were moved. Look in the audit log before you try again.', { exact: false })).toBeDefined();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

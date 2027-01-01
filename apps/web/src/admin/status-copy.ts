@@ -44,9 +44,9 @@ export const STATUS_COPY = {
     confirm: 'Transfer',
     busy: 'Transferring',
     saved: (from: string, to: string): string => `${to} now owns ${from}’s investigations.`,
-    unknown: (name: string): string => `Whether ${name}’s investigations were moved is not known here.`,
+    unknown: (name: string): string => `It is not known whether ${name}’s investigations were moved. Look in the audit log before you try again.`,
     elsewhere: 'Nothing was moved. This account or the person chosen has changed since the list was read. Reload to see them as they are now.',
     notRecorded:
-      'Nothing was moved, because the transfer could not be recorded. Ask the person who runs this installation to look at the audit log. Where there are very many investigations, the time allowed to record them is theirs to raise; see docs/identity.md.',
+      'Nothing was moved, because the transfer could not be recorded in the audit log. Ask the person who runs this installation to check it. A very large transfer may need more time; see docs/identity.md.',
   },
 } as const;
