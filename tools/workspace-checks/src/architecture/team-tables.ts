@@ -47,7 +47,7 @@ const TEAM_STORE_STATEMENTS: readonly string[] = [
      ) AS page ON true
     ORDER BY page.name, page.id`,
   `WITH team AS (
-     SELECT t.id FROM teams t WHERE t.id = $3::uuid AND t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
+     SELECT t.id, t.version FROM teams t WHERE t.id = $3::uuid AND t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
    ), listed AS (
      SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, m.synced_at,
             CASE WHEN $1::text = 'user_based' THEN u.login_name END AS sign_in_name,
@@ -62,9 +62,9 @@ const TEAM_STORE_STATEMENTS: readonly string[] = [
    ), anchor AS (
      SELECT break_glass, display_name, id FROM listed WHERE id = $4::uuid
    )
-   SELECT counted.total, counted.anchor_name, page.id, page.display_name, page.email, page.sign_in_name, page.role, page.status, page.locked, page.synced_at
+   SELECT counted.total, counted.version, counted.anchor_name, page.id, page.display_name, page.email, page.sign_in_name, page.role, page.status, page.locked, page.synced_at
      FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
-                  (SELECT display_name FROM anchor) AS anchor_name
+                  (SELECT display_name FROM anchor) AS anchor_name, team.version
              FROM team) AS counted
      LEFT JOIN LATERAL (
        SELECT * FROM listed l
@@ -78,6 +78,10 @@ const TEAM_STORE_STATEMENTS: readonly string[] = [
   `UPDATE teams SET name = $2, name_key = $3, version = version + 1 WHERE id = $1 RETURNING version`,
   `DELETE FROM team_members WHERE team_id = $1`,
   `DELETE FROM teams WHERE id = $1`,
+  `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
+  `INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)`,
+  `DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`,
+  `UPDATE teams SET version = version + 1 WHERE id = $1 RETURNING version`,
 ];
 
 /** What the store may not name or do: it shows people in teams and changes teams, never what anyone may read. */

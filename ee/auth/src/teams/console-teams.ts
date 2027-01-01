@@ -1,5 +1,6 @@
-import type { AuditSink, AuditTransaction, ConsoleTeams, TeamChangesStore, TeamCreate, TeamListRead, TeamListRequest, TeamMembersRead, TeamMembersRequest, TeamRemoval, TeamRemoved, TeamRename, TeamSaved } from '@neburyx/contracts';
+import type { AuditSink, AuditTransaction, ConsoleTeams, TeamChangesStore, TeamCreate, TeamMembership, TeamMemberSaved, TeamListRead, TeamListRequest, TeamMembersRead, TeamMembersRequest, TeamRemoval, TeamRemoved, TeamRename, TeamSaved } from '@neburyx/contracts';
 import type pg from 'pg';
+import { accountsOfMode } from '../accounts/listed-accounts.js';
 import { inTransaction } from '../database.js';
 
 interface Row {
@@ -49,6 +50,7 @@ async function list(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | 
 
 interface MemberRow {
   total: number;
+  version: number;
   anchor_name: string | null;
   id: string | null;
   display_name: string;
@@ -64,7 +66,7 @@ interface MemberRow {
 async function members(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, { teamId, after, limit }: TeamMembersRequest): Promise<TeamMembersRead | undefined> {
   const answer = await pool.query<MemberRow>(
     `WITH team AS (
-       SELECT t.id FROM teams t WHERE t.id = $3::uuid AND t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
+       SELECT t.id, t.version FROM teams t WHERE t.id = $3::uuid AND t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
      ), listed AS (
        SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, m.synced_at,
               CASE WHEN $1::text = 'user_based' THEN u.login_name END AS sign_in_name,
@@ -79,9 +81,9 @@ async function members(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string
      ), anchor AS (
        SELECT break_glass, display_name, id FROM listed WHERE id = $4::uuid
      )
-     SELECT counted.total, counted.anchor_name, page.id, page.display_name, page.email, page.sign_in_name, page.role, page.status, page.locked, page.synced_at
+     SELECT counted.total, counted.version, counted.anchor_name, page.id, page.display_name, page.email, page.sign_in_name, page.role, page.status, page.locked, page.synced_at
        FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
-                    (SELECT display_name FROM anchor) AS anchor_name
+                    (SELECT display_name FROM anchor) AS anchor_name, team.version
                FROM team) AS counted
        LEFT JOIN LATERAL (
          SELECT * FROM listed l
@@ -96,7 +98,7 @@ async function members(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string
   if (first === undefined) return undefined;
   const sso = mode === 'sso';
   const listed = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, signInName: row.sign_in_name, role: row.role, status: row.status, locked: row.locked, syncedAt: sso ? (row.synced_at?.toISOString() ?? null) : null }]));
-  return { mode, total: first.total, members: listed, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
+  return { mode, version: first.version, total: first.total, members: listed, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
 }
 
 /** The form of a name that two teams made in the application may not share. */
@@ -125,7 +127,7 @@ async function mayChange(client: pg.PoolClient, { actorId, confirm }: TeamCreate
 }
 
 /** The team made in the application, held, at the version the change was made from. */
-async function heldTeam(client: pg.PoolClient, { teamId, expectedVersion }: TeamRemoval | TeamRename): Promise<Held | 'unknown-team' | 'stale-version'> {
+async function heldTeam(client: pg.PoolClient, { teamId, expectedVersion }: TeamRemoval | TeamRename | TeamMembership): Promise<Held | 'unknown-team' | 'stale-version'> {
   const team = (await client.query<Held>(`SELECT name, version FROM teams WHERE id = $1 AND origin = 'local' FOR UPDATE`, [teamId])).rows[0];
   if (team === undefined) return 'unknown-team';
   return team.version === expectedVersion ? team : 'stale-version';
@@ -194,8 +196,49 @@ function remove({ pool, writer }: Writing, change: TeamRemoval): Promise<TeamRem
   });
 }
 
+/** Holds the rows of the caller and of the person, in the order every change of an account takes them, then looks at the caller again. */
+async function heldPeople(client: pg.PoolClient, { actorId, personId, confirm }: TeamMembership): Promise<'not-allowed' | { readonly person: { readonly status: string } | undefined }> {
+  const held = new Map<string, { role: string | null; status: string }>();
+  for (const id of [...new Set([actorId, personId])].sort()) {
+    const row = (await client.query<{ role: string | null; status: string }>('SELECT role, status FROM users WHERE id = $1 FOR NO KEY UPDATE', [id])).rows[0];
+    if (row !== undefined) held.set(id, row);
+  }
+  await confirm();
+  const actor = held.get(actorId);
+  return actor?.status === 'active' && actor.role === 'administrator' ? { person: held.get(personId) } : 'not-allowed';
+}
+
+/** Puts one person in a team, or takes them out, and raises the team's version. */
+function setMember({ pool, writer }: Writing, change: TeamMembership, member: boolean): Promise<TeamMemberSaved> {
+  const refused = (refusal: Extract<TeamMemberSaved, { outcome: 'refused' }>['refusal']): TeamMemberSaved => ({ outcome: 'refused', refusal });
+  const { teamId, personId } = change;
+  return changing(pool, refused('not-recorded'), async (client, transaction) => {
+    const people = await heldPeople(client, change);
+    if (people === 'not-allowed') return refused(people);
+    const team = await heldTeam(client, change);
+    if (typeof team === 'string') return refused(team);
+    if (people.person === undefined) return refused('unknown-person');
+    const held = (await client.query('SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2', [teamId, personId])).rowCount === 1;
+    if (held === member) return { outcome: 'unchanged', id: teamId, version: team.version };
+    if (member) {
+      // only an account the Users page lists, and only while it is active
+      const listed = await client.query(`SELECT 1 FROM users u WHERE u.id = $3::uuid AND ${accountsOfMode(1, 2)}`, ['user_based', null, personId]);
+      if (listed.rowCount !== 1 || people.person.status !== 'active') return refused('person-not-eligible');
+      await client.query('INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)', [teamId, personId]);
+    } else {
+      await client.query('DELETE FROM team_members WHERE team_id = $1 AND user_id = $2', [teamId, personId]);
+    }
+    const raised = await client.query<{ version: number }>('UPDATE teams SET version = version + 1 WHERE id = $1 RETURNING version', [teamId]);
+    const { version } = raised.rows[0] as { version: number };
+    const detail = { teamChange: { version, personId } };
+    if (member) await record(writer, transaction, change, { action: 'team.member.add', resourceRef: teamId, detail });
+    else await record(writer, transaction, change, { action: 'team.member.remove', resourceRef: teamId, detail });
+    return { outcome: 'saved', id: teamId, version };
+  });
+}
+
 /** The teams as the console reads and changes them. A team gives no access, so nothing that decides one may use this. */
 export function createConsoleTeams({ pool, mode, issuer, writing }: { readonly pool: pg.Pool; readonly mode: 'user_based' | 'sso'; readonly issuer: string | undefined; readonly writing?: Writing }): ConsoleTeams {
-  const changes: TeamChangesStore | undefined = mode === 'user_based' && writing !== undefined ? { create: (change) => create(writing, change), rename: (change) => rename(writing, change), remove: (change) => remove(writing, change) } : undefined;
+  const changes: TeamChangesStore | undefined = mode === 'user_based' && writing !== undefined ? { create: (change) => create(writing, change), rename: (change) => rename(writing, change), remove: (change) => remove(writing, change), addMember: (change) => setMember(writing, change, true), removeMember: (change) => setMember(writing, change, false) } : undefined;
   return { list: (request) => list(pool, mode, issuer, request), members: (request) => members(pool, mode, issuer, request), ...(changes === undefined ? {} : { changes }) };
 }

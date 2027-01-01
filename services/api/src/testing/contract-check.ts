@@ -47,6 +47,8 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'POST /v1/admin/teams': { url: '/v1/admin/teams', payload: '{"name":"Fraud Ops"}', headers: { 'content-type': 'application/json' } },
   'PUT /v1/admin/teams/{id}': { url: '/v1/admin/teams/0192f000-0000-7000-8000-000000000001', payload: '{"name":"Fraud Ops","expectedVersion":1}', headers: { 'content-type': 'application/json' } },
   'DELETE /v1/admin/teams/{id}': { url: '/v1/admin/teams/0192f000-0000-7000-8000-000000000001', headers: { 'if-match': '"1"' } },
+  'POST /v1/admin/teams/{id}/members': { url: '/v1/admin/teams/0192f000-0000-7000-8000-000000000001/members', payload: '{"userId":"0192f000-0000-7000-8000-000000000002","expectedVersion":1}', headers: { 'content-type': 'application/json' } },
+  'DELETE /v1/admin/teams/{id}/members/{userId}': { url: '/v1/admin/teams/0192f000-0000-7000-8000-000000000001/members/0192f000-0000-7000-8000-000000000002', headers: { 'if-match': '"1"' } },
   'GET /v1/admin/users/{id}/grants': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/grants' },
   'PUT /v1/admin/users/{id}/grants': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/grants', payload: '{"expectedVersion":1,"changes":[{"sourceId":"demo","held":false,"sensitive":false}]}', headers: { 'content-type': 'application/json' } },
   'PUT /v1/admin/users/{id}/role': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/role', payload: '{"role":"viewer","expectedVersion":1}', headers: { 'content-type': 'application/json' } },

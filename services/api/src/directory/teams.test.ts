@@ -51,7 +51,7 @@ async function started(world: World) {
       if (!world.teams.some((each) => each.id === request.teamId)) return undefined;
       const at = request.after === undefined ? 0 : world.members.findIndex((each) => each.id === request.after) + 1;
       const anchorName = request.after === undefined ? undefined : world.members[at - 1]?.name;
-      return { mode: 'user_based', total: world.members.length, members: request.after !== undefined && anchorName === undefined ? [] : world.members.slice(at, at + request.limit), ...(anchorName === undefined ? {} : { anchorName }) };
+      return { mode: 'user_based', version: 1, total: world.members.length, members: request.after !== undefined && anchorName === undefined ? [] : world.members.slice(at, at + request.limit), ...(anchorName === undefined ? {} : { anchorName }) };
     },
   });
   const guard = sessionGuard();

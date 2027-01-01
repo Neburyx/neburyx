@@ -79,7 +79,7 @@ import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
-import { createTeam, deleteTeam, renameTeam } from './directory/team-changes.js';
+import { addTeamMember, createTeam, removeTeamMember, deleteTeam, renameTeam } from './directory/team-changes.js';
 import { teamMembersPage, teamPage } from './directory/teams.js';
 import { adminOverview } from './overview/admin-overview.js';
 import { saveRole, saveStatus, transferInvestigations } from './directory/account-changes.js';
@@ -1008,6 +1008,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const ask = await teamChangeOf(request);
     const expected = ifMatchSchema.safeParse(request.headers['if-match']);
     await deleteTeam(options.identity?.consoleTeams?.()?.changes, ask, request.params.id, expected.success ? expected.data : undefined);
+    return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>('/v1/admin/teams/:id/members', { config: { permission: 'principal' } }, async (request) => {
+    const ask = await teamChangeOf(request);
+    return addTeamMember(options.identity?.consoleTeams?.()?.changes, ask, request.params.id, request.body);
+  });
+  app.delete<{ Params: { id: string; userId: string } }>('/v1/admin/teams/:id/members/:userId', { config: { permission: 'principal' } }, async (request, reply) => {
+    const ask = await teamChangeOf(request);
+    const expected = ifMatchSchema.safeParse(request.headers['if-match']);
+    await removeTeamMember(options.identity?.consoleTeams?.()?.changes, ask, request.params.id, request.params.userId, expected.success ? expected.data : undefined);
     return reply.code(204).send();
   });
 

@@ -65,6 +65,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'last-administrator': { message: 'At least one active Administrator is required.', retryable: false },
   'key-mismatch': { message: 'The host operator must check the key that protects authenticators. Nothing was changed.', retryable: false },
   'team-name-in-use': { message: 'A team already has this name.', retryable: false },
+  'person-not-eligible': { message: 'This person cannot be added to a team.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

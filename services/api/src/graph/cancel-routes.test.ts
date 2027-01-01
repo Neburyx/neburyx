@@ -286,6 +286,8 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'POST /v1/admin/teams': 'reads no source',
   'PUT /v1/admin/teams/:id': 'reads no source',
   'DELETE /v1/admin/teams/:id': 'reads no source',
+  'POST /v1/admin/teams/:id/members': 'reads no source',
+  'DELETE /v1/admin/teams/:id/members/:userId': 'reads no source',
   'GET /v1/admin/users': 'reads no source',
   'GET /v1/admin/invites': 'reads no source',
   'DELETE /v1/admin/invites/:id': 'reads no source',

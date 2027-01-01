@@ -980,6 +980,11 @@ export interface TeamRemoval extends TeamChange {
   readonly expectedVersion: number;
 }
 
+/** One person added to, or removed from, one team. */
+export interface TeamMembership extends TeamRemoval {
+  readonly personId: string;
+}
+
 type TeamRefusal = 'unknown-team' | 'stale-version' | 'not-allowed' | 'not-recorded';
 
 /** `unchanged`: the team already has the name, and nothing was written. `not-recorded`: nothing was changed. */
@@ -987,11 +992,16 @@ export type TeamSaved = { readonly outcome: 'saved' | 'unchanged'; readonly id: 
 
 export type TeamRemoved = { readonly outcome: 'removed' } | { readonly outcome: 'refused'; readonly refusal: TeamRefusal };
 
+/** `unchanged`: the person already was, or was not, a member, and nothing was written. */
+export type TeamMemberSaved = { readonly outcome: 'saved' | 'unchanged'; readonly id: string; readonly version: number } | { readonly outcome: 'refused'; readonly refusal: TeamRefusal | 'unknown-person' | 'person-not-eligible' };
+
 /** The changes an Administrator makes to the teams of a user-based deployment; each and its audit event are stored in one transaction. */
 export interface TeamChangesStore {
   create(change: TeamCreate): Promise<TeamSaved>;
   rename(change: TeamRename): Promise<TeamSaved>;
   remove(change: TeamRemoval): Promise<TeamRemoved>;
+  addMember(change: TeamMembership): Promise<TeamMemberSaved>;
+  removeMember(change: TeamMembership): Promise<TeamMemberSaved>;
 }
 
 export interface DirectoryRequest {
@@ -1095,6 +1105,7 @@ export interface TeamMembersRequest {
 
 export interface TeamMembersRead {
   readonly mode: 'user_based' | 'sso';
+  readonly version: number;
   readonly total: number;
   readonly members: readonly AdminTeamMember[];
   /** The name the person named by `after` has now; absent when they are no longer a member, and then there are no members. */

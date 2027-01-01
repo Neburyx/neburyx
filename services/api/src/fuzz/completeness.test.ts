@@ -40,6 +40,8 @@ export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'POST /v1/admin/teams': 'reads no source: the application database alone',
   'PUT /v1/admin/teams/:id': 'reads no source: the application database alone',
   'DELETE /v1/admin/teams/:id': 'reads no source: the application database alone',
+  'POST /v1/admin/teams/:id/members': 'reads no source: the application database alone',
+  'DELETE /v1/admin/teams/:id/members/:userId': 'reads no source: the application database alone',
   'GET /v1/admin/users': 'reads no source: the application database and the registry',
   'GET /v1/admin/invites': 'reads no source: the application database alone',
   'DELETE /v1/admin/invites/:id': 'reads no source: the application database alone',

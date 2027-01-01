@@ -1,6 +1,6 @@
 import { adminTeamMembersResponseSchema, adminTeamSavedSchema, adminTeamsResponseSchema, type AdminTeamsResponse } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { held } from '../testing/held-row.js';
+import { held, inTurn } from '../testing/held-row.js';
 import { MODES, useInstallations, type Session } from '../testing/installation.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
@@ -248,5 +248,156 @@ describe('making, renaming and deleting a team', () => {
     const answer = action === 'team.create' ? await make(site, person, 'Claims') : action === 'team.rename' ? await rename(site, person, id, 'Claims', 1) : await remove(site, person, id, 1);
     expect(failure(answer)).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
     expect((await stored(site)).map(({ name, version }) => [name, version])).toEqual([['Fraud Ops', 1]]);
+  });
+});
+
+describe('adding and removing members', () => {
+  const add = (site: Site, person: Session, id: string, userId: string, expectedVersion: number) => site.call(person, { method: 'POST', url: `/v1/admin/teams/${id}/members`, payload: { userId, expectedVersion } });
+  const remove = (site: Site, person: Session, id: string, userId: string, version: number) => site.call(person, { method: 'DELETE', url: `/v1/admin/teams/${id}/members/${userId}`, headers: { 'if-match': `"${version}"` } });
+  const failure = (answer: { statusCode: number; json: () => unknown }) => {
+    const { error } = answer.json() as { error: { code: string; details?: { reason?: string } } };
+    return [answer.statusCode, error.code, error.details?.reason];
+  };
+  const members = async (site: Site, person: Session, id: string) => {
+    const answer = await site.call(person, { method: 'GET', url: `/v1/admin/teams/${id}/members` });
+    expect(answer.statusCode, answer.body).toBe(200);
+    return adminTeamMembersResponseSchema.parse(answer.json());
+  };
+  const events = (site: Site) => site.sql("SELECT action, resource_ref, detail FROM audit_events WHERE action IN ('team.member.add', 'team.member.remove') ORDER BY at, id");
+  const stored = (site: Site) => site.sql('SELECT t.id, t.version, count(m.user_id)::integer AS held FROM teams t LEFT JOIN team_members m ON m.team_id = t.id GROUP BY t.id ORDER BY t.id');
+  const disable = async (site: Site, admin: Session, userId: string, verb: 'disable' | 'enable') => {
+    const [row] = await site.sql('SELECT account_version FROM users WHERE id = $1', [userId]);
+    return site.call(admin, { method: 'POST', url: `/v1/admin/users/${userId}/${verb}`, payload: { expectedVersion: Number(row?.['account_version']) } });
+  };
+  /** An Administrator, a second person, and one team or two made through the application. */
+  const started = async () => {
+    const site = await install('user_based');
+    const { person: admin } = await administrator(site);
+    const other = await site.signIn(site.people.second);
+    await site.sql("UPDATE users SET role = 'investigator' WHERE id = $1", [other.userId]);
+    const make = async (name: string) => {
+      const answer = await site.call(admin, { method: 'POST', url: '/v1/admin/teams', payload: { name } });
+      expect(answer.statusCode, answer.body).toBe(200);
+      return adminTeamSavedSchema.parse(answer.json()).id;
+    };
+    return { site, admin, other, make, id: await make('Fraud Ops') };
+  };
+
+  it('adds and removes a person, raising the version, with an event that holds their id and no name', async () => {
+    const { site, admin, other, id } = await started();
+    const added = await add(site, admin, id, other.userId, 1);
+    expect([added.statusCode, added.json()]).toEqual([200, { id, version: 2 }]);
+    expect(await members(site, admin, id)).toMatchObject({ version: 2, total: { value: 1 }, items: [{ id: other.userId }] });
+    expect((await add(site, admin, id, other.userId, 2)).json()).toEqual({ id, version: 2 });
+
+    const removed = await remove(site, admin, id, other.userId, 2);
+    expect(removed.statusCode, removed.body).toBe(204);
+    expect((await remove(site, admin, id, other.userId, 3)).statusCode).toBe(204);
+    expect(await stored(site)).toEqual([{ id, version: 3, held: 0 }]);
+    expect(await events(site)).toEqual([
+      { action: 'team.member.add', resource_ref: id, detail: { teamChange: { version: 2, personId: other.userId } } },
+      { action: 'team.member.remove', resource_ref: id, detail: { teamChange: { version: 3, personId: other.userId } } },
+    ]);
+  });
+
+  it('keeps a disabled member, who can be removed, and adds nobody who is disabled, unlisted or unknown', async () => {
+    const { site, admin, other, id, make } = await started();
+    expect((await add(site, admin, id, other.userId, 1)).statusCode).toBe(200);
+    expect((await disable(site, admin, other.userId, 'disable')).statusCode).toBe(200);
+    expect(await members(site, admin, id)).toMatchObject({ total: { value: 1 }, items: [{ id: other.userId, status: 'disabled' }] });
+    expect((await disable(site, admin, other.userId, 'enable')).statusCode).toBe(200);
+    expect(await members(site, admin, id)).toMatchObject({ version: 2, items: [{ id: other.userId, status: 'active' }] });
+
+    expect((await disable(site, admin, other.userId, 'disable')).statusCode).toBe(200);
+    const second = await make('Claims');
+    expect(failure(await add(site, admin, second, other.userId, 1))).toEqual([409, 'CONFLICT', 'person-not-eligible']);
+    expect((await remove(site, admin, id, other.userId, 2)).statusCode).toBe(204);
+
+    const insert = (n: number, issuer: string, emergency: boolean) => site.sql("INSERT INTO users (id, issuer, subject, display_name, role, status, break_glass) VALUES ($1, $2, $3, $4, 'administrator', 'active', $5)", [account(n), issuer, `member-${n}`, `Member ${n}`, emergency]);
+    await insert(1, 'local', true);
+    await insert(2, 'https://another-provider.example', false);
+    const [workspace] = await site.sql("SELECT id FROM users WHERE issuer = 'local' AND subject = 'local'");
+    for (const person of [account(1), account(2), String(workspace?.['id'])]) {
+      expect(failure(await add(site, admin, second, person, 1))).toEqual([409, 'CONFLICT', 'person-not-eligible']);
+      expect((await remove(site, admin, second, person, 1)).statusCode).toBe(204);
+    }
+    expect(failure(await add(site, admin, second, account(9), 1))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(failure(await remove(site, admin, second, account(9), 1))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect((await stored(site)).map(({ version, held: count }) => [version, count])).toEqual([[3, 0], [1, 0]]);
+    expect(await events(site)).toHaveLength(2);
+  });
+
+  it('refuses a version behind, an unknown team, a malformed request and anyone who may not, changing nothing', async () => {
+    const { site, admin, other, id } = await started();
+    expect(failure(await add(site, admin, id, other.userId, 2))).toEqual([409, 'CONFLICT', 'stale-version']);
+    expect(failure(await remove(site, admin, id, other.userId, 2))).toEqual([409, 'CONFLICT', 'stale-version']);
+    expect(failure(await add(site, admin, team(9), other.userId, 1))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(failure(await add(site, admin, 'not-an-id', other.userId, 1))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(failure(await add(site, admin, id, 'not-an-id', 1))).toEqual([400, 'INVALID_REQUEST', undefined]);
+    expect(failure(await remove(site, admin, id, 'not-an-id', 1))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(failure(await site.call(admin, { method: 'DELETE', url: `/v1/admin/teams/${id}/members/${other.userId}` }))).toEqual([400, 'INVALID_REQUEST', undefined]);
+    expect((await add(site, other, id, other.userId, 1)).statusCode).toBe(403);
+    expect((await remove(site, other, id, other.userId, 1)).statusCode).toBe(403);
+    expect(await stored(site)).toEqual([{ id, version: 1, held: 0 }]);
+    expect(await events(site)).toEqual([]);
+
+    const sso = await install('sso');
+    const { person: provider } = await administrator(sso);
+    await sso.sql('INSERT INTO teams (id, origin, external_group_id, name) VALUES ($1, $2, $3, $4)', [team(1), 'sso', 'group-1', 'Team 1']);
+    for (const answer of [await add(sso, provider, team(1), provider.userId, 1), await remove(sso, provider, team(1), provider.userId, 1)]) expect(failure(answer)).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(await sso.sql('SELECT 1 FROM team_members')).toEqual([]);
+  });
+
+  it('stores one of two changes made from the same version, and lets crossed changes by two Administrators finish', async () => {
+    const { site, admin, other, id, make } = await started();
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
+    const same = await held(site, other.userId, 2, () => [add(site, admin, id, other.userId, 1), add(site, admin, id, admin.userId, 1)]);
+    expect(same.map((answer) => answer.statusCode).sort()).toEqual([200, 409]);
+
+    const first = await make('Claims');
+    const second = await make('Intake');
+    for (const heldRow of [admin.userId, other.userId]) {
+      const crossed = await held(site, heldRow, 2, () => [add(site, admin, first, other.userId, 1), add(site, other, second, admin.userId, 1)]);
+      expect(crossed.map((answer) => answer.statusCode)).toEqual([200, 200]);
+      await site.sql('DELETE FROM team_members WHERE team_id IN ($1, $2)', [first, second]);
+      await site.sql('UPDATE teams SET version = 1 WHERE id IN ($1, $2)', [first, second]);
+    }
+  });
+
+  it.each(['the add', 'the disable'])('either refuses the add or disables a member, where %s of the same person is first', async (first) => {
+    const { site, admin, other, id } = await started();
+    const adding = () => add(site, admin, id, other.userId, 1);
+    const disabling = () => disable(site, admin, other.userId, 'disable');
+    const hold = { text: 'SELECT 1 FROM users WHERE id = $1 FOR UPDATE', values: [other.userId] };
+    const answers = await inTurn(site, hold, first === 'the add' ? [adding, disabling] : [disabling, adding]);
+    const [added, disabled] = first === 'the add' ? answers : [answers[1], answers[0]];
+    expect(disabled?.statusCode, disabled?.body).toBe(200);
+    if (first === 'the add') expect(added?.statusCode, added?.body).toBe(200);
+    else expect(added && failure(added)).toEqual([409, 'CONFLICT', 'person-not-eligible']);
+    expect(await stored(site)).toEqual([{ id, version: first === 'the add' ? 2 : 1, held: first === 'the add' ? 1 : 0 }]);
+  });
+
+  it.each([
+    ['demoted', "UPDATE users SET role = 'viewer' WHERE id = $1", [409, 'CONFLICT', 'read-access-changed'], 403],
+    ['disabled', "UPDATE users SET status = 'disabled' WHERE id = $1", [401, 'UNAUTHENTICATED', undefined], 401],
+    ['signed out', 'UPDATE sessions SET revoked_at = now() WHERE user_id = (SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE)', [401, 'UNAUTHENTICATED', undefined], 401],
+  ] as const)('changes no member for a caller %s while the change waited', async (_what, change, refused, next) => {
+    const { site, admin, other, id } = await started();
+    const [answer] = await held(site, admin.userId, 1, () => [add(site, admin, id, other.userId, 1)], change);
+    expect(answer && failure(answer)).toEqual(refused);
+    expect(await stored(site)).toEqual([{ id, version: 1, held: 0 }]);
+    expect(await events(site)).toEqual([]);
+    expect((await add(site, admin, id, other.userId, 1)).statusCode).toBe(next);
+  });
+
+  it.each(['team.member.add', 'team.member.remove'])('changes no member when %s cannot be stored', async (action) => {
+    const { site, admin, other, id } = await started();
+    const held = action === 'team.member.remove' ? 1 : 0;
+    if (held === 1) expect((await add(site, admin, id, other.userId, 1)).statusCode).toBe(200);
+    await site.sql(`CREATE FUNCTION refuse_events() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action = '${action}' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$`);
+    await site.sql('CREATE TRIGGER refuse_events BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_events()');
+    const answer = held === 1 ? await remove(site, admin, id, other.userId, 2) : await add(site, admin, id, other.userId, 1);
+    expect(failure(answer)).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
+    expect(await stored(site)).toEqual([{ id, version: held + 1, held }]);
   });
 });

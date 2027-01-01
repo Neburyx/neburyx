@@ -88,7 +88,7 @@ describe('the Teams tab', () => {
 });
 
 const person = (over: Partial<AdminTeamMember> = {}): AdminTeamMember => ({ id: 'p1', name: 'Maya Chen', email: null, signInName: 'maya.chen', role: 'investigator', status: 'active', locked: false, syncedAt: null, ...over });
-const people = (items: AdminTeamMember[], over: Partial<{ mode: 'sso'; nextCursor: string }> = {}): ApiResult<AdminTeamMembersResponse> => ({ ok: true, value: { mode: over.mode ?? 'user_based', items, total: { value: items.length, quality: 'exact', scope: 'members' }, nextCursor: over.nextCursor ?? null } });
+const people = (items: AdminTeamMember[], over: Partial<{ mode: 'sso'; nextCursor: string }> = {}): ApiResult<AdminTeamMembersResponse> => ({ ok: true, value: { mode: over.mode ?? 'user_based', version: 1, items, total: { value: items.length, quality: 'exact', scope: 'members' }, nextCursor: over.nextCursor ?? null } });
 const refusedPeople = (code: 'ACCESS_DENIED' | 'AUDIT_UNAVAILABLE' | 'CURSOR_INVALIDATED' | 'NOT_FOUND'): ApiResult<AdminTeamMembersResponse> => ({ ok: false, failure: { code, message: code, retryable: false, traceId: 't' } });
 
 async function openMembers(who: MeResponse, ...answers: ApiResult<AdminTeamMembersResponse>[]) {

@@ -423,6 +423,33 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('DELETE', `/v1/admin/teams/${NO_ID}`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'DELETE', url: `/v1/admin/teams/${NO_ID}` }))],
   },
+  'POST /v1/admin/teams/:id/members': {
+    success: [
+      signed('with the Administrator role', 200, [privileged('team.member.add')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql("INSERT INTO teams (id, origin, name) VALUES ($1, 'local', $2)", [id, `Claims ${id}`]);
+        const person = randomUUID();
+        await world.app.sql("INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, 'local', $2, 'Morgan Example', 'viewer', 'active')", [person, `morgan.${person}`]);
+        return { method: 'POST', url: `/v1/admin/teams/${id}/members`, payload: { userId: person, expectedVersion: 1 } };
+      }),
+    ],
+    refusal: [unsigned('POST', `/v1/admin/teams/${NO_ID}/members`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: `/v1/admin/teams/${NO_ID}/members`, payload: {} }))],
+  },
+  'DELETE /v1/admin/teams/:id/members/:userId': {
+    success: [
+      signed('with the Administrator role', 204, [privileged('team.member.remove')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const id = randomUUID();
+        await world.app.sql("INSERT INTO teams (id, origin, name) VALUES ($1, 'local', $2)", [id, `Claims ${id}`]);
+        const person = randomUUID();
+        await world.app.sql("INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, 'local', $2, 'Morgan Example', 'viewer', 'active')", [person, `morgan.${person}`]);
+        await world.app.sql('INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)', [id, person]);
+        return { method: 'DELETE', url: `/v1/admin/teams/${id}/members/${person}`, headers: { 'if-match': '"1"' } };
+      }),
+    ],
+    refusal: [unsigned('DELETE', `/v1/admin/teams/${NO_ID}/members/${NO_ID}`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'DELETE', url: `/v1/admin/teams/${NO_ID}/members/${NO_ID}` }))],
+  },
   'GET /v1/admin/users': {
     success: [
       signed('with the Administrator role', 200, [durable('user.list')], async (world) => {

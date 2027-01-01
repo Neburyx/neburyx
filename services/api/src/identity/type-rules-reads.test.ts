@@ -417,6 +417,8 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'POST /v1/admin/teams': 'changes a team: reads no source and holds no type name',
   'PUT /v1/admin/teams/:id': 'changes a team: reads no source and holds no type name',
   'DELETE /v1/admin/teams/:id': 'changes a team: reads no source and holds no type name',
+  'POST /v1/admin/teams/:id/members': 'changes the members of a team: reads no source and holds no type name',
+  'DELETE /v1/admin/teams/:id/members/:userId': 'changes the members of a team: reads no source and holds no type name',
   'GET /v1/admin/users': 'accounts and the names of sources: reads no source and holds no type name',
   'GET /v1/admin/invites': 'invites: holds no type name',
   'DELETE /v1/admin/invites/:id': 'answers no body: holds no type name',

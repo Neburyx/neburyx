@@ -38,6 +38,8 @@ const RULES_PROVED = [
   'POST /v1/admin/teams',
   'PUT /v1/admin/teams/:id',
   'DELETE /v1/admin/teams/:id',
+  'POST /v1/admin/teams/:id/members',
+  'DELETE /v1/admin/teams/:id/members/:userId',
   'GET /v1/auth/oidc/callback',
 ] as const;
 type Rule = (typeof RULES_PROVED)[number];
@@ -264,9 +266,19 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const renamed = await send(`/v1/admin/teams/${madeTeam}`, { name: marked('other team name'), expectedVersion: 1 }, 'PUT');
     expect(renamed.statusCode, renamed.body).toBe(200);
   });
+  await record('POST /v1/admin/teams/:id/members', ['team.member.add'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const added = await send(`/v1/admin/teams/${madeTeam}/members`, { userId: id, expectedVersion: 2 });
+    expect(added.statusCode, added.body).toBe(200);
+  });
+  await record('DELETE /v1/admin/teams/:id/members/:userId', ['team.member.remove'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const taken = await send(`/v1/admin/teams/${madeTeam}/members/${String(id)}`, undefined, 'DELETE', { 'if-match': '"3"' });
+    expect(taken.statusCode, taken.body).toBe(204);
+  });
   await record('DELETE /v1/admin/teams/:id', ['team.delete'], async () => {
     const send = await signedIn(PASSWORDS.reset);
-    const removed = await send(`/v1/admin/teams/${madeTeam}`, undefined, 'DELETE', { 'if-match': '"2"' });
+    const removed = await send(`/v1/admin/teams/${madeTeam}`, undefined, 'DELETE', { 'if-match': '"4"' });
     expect(removed.statusCode, removed.body).toBe(204);
   });
 

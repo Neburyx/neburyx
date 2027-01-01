@@ -187,6 +187,8 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'POST /v1/admin/teams': 'changes a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
   'PUT /v1/admin/teams/:id': 'changes a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
   'DELETE /v1/admin/teams/:id': 'changes a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
+  'POST /v1/admin/teams/:id/members': 'changes who is in a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
+  'DELETE /v1/admin/teams/:id/members/:userId': 'changes who is in a team, which gives no access, and reads no source; who is refused is proved in `identity/admin-teams.integration.test.ts`',
   'POST /v1/admin/users': 'makes an invite and reads no source; who is refused, and that nothing is then written, is proved in `identity/user-invites.integration.test.ts`',
 };
 

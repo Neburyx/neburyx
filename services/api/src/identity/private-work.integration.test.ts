@@ -228,6 +228,8 @@ const ROUTES_WITHOUT_A_CALL: Readonly<Record<string, string>> = {
   'POST /v1/admin/teams': NO_ID,
   'PUT /v1/admin/teams/:id': NO_ID,
   'DELETE /v1/admin/teams/:id': NO_ID,
+  'POST /v1/admin/teams/:id/members': NO_ID,
+  'DELETE /v1/admin/teams/:id/members/:userId': NO_ID,
   'POST /v1/admin/users': NO_ID,
   'GET /v1/admin/audit': 'takes no investigation or child ID: what its events tell of one is proved in `audit/admin-view.integration.test.ts`',
   'POST /v1/admin/audit/exports': NO_ID,

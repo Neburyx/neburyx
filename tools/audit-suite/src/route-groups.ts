@@ -46,6 +46,8 @@ export const ROUTE_GROUPS = {
       'POST /v1/admin/teams',
       'PUT /v1/admin/teams/:id',
       'DELETE /v1/admin/teams/:id',
+      'POST /v1/admin/teams/:id/members',
+      'DELETE /v1/admin/teams/:id/members/:userId',
       'GET /v1/admin/users',
       'GET /v1/admin/invites',
       'DELETE /v1/admin/invites/:id',

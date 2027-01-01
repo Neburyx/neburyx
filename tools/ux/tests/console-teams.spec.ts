@@ -25,7 +25,7 @@ for (const mode of ['user_based', 'sso'] as const) {
       });
     const person = (number: number, name: string, role: string, status: string, signInName: string) => ({ id: id(number), name, email: mode === 'sso' ? `${signInName}@example.test` : null, signInName: mode === 'sso' ? null : signInName, role, status, locked: false, syncedAt: mode === 'sso' ? '2026-10-30T10:24:00.000Z' : null });
     const members = [person(11, 'Avery Quinn', 'administrator', 'active', 'avery.quinn'), person(12, 'Maya Chen', 'investigator', 'active', 'maya.chen'), person(13, 'Taylor Reed', 'viewer', 'disabled', 'taylor.reed')];
-    await context.route((url) => url.pathname === `/v1/admin/teams/${id(1)}/members`, (route) => route.fulfill({ headers: HEADERS, json: { mode, items: members, total: { value: 3, quality: 'exact', scope: 'members' }, nextCursor: null } }));
+    await context.route((url) => url.pathname === `/v1/admin/teams/${id(1)}/members`, (route) => route.fulfill({ headers: HEADERS, json: { mode, version: 1, items: members, total: { value: 3, quality: 'exact', scope: 'members' }, nextCursor: null } }));
     await context.route((url) => url.pathname === '/v1/admin/teams', (route) => route.fulfill({ headers: HEADERS, json: { mode, items, total: { value: 3, quality: 'exact', scope: 'teams' }, nextCursor: null } }));
     await page.goto('/admin/users');
     const tab = page.getByRole('button', { name: /^Teams/ });

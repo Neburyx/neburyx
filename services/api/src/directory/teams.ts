@@ -96,7 +96,7 @@ export async function teamMembersPage(deps: Deps, { principal, traceId, query, t
   const read = await store.members({ teamId: id, after: position.after, limit: limit + 1 });
   if (read === undefined) throw new AppError('NOT_FOUND');
   position.unmoved(read.anchorName);
-  const answer = adminTeamMembersResponseSchema.parse({ mode: read.mode, items: read.members.slice(0, limit), total: { value: read.total, quality: 'exact', scope: 'members' }, nextCursor: pages.next(read.members, limit) });
+  const answer = adminTeamMembersResponseSchema.parse({ mode: read.mode, version: read.version, items: read.members.slice(0, limit), total: { value: read.total, quality: 'exact', scope: 'members' }, nextCursor: pages.next(read.members, limit) });
   // the event names the team by id: no name and no count of its people is in it
   await recordDelivery(deps.audit, { actorId: principal.id, actorRole: principal.role, action: 'team.members.read', result: 'success', resourceType: 'team', resourceRef: id, traceId }, deps.logger);
   return answer;

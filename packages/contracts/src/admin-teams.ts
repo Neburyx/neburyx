@@ -42,6 +42,8 @@ export const adminTeamMemberSchema = z.strictObject({
 
 export const adminTeamMembersResponseSchema = z.strictObject({
   mode: z.enum(['user_based', 'sso']),
+  /** The version of the team as this page was read; a change of its members is made from it. */
+  version: z.number().int().positive(),
   items: z.array(adminTeamMemberSchema).max(ADMIN_TEAMS_MAX_LIMIT),
   total: z.strictObject({ value: z.number().int().nonnegative(), quality: z.literal('exact'), scope: z.literal('members') }),
   nextCursor: z.string().min(1).nullable(),
@@ -57,6 +59,9 @@ export const adminTeamCreateRequestSchema = z.strictObject({ name: teamNameSchem
 export const adminTeamRenameRequestSchema = z.strictObject({ name: teamNameSchema, expectedVersion: z.number().int().positive() });
 export const adminTeamSavedSchema = z.strictObject({ id: z.uuid(), version: z.number().int().positive() });
 
+export const adminTeamMemberAddRequestSchema = z.strictObject({ userId: z.uuid(), expectedVersion: z.number().int().positive() });
+
+export type AdminTeamMemberAddRequest = z.infer<typeof adminTeamMemberAddRequestSchema>;
 export type AdminTeamCreateRequest = z.infer<typeof adminTeamCreateRequestSchema>;
 export type AdminTeamRenameRequest = z.infer<typeof adminTeamRenameRequestSchema>;
 export type AdminTeamSaved = z.infer<typeof adminTeamSavedSchema>;

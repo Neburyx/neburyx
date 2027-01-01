@@ -65,6 +65,8 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/admin/teams': { releases: 'application', events: privileged('team.create'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes nothing' },
   'PUT /v1/admin/teams/:id': { releases: 'application', events: privileged('team.rename'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes nothing' },
   'DELETE /v1/admin/teams/:id': { releases: 'application', events: privileged('team.delete'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes nothing' },
+  'POST /v1/admin/teams/:id/members': { releases: 'application', events: privileged('team.member.add'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes none' },
+  'DELETE /v1/admin/teams/:id/members/:userId': { releases: 'application', events: privileged('team.member.remove'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes none' },
   'GET /v1/admin/users': { releases: 'application', events: durable('user.list'), note: 'for every page, before release' },
   'POST /v1/admin/users': { releases: 'application', events: privileged('user.invite'), note: 'in the transaction of the invite; a refused request writes nothing' },
   'PUT /v1/admin/users/:id/role': { releases: 'application', events: privileged('user.role.changed', 'user.invite.revoke', 'user.recovery_link.revoke'), note: 'in the transaction of the change, one more for each invite and recovery link it revokes; a refused request, or one that changes nothing, writes nothing' },

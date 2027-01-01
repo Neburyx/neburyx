@@ -118,6 +118,8 @@ export const RELEASING_NOTHING: Readonly<Record<string, string>> = {
   'POST /v1/admin/teams': 'makes a team, which gives no access, and releases only its id and version',
   'PUT /v1/admin/teams/:id': 'renames a team and releases only its id and version',
   'DELETE /v1/admin/teams/:id': 'deletes a team and releases nothing',
+  'POST /v1/admin/teams/:id/members': 'adds a person to a team, which gives no access, and releases only its id and version',
+  'DELETE /v1/admin/teams/:id/members/:userId': 'takes a person out of a team and releases nothing',
   'POST /v1/admin/users/:id/enable': 'enables one account, and releases only its new version',
   'POST /v1/admin/users/:id/transfer-investigations': 'moves the investigations of a disabled account, and releases only the new version of that account',
   'POST /v1/admin/users': 'writes one invite, and releases only its link to the Administrator who made it',

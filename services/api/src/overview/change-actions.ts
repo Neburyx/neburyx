@@ -11,6 +11,8 @@ export const CHANGE_ACTIONS: readonly string[] = [
   'team.create',
   'team.rename',
   'team.delete',
+  'team.member.add',
+  'team.member.remove',
   'user.invite',
   'user.invite.revoke',
   'user.recovery_link.revoke',

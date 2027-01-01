@@ -177,6 +177,8 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'team.create': 'Created team',
   'team.rename': 'Renamed team',
   'team.delete': 'Deleted team',
+  'team.member.add': 'Added team member',
+  'team.member.remove': 'Removed team member',
   'user.password.change': 'Changed password',
   'user.password_reset': 'Issued password reset link',
   'user.password_reset.redeem': 'Redeemed password reset',
