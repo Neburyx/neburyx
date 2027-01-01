@@ -31,7 +31,7 @@ export function AccountMenu({ user, waiting, onPick }: { readonly user: Director
     },
   });
   // nobody recovers their own account here: their sessions would end before the link could be shown
-  const recovery = user.status === 'disabled' || self ? [] : [item('password_reset', RECOVERY_COPY.password.item)];
+  const recovery = user.status === 'disabled' || self ? [] : [item('password_reset', RECOVERY_COPY.password_reset.item), item('mfa_reset', RECOVERY_COPY.mfa_reset.item)];
   const verb = user.status === 'disabled' ? 'enable' : 'disable';
   return <ActionMenu buttonRef={button} buttonLabel={label} menuLabel={label} align="end" items={[...recovery, item(verb, STATUS_COPY[verb].item, recovery.length > 0)]} />;
 }

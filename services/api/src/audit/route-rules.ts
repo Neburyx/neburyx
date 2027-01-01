@@ -65,6 +65,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'PUT /v1/admin/users/:id/role': { releases: 'application', events: privileged('user.role.changed', 'user.invite.revoke'), note: 'in the transaction of the change, one more for each invite it revokes; a refused request, or one that changes nothing, writes nothing' },
   'POST /v1/admin/users/:id/disable': { releases: 'application', events: privileged('user.disable', 'user.invite.revoke'), note: 'in the transaction of the change, one more for each invite it revokes; a refused request, or one that changes nothing, writes nothing' },
   'POST /v1/admin/users/:id/reset-password': { releases: 'application', events: privileged('user.password_reset'), note: 'in the transaction that stores the link; a refused request writes nothing' },
+  'POST /v1/admin/users/:id/reset-mfa': { releases: 'application', events: privileged('user.authenticator_reset'), note: 'in the transaction that stores the link; a refused request writes nothing' },
   'POST /v1/admin/users/:id/enable': { releases: 'application', events: privileged('user.enable'), note: 'in the transaction of the change; a refused request, or one that changes nothing, writes nothing' },
   'GET /v1/admin/users/:id/grants': { releases: 'application', events: durable('user.grants.read'), note: 'before release' },
   'PUT /v1/admin/users/:id/grants': { releases: 'application', events: privileged('admin.grants.update'), note: 'one for each source changed, in the transaction of the change; a save that changes nothing writes nothing' },

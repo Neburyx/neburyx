@@ -307,7 +307,7 @@ function Page({ cursor, paged, previous, advance, restart, onOwnAccess, views, o
       <RolePermissions />
       {picked === undefined || !userBased ? null : 'role' in picked ? (
         <RoleDialog user={picked.user} role={picked.role} onClose={dismissPicked} onSettled={settlePicked} />
-      ) : picked.verb === 'password_reset' ? (
+      ) : picked.verb === 'password_reset' || picked.verb === 'mfa_reset' ? (
         <RecoveryDialog
           user={picked.user}
           purpose={picked.verb}

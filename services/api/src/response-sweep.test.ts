@@ -119,6 +119,7 @@ const NOT_SWEPT_HERE: Readonly<Record<string, string>> = {
   'PUT /v1/admin/users/:id/grants': 'answers the new version of the grants, not an element of a source',
   'PUT /v1/admin/users/:id/role': 'answers the new version of the account, not an element of a source',
   'POST /v1/admin/users/:id/reset-password': 'answers a link and its end, not an element of a source',
+  'POST /v1/admin/users/:id/reset-mfa': 'answers a link and its end, not an element of a source',
   'POST /v1/admin/users/:id/disable': 'answers the new version of the account, not an element of a source',
   'POST /v1/admin/users/:id/enable': 'answers the new version of the account, not an element of a source',
   'POST /v1/admin/users': 'answers one invite and its link, not an element of a source',

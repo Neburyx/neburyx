@@ -47,6 +47,7 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'PUT /v1/admin/users/{id}/grants': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/grants', payload: '{"expectedVersion":1,"changes":[{"sourceId":"demo","held":false,"sensitive":false}]}', headers: { 'content-type': 'application/json' } },
   'PUT /v1/admin/users/{id}/role': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/role', payload: '{"role":"viewer","expectedVersion":1}', headers: { 'content-type': 'application/json' } },
   'POST /v1/admin/users/{id}/reset-password': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/reset-password', payload: '{}', headers: { 'content-type': 'application/json' } },
+  'POST /v1/admin/users/{id}/reset-mfa': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/reset-mfa', payload: '{}', headers: { 'content-type': 'application/json' } },
   'POST /v1/admin/users/{id}/disable': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/disable', payload: '{"expectedVersion":1}', headers: { 'content-type': 'application/json' } },
   'POST /v1/admin/users/{id}/enable': { url: '/v1/admin/users/0192f000-0000-7000-8000-000000000001/enable', payload: '{"expectedVersion":1}', headers: { 'content-type': 'application/json' } },
   'DELETE /v1/admin/invites/{id}': { url: '/v1/admin/invites/0192f000-0000-7000-8000-000000000001' },

@@ -28,6 +28,7 @@ const RULES_PROVED = [
   'PUT /v1/admin/users/:id/grants',
   'PUT /v1/admin/users/:id/role',
   'POST /v1/admin/users/:id/reset-password',
+  'POST /v1/admin/users/:id/reset-mfa',
   'POST /v1/admin/users/:id/disable',
   'POST /v1/admin/users/:id/enable',
   'POST /v1/admin/users',
@@ -199,14 +200,20 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
       expect(saved.statusCode, saved.body).toBe(200);
     });
   }
+  let second = '';
   await record('POST /v1/admin/users/:id/reset-password', ['user.password_reset'], async () => {
     // a second account with credentials of its own: nobody issues a link for themself
     const invited = linkToken(await admin(api, 'invite', '--role', 'viewer', '--name', marked('second name'), '--email', EMAIL, marked('second')));
     const opened = openedSchema.parse((await redeem({ token: invited })).json());
     expect((await redeem({ token: invited, password: PASSWORDS.first, code: codeOf(opened.authenticator.key), ticket: opened.ticket })).statusCode).toBe(204);
-    const second = String((await api.sql('SELECT id FROM users WHERE login_name = $1', [marked('second')]))[0]?.['id']);
+    second = String((await api.sql('SELECT id FROM users WHERE login_name = $1', [marked('second')]))[0]?.['id']);
     const send = await signedIn(PASSWORDS.reset);
     const issued = await send(`/v1/admin/users/${second}/reset-password`, {});
+    expect(issued.statusCode, issued.body).toBe(200);
+  });
+  await record('POST /v1/admin/users/:id/reset-mfa', ['user.authenticator_reset'], async () => {
+    const send = await signedIn(PASSWORDS.reset);
+    const issued = await send(`/v1/admin/users/${second}/reset-mfa`, {});
     expect(issued.statusCode, issued.body).toBe(200);
   });
   await record('POST /v1/admin/users', ['user.invite'], async () => {

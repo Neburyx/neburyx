@@ -454,6 +454,16 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('POST', `/v1/admin/users/${NO_ID}/reset-password`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: `/v1/admin/users/${NO_ID}/reset-password`, payload: {} }))],
   },
+  'POST /v1/admin/users/:id/reset-mfa': {
+    success: [
+      signed('with the Administrator role', 200, [privileged('user.authenticator_reset')], async (world) => {
+        await world.app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.session.userId]);
+        const account = await world.app.account(`morgan.${randomUUID().slice(0, 8)}`, 'viewer');
+        return { method: 'POST', url: `/v1/admin/users/${account.id}/reset-mfa`, payload: {} };
+      }),
+    ],
+    refusal: [unsigned('POST', `/v1/admin/users/${NO_ID}/reset-mfa`, {}), signed('without the Administrator role', 403, [queued('access.denied', 'denied')], async () => ({ method: 'POST', url: `/v1/admin/users/${NO_ID}/reset-mfa`, payload: {} }))],
+  },
   'POST /v1/admin/users/:id/disable': {
     success: [
       signed('with the Administrator role', 200, [privileged('user.disable')], async (world) => {

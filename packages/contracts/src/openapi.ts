@@ -1285,6 +1285,25 @@ export function buildOpenApiDocument(
           },
         },
       },
+      '/v1/admin/users/{id}/reset-mfa': {
+        post: {
+          operationId: 'postAdminUserResetMfa',
+          summary: 'Make one authenticator-reset link for a local account, for a signed-in Administrator of a user-based deployment',
+          description: 'The link works once, for 72 hours, and asks for the current password. Earlier recovery links of the account, its sessions and its lockout end with it, in one transaction with the audit event. The answer is the only place the link appears.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+          requestBody: { required: true, content: jsonBody('AdminRecoveryRequest') },
+          responses: {
+            '200': { description: 'The link and when it expires', content: jsonBody('AdminRecoveryLink') },
+            '400': { description: 'INVALID_REQUEST', content: jsonBody('ErrorResponse') },
+            '401': { description: 'UNAUTHENTICATED', content: jsonBody('ErrorResponse') },
+            '403': { description: 'ACCESS_DENIED', content: jsonBody('ErrorResponse') },
+            '404': { description: 'NOT_FOUND: no local account has the id, or people sign in through the identity provider', content: jsonBody('ErrorResponse') },
+            '409': { description: 'CONFLICT: not-editable for the caller’s own account, account-disabled, or read-access-changed where the caller’s own access changed while saving', content: jsonBody('ErrorResponse') },
+            '500': { description: 'INTERNAL_ERROR', content: jsonBody('ErrorResponse') },
+            '503': { description: 'AUDIT_UNAVAILABLE: nothing was changed', content: jsonBody('ErrorResponse') },
+          },
+        },
+      },
       '/v1/admin/users/{id}/disable': {
         post: {
           operationId: 'postAdminUserDisable',

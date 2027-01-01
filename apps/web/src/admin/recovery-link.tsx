@@ -6,9 +6,9 @@ import { AccountDialog, type AccountNotice } from './account-dialog.js';
 import { LinkOnce, moment } from './invite-user.js';
 import { RECOVERY_COPY } from './recovery-copy.js';
 
-export type RecoveryPurpose = 'password_reset';
+export type RecoveryPurpose = keyof typeof POSTS;
 
-const ASKS = { password_reset: { copy: RECOVERY_COPY.password, post: 'postAdminUserResetPassword' } } as const;
+const POSTS = { password_reset: 'postAdminUserResetPassword', mfa_reset: 'postAdminUserResetMfa' } as const;
 
 interface Props {
   readonly user: DirectoryUser;
@@ -23,7 +23,7 @@ interface Props {
 export function RecoveryDialog({ user, purpose, onClose, onSettled, onDone }: Props) {
   const client = useApiClient();
   const [made, setMade] = useState<AdminRecoveryLink>();
-  const { copy, post } = ASKS[purpose];
+  const copy = RECOVERY_COPY[purpose];
   if (made !== undefined) {
     return (
       <Dialog title={copy.made} onClose={onDone} closeOnEscape={false} initialFocus="input" className="invite-dialog">
@@ -38,7 +38,7 @@ export function RecoveryDialog({ user, purpose, onClose, onSettled, onDone }: Pr
       confirmLabel={RECOVERY_COPY.confirm}
       busyLabel={RECOVERY_COPY.busy}
       tone="primary"
-      send={(signal) => client[post](user.id, signal)}
+      send={(signal) => client[POSTS[purpose]](user.id, signal)}
       saved={setMade}
       unknown={copy.unknown(user.name)}
       onClose={onClose}

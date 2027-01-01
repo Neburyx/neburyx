@@ -23,6 +23,10 @@ function open({ people = [user('1')], answers = [made] }: { people?: DirectoryUs
       const value: AdminUsersResponse = { mode: 'user_based', items: people, total: { value: people.length, quality: 'exact', scope: 'users' }, nextCursor: null };
       return { ok: true, value };
     },
+    postAdminUserResetMfa: async (userId) => {
+      sent.push(`mfa ${userId}`);
+      return answers[Math.min(sent.length - 1, answers.length - 1)] as ApiResult<AdminRecoveryLink>;
+    },
     postAdminUserResetPassword: async (userId) => {
       sent.push(userId);
       return answers[Math.min(sent.length - 1, answers.length - 1)] as ApiResult<AdminRecoveryLink>;
@@ -32,7 +36,7 @@ function open({ people = [user('1')], answers = [made] }: { people?: DirectoryUs
   return { sent, reads: () => reads };
 }
 
-const ITEM = RECOVERY_COPY.password.item;
+const ITEM = RECOVERY_COPY.password_reset.item;
 const menu = () => screen.findByRole('button', { name: 'Actions for Person 1' });
 const choose = async () => {
   await userEvent.click(await menu());
@@ -44,7 +48,7 @@ const confirm = (label: string) => userEvent.click(within(dialog()).getByRole('b
 describe('issuing a password-reset link from the Users page', () => {
   it('is offered above Disable, not for a disabled account and not for oneself', async () => {
     open({ people: [user('1'), user('2', { status: 'disabled' }), user(admin.principal.id, { name: 'Person 3' })] });
-    for (const [name, items] of [['Person 1', [ITEM, 'Disable']], ['Person 2', ['Enable']], ['Person 3', ['Disable']]] as const) {
+    for (const [name, items] of [['Person 1', [ITEM, RECOVERY_COPY.mfa_reset.item, 'Disable']], ['Person 2', ['Enable']], ['Person 3', ['Disable']]] as const) {
       await userEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
       expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(items);
       await userEvent.keyboard('{Escape}');
@@ -55,7 +59,7 @@ describe('issuing a password-reset link from the Users page', () => {
     const { sent } = open();
     await choose();
     const shown = screen.getByRole('dialog', { name: 'Issue a password-reset link?' });
-    for (const line of RECOVERY_COPY.password.lines('Person 1')) expect(shown.textContent).toContain(line);
+    for (const line of RECOVERY_COPY.password_reset.lines('Person 1')) expect(shown.textContent).toContain(line);
     expect(shown.textContent).toContain(ROLE_COPY.recorded);
     expect(document.activeElement).toBe(within(shown).getByRole('button', { name: 'Cancel' }));
     expect(within(shown).getByRole('button', { name: 'Issue link' }).className).toBe('primary');
@@ -70,7 +74,7 @@ describe('issuing a password-reset link from the Users page', () => {
     const { sent, reads } = open();
     await choose();
     await confirm('Issue link');
-    const shown = await screen.findByRole('dialog', { name: RECOVERY_COPY.password.made });
+    const shown = await screen.findByRole('dialog', { name: RECOVERY_COPY.password_reset.made });
     const link = within(shown).getByRole('textbox', { name: 'One-time link' }) as HTMLInputElement;
     expect(link.value).toBe(LINK);
     expect(document.activeElement).toBe(link);
@@ -108,7 +112,7 @@ describe('issuing a password-reset link from the Users page', () => {
     await choose();
     await confirm('Issue link');
     await confirm('Retry');
-    expect(await screen.findByRole('dialog', { name: RECOVERY_COPY.password.made })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: RECOVERY_COPY.password_reset.made })).toBeTruthy();
     expect(sent).toHaveLength(2);
   });
 
@@ -116,7 +120,18 @@ describe('issuing a password-reset link from the Users page', () => {
     open({ answers: [failed('NETWORK_UNAVAILABLE')] });
     await choose();
     await confirm('Issue link');
-    expect(await screen.findByText(`${RECOVERY_COPY.password.unknown('Person 1')} ${ROLE_COPY.listed}`)).toBeTruthy();
-    expect(RECOVERY_COPY.password.unknown('Person 1')).toContain('Issuing again replaces it.');
+    expect(await screen.findByText(`${RECOVERY_COPY.password_reset.unknown('Person 1')} ${ROLE_COPY.listed}`)).toBeTruthy();
+    expect(RECOVERY_COPY.password_reset.unknown('Person 1')).toContain('Issuing again replaces it.');
+  });
+
+  it('asks in its own words for an authenticator-reset link and sends that request', async () => {
+    const { sent } = open();
+    await userEvent.click(await menu());
+    await userEvent.click(screen.getByRole('menuitem', { name: RECOVERY_COPY.mfa_reset.item }));
+    const shown = screen.getByRole('dialog', { name: 'Issue an authenticator-reset link?' });
+    for (const line of RECOVERY_COPY.mfa_reset.lines('Person 1')) expect(shown.textContent).toContain(line);
+    await confirm('Issue link');
+    expect(await screen.findByRole('dialog', { name: 'Authenticator-reset link issued' })).toBeTruthy();
+    expect(sent).toEqual(['mfa 1']);
   });
 });

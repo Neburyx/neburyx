@@ -172,6 +172,7 @@ const APP = [
   'postAdminUserDisable',
   'postAdminUserEnable',
   'postAdminUserResetPassword',
+  'postAdminUserResetMfa',
   'postAdminInvite',
   'getAdminInvites',
   'revokeAdminInvite',

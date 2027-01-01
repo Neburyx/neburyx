@@ -56,6 +56,29 @@ describe('a password-reset link issued from the Users page', () => {
   });
 });
 
+describe('an authenticator-reset link issued from the Users page', () => {
+  it('stops the open password link, asks for the current password and is recorded under the Administrator', async () => {
+    const { site, admin, other } = await started();
+    const password = tokenOf(await issue(site, admin, other.userId));
+
+    const answer = await issue(site, admin, other.userId, 'reset-mfa');
+
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(answer.headers['cache-control']).toBe('no-store');
+    expect(await openLinks(site)).toEqual([{ purpose: 'mfa_reset', user_id: other.userId, created_by: admin.userId, hours: 72 }]);
+    expect(await opened(site, password)).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    expect(await opened(site, tokenOf(answer))).toMatchObject({ purpose: 'mfa_reset', authenticator: { key: expect.any(String) } });
+    expect(await events(site)).toContainEqual({ action: 'user.authenticator_reset', actor_id: admin.userId, actor_role: 'administrator', resource_type: 'user_invite' });
+  });
+
+  it('is made where the key cannot open the authenticator, as it replaces it', async () => {
+    const { site, admin, other } = await started();
+    await site.sql("UPDATE local_credentials SET totp_secret = set_byte(totp_secret, 20, (get_byte(totp_secret, 20) + 1) % 256) WHERE user_id = $1", [other.userId]);
+
+    expect((await issue(site, admin, other.userId, 'reset-mfa')).statusCode).toBe(200);
+  });
+});
+
 const failure = (answer: { statusCode: number; json: () => unknown }) => {
   const { error } = answer.json() as { error: { code: string; details?: { reason?: string } } };
   return [answer.statusCode, error.code, error.details?.reason];
@@ -72,7 +95,7 @@ const state = async (site: Installation) => ({
 });
 
 describe('an issue that is refused or fails', () => {
-  it.each(['user.password_reset'])('makes no link, keeps the earlier one and every session when %s cannot be stored', async (action) => {
+  it.each(['user.password_reset', 'user.authenticator_reset'])('makes no link, keeps the earlier one and every session when %s cannot be stored', async (action) => {
     const { site, admin, other } = await started();
     const earlier = tokenOf(await issue(site, admin, other.userId));
     // the earlier issue ended this session, and the refused one must leave a live session as it is
@@ -80,8 +103,9 @@ describe('an issue that is refused or fails', () => {
     expect(await statusOfMe(site, other)).toBe(200);
     await refusing(site, action);
     const before = await state(site);
+    const verb = action === 'user.password_reset' ? 'reset-password' : 'reset-mfa';
 
-    expect(failure(await issue(site, admin, other.userId))).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
+    expect(failure(await issue(site, admin, other.userId, verb))).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
 
     expect(await state(site)).toEqual(before);
     expect(await statusOfMe(site, other)).toBe(200);

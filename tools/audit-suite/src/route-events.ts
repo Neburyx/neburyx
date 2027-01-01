@@ -190,6 +190,7 @@ const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
   'PUT /v1/admin/users/:id/role': 'the permission check refuses the person before any account is read',
   'POST /v1/admin/users/:id/disable': 'the permission check refuses the person before any account is read',
   'POST /v1/admin/users/:id/reset-password': 'the permission check refuses the person before any account is read',
+  'POST /v1/admin/users/:id/reset-mfa': 'the permission check refuses the person before any account is read',
   'POST /v1/admin/users/:id/enable': 'the permission check refuses the person before any account is read',
   'POST /v1/admin/users': 'the permission check refuses the person before any invite is made',
   'POST /v1/auth/local/links/redeem': 'a link that does not work names no account',

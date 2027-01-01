@@ -221,6 +221,18 @@ test('asks before a password-reset link is issued, and shows it once, by keyboar
   await expect(button).toBeFocused();
   expect(sent).toBe(0);
 
+  // the other link asks in its own words, and Cancel sends nothing
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const authenticator = page.getByRole('dialog', { name: 'Issue an authenticator-reset link?' });
+  await expect(authenticator.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectInsideViewport(page, { authenticator });
+  await shot('50-authenticator-link');
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+
   await ask();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
