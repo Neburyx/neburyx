@@ -157,7 +157,7 @@ describe('disabling and enabling on the Users page', () => {
 });
 
 describe('the open invites a change will end', () => {
-  const invites = (value: number): ApiResult<AdminInvitesResponse> => ({ ok: true, value: { items: [], open: { value, quality: 'exact', scope: 'invites' }, olderNotShown: false, nextCursor: null } });
+  const invites = (value: number, links = 0): ApiResult<AdminInvitesResponse> => ({ ok: true, value: { items: [], open: { value, quality: 'exact', scope: 'invites' }, openRecoveryLinks: { value: links, quality: 'exact', scope: 'links' }, olderNotShown: false, nextCursor: null } });
 
   function counted(people: DirectoryUser[], answer: ApiResult<AdminInvitesResponse>) {
     const asked: (string | undefined)[] = [];
@@ -176,7 +176,7 @@ describe('the open invites a change will end', () => {
   const demote = async (role: AdminRoleRequest['role'] = 'viewer') => userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Role of Person 1' }), role);
 
   it.each([
-    [0, 'They have no open invites to end.'],
+    [0, 'They have no open invites or recovery links to end.'],
     [1, 'The open invites they made will end (1 now).'],
     [3, 'The open invites they made will end (3 now).'],
   ])('says, on the demotion of an Administrator with %s, how many will end', async (value, line) => {
@@ -184,6 +184,16 @@ describe('the open invites a change will end', () => {
     await demote();
     expect(await within(dialog()).findByText(line)).toBeTruthy();
     expect(asked).toEqual(['1']);
+  });
+
+  it.each([
+    [0, 1, 'The open recovery links they made will end (1 now).'],
+    [1, 1, 'The open invites and recovery links they made will end (1 invite, 1 recovery link now).'],
+    [2, 3, 'The open invites and recovery links they made will end (2 invites, 3 recovery links now).'],
+  ])('counts the recovery links beside %s invites: %s', async (value, links, line) => {
+    counted([user('1', { role: 'administrator' })], invites(value, links));
+    await demote();
+    expect(await within(dialog()).findByText(line)).toBeTruthy();
   });
 
   it('counts nothing for a change that takes no Administrator role away', async () => {
@@ -211,7 +221,7 @@ describe('the open invites a change will end', () => {
   it('says that the number could not be read, and still offers the change', async () => {
     counted([user('1', { role: 'administrator' })], failed('NETWORK_UNAVAILABLE'));
     await choose('Disable');
-    expect(await within(dialog()).findByText('How many open invites they made will end could not be read.')).toBeTruthy();
+    expect(await within(dialog()).findByText('How many open invites and recovery links they made will end could not be read.')).toBeTruthy();
     expect(dialog().textContent).not.toMatch(/\d+ open invite/u);
     expect((within(dialog()).getByRole('button', { name: 'Disable' }) as HTMLButtonElement).disabled).toBe(false);
   });

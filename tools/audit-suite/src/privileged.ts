@@ -95,6 +95,7 @@ const identity = (file: string, title: string, holds?: string): NamedTest => ({ 
 const auditExport = (title: string): NamedTest => ({ file: 'services/api/src/audit/admin-export.integration.test.ts', title });
 const recoveryLink = identity('recovery-link', 'changes nothing and prints no link for a new %s when its event cannot be written', "it.each(['password', 'authenticator'])('changes nothing and prints no link for a new %s");
 const disabledNothing = (row: string) => identity('account-commands', 'changes nothing of %s', row);
+const linksKept = identity('admin-recovery', 'stay, with the role and status, when they are %s and the event cannot be stored', "it.each(ways)('stay, with the role and status, when they are %s");
 
 /** The events that need no case here, by row and event: a test of their own has the database refuse that event. */
 const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[]>>>> = {
@@ -124,6 +125,7 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
   'admin disable': {
     'user.disable': [identity('account-service', 'leaves the account active when its event cannot be written'), disabledNothing("refusing the event of the account', true, 'user.disable'")],
     'user.invite.revoke': [disabledNothing("['the invite alone', false, 'user.invite.revoke']")],
+    'user.recovery_link.revoke': [identity('admin-recovery', 'are revoked when the host disables them, and stay when that event cannot be stored')],
   },
   'admin enable': { 'user.enable': [identity('account-service', 'leaves the account disabled when its event cannot be written')] },
   'admin break-glass': {
@@ -132,8 +134,8 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
     'user.break_glass.unlock': [identity('break-glass', 'leaves the limit when its event cannot be stored')],
   },
   'PUT /v1/admin/users/:id/grants': { 'admin.grants.update': [identity('person-grants', 'gives nothing and changes nothing when the event cannot be stored')] },
-  'PUT /v1/admin/users/:id/role': { 'user.role.changed': [identity('admin-roles', 'changes nothing and ends no session when the event cannot be stored')], 'user.invite.revoke': [identity('admin-status', 'keeps the role and the invites when %s cannot be stored on a demotion', "it.each(['user.role.changed', 'user.invite.revoke'])('keeps the role and the invites when %s")] },
-  'POST /v1/admin/users/:id/disable': { 'user.disable': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")], 'user.invite.revoke': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")] },
+  'PUT /v1/admin/users/:id/role': { 'user.role.changed': [identity('admin-roles', 'changes nothing and ends no session when the event cannot be stored')], 'user.invite.revoke': [identity('admin-status', 'keeps the role and the invites when %s cannot be stored on a demotion', "it.each(['user.role.changed', 'user.invite.revoke'])('keeps the role and the invites when %s")], 'user.recovery_link.revoke': [linksKept] },
+  'POST /v1/admin/users/:id/disable': { 'user.disable': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")], 'user.invite.revoke': [identity('admin-status', 'changes nothing and ends no session when %s cannot be stored', "it.each(['user.disable', 'user.invite.revoke'])('changes nothing and ends no session when %s")], 'user.recovery_link.revoke': [linksKept] },
   'POST /v1/admin/users/:id/reset-password': { 'user.password_reset': [identity('admin-recovery', 'makes no link, keeps the earlier one and every session when %s cannot be stored', "it.each(['user.password_reset', 'user.authenticator_reset'])('makes no link, keeps the earlier one and every session when %s")] },
   'POST /v1/admin/users/:id/reset-mfa': { 'user.authenticator_reset': [identity('admin-recovery', 'makes no link, keeps the earlier one and every session when %s cannot be stored', "it.each(['user.password_reset', 'user.authenticator_reset'])('makes no link, keeps the earlier one and every session when %s")] },
   'POST /v1/admin/users/:id/enable': { 'user.enable': [identity('admin-status', 'leaves the account disabled when the event cannot be stored')] },

@@ -10,6 +10,7 @@ export const CHANGE_ACTIONS: readonly string[] = [
   'user.role.changed',
   'user.invite',
   'user.invite.revoke',
+  'user.recovery_link.revoke',
   'user.invite.redeem',
   'user.disable',
   'user.enable',

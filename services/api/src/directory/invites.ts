@@ -68,6 +68,7 @@ export async function invitesPage(store: UserInvitesStore | undefined, deps: Lis
       usedAt: usedAt?.toISOString() ?? null,
     })),
     open: { value: read.open, quality: 'exact', scope: 'invites' },
+    ...(issuedBy === undefined ? {} : { openRecoveryLinks: { value: read.openRecoveryLinks, quality: 'exact', scope: 'links' } }),
     olderNotShown: read.older,
     nextCursor: read.invites.length > ADMIN_INVITES_PAGE && last !== undefined ? deps.cursors.mint(binding, { at: last.at, id: last.id }) : null,
   });

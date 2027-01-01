@@ -872,6 +872,8 @@ export interface InviteListRead {
   }[];
   /** How many invites can still be used, over every page. */
   readonly open: number;
+  /** With `issuedBy`, how many recovery links that account issued can still be used; otherwise none. */
+  readonly openRecoveryLinks: number;
   /** Whether an invite older than the days listed exists. */
   readonly older: boolean;
 }

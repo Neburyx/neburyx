@@ -18,7 +18,7 @@ const store: UserInvitesStore = {
   issue: async () => { throw new Error('not used'); },
   revoke: async () => 'unknown',
   recover: async () => { throw new Error('not used'); },
-  list: async () => ({ invites: [{ id: '0192f000-0000-7000-8000-000000000002', at: '2026-10-30 10:00:00+00', email: 'morgan.example@example.com', signInName: 'morgan.example', role: 'viewer', issuerName: null, expiresAt: new Date('2026-10-31T10:00:00Z'), expired: false, usedAt: null }], open: 1, older: false }),
+  list: async () => ({ invites: [{ id: '0192f000-0000-7000-8000-000000000002', at: '2026-10-30 10:00:00+00', email: 'morgan.example@example.com', signInName: 'morgan.example', role: 'viewer', issuerName: null, expiresAt: new Date('2026-10-31T10:00:00Z'), expired: false, usedAt: null }], open: 1, openRecoveryLinks: 0, older: false }),
 };
 
 describe('the page of invites', () => {

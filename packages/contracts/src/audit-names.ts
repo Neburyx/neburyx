@@ -167,6 +167,7 @@ export const ACTION_NAMES: Readonly<Record<string, string>> = {
   'user.invite.list': 'Listed invites',
   'user.invite.redeem': 'Redeemed invite',
   'user.invite.revoke': 'Revoked invite',
+  'user.recovery_link.revoke': 'Revoked recovery link',
   'user.grants.read': 'Viewed source grants',
   'user.list': 'Listed users',
   'user.password.change': 'Changed password',

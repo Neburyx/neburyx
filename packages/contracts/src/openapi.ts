@@ -1146,7 +1146,7 @@ export function buildOpenApiDocument(
         get: {
           operationId: 'listAdminInvites',
           summary: 'The invites of the last 30 days, newest first, for a signed-in Administrator of a user-based deployment',
-          description: 'Invites taken back before their end are left out. With issuedBy, the page and the open count are of the invites that account issued. No answer holds a link, a token or a hash. Each page is recorded in the audit log before it is answered.',
+          description: 'Invites taken back before their end are left out. With issuedBy, the page and the open count are of the invites that account issued, and openRecoveryLinks counts the recovery links it issued that can still be used. No answer holds a link, a token or a hash. Each page is recorded in the audit log before it is answered.',
           parameters: [
             { name: 'cursor', in: 'query', required: false, schema: { type: 'string', maxLength: 2048 } },
             { name: 'issuedBy', in: 'query', required: false, schema: { type: 'string', format: 'uuid' } },

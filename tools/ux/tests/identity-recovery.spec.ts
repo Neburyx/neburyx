@@ -9,7 +9,7 @@ const CODE = '482913';
 const KEY = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const NEXT_KEY = 'KRUGS4ZANFXW2YLTKRUGS4ZANFXW2YLT';
 const REDEEM = '/v1/auth/local/links/redeem';
-const DEAD = 'This link has expired or was already used. Ask your administrator for a new link.';
+const DEAD = 'This link has expired or was already used. Ask an Administrator for a new link.';
 const UNAVAILABLE = 'Sign-in is unavailable right now. Try again shortly.';
 
 type Purpose = 'password_reset' | 'mfa_reset' | 'invite';

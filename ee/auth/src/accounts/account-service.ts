@@ -51,10 +51,10 @@ interface AccountRow {
 }
 
 /** What disabling an account ends beside its status, as the command and the console both do it: the ids of the invites it revoked. */
-export async function endOnDisable(client: pg.PoolClient, account: { readonly id: string; readonly issuer: string; readonly login_name: string | null }): Promise<{ readonly issued: readonly string[]; readonly ofName: string | undefined }> {
+export async function endOnDisable(client: pg.PoolClient, account: { readonly id: string; readonly issuer: string; readonly login_name: string | null }): Promise<{ readonly issued: readonly string[]; readonly links: readonly string[]; readonly ofName: string | undefined }> {
   await endAccess(client, account.id);
   const ofName = account.issuer === 'local' && account.login_name !== null ? await revokeInvite(client, account.login_name) : undefined;
-  return { ofName, issued: await revokeIssuedInvites(client, account.id) };
+  return { ofName, issued: await revokeIssuedInvites(client, account.id), links: await revokeIssuedRecoveryLinks(client, account.id) };
 }
 
 /** Why a local account's sign-in name keeps it disabled, or nothing. */
@@ -85,6 +85,15 @@ async function endAccess(client: pg.PoolClient, userId: string): Promise<void> {
 export async function revokeIssuedInvites(client: pg.PoolClient, issuerId: string): Promise<readonly string[]> {
   const revoked = await client.query<{ id: string }>(
     `UPDATE user_invites SET revoked_at = clock_timestamp() WHERE purpose = 'invite' AND created_by = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp() RETURNING id`,
+    [issuerId],
+  );
+  return revoked.rows.map((row) => row.id);
+}
+
+/** The ids of the recovery links this person issued that could still be used, now revoked: none they kept lets them into another account. */
+export async function revokeIssuedRecoveryLinks(client: pg.PoolClient, issuerId: string): Promise<readonly string[]> {
+  const revoked = await client.query<{ id: string }>(
+    `UPDATE user_invites SET revoked_at = clock_timestamp() WHERE purpose <> 'invite' AND created_by = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp() RETURNING id`,
     [issuerId],
   );
   return revoked.rows.map((row) => row.id);
@@ -173,9 +182,10 @@ export function createAccountService({ pool, writer, newId, mode }: AccountServi
       await record(transaction, { action: 'user.enable', resourceType: 'user', resourceRef: account.id });
       return { kind: 'done', id: account.id };
     }
-    const { ofName: inviteId, issued } = await endOnDisable(client, account);
+    const { ofName: inviteId, issued, links } = await endOnDisable(client, account);
     await record(transaction, { action: 'user.disable', resourceType: 'user', resourceRef: account.id });
     for (const id of issued) await inviteRevoked(transaction, id);
+    for (const id of links) await record(transaction, { action: 'user.recovery_link.revoke', resourceType: 'user_invite', resourceRef: id });
     if (inviteId === undefined) return { kind: 'done', id: account.id };
     await inviteRevoked(transaction, inviteId);
     return { kind: 'done', id: account.id, inviteId };

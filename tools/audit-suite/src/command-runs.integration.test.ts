@@ -552,6 +552,12 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
       await exits(app.command('invite', '--role', 'investigator', DEE));
       return () => exits(app.command('disable', DEE));
     }),
+    onInstallation('an account with an open recovery link they issued', [privileged('user.disable'), privileged('user.recovery_link.revoke')], async (app) => {
+      await withAccount(app);
+      await app.account(DEE);
+      await app.sql("INSERT INTO user_invites (id, purpose, user_id, token_hash, created_by, created_at, expires_at) SELECT gen_random_uuid(), 'password_reset', person.id, sha256(gen_random_uuid()::text::bytea), issuer.id, now(), now() + interval '1 hour' FROM users person, users issuer WHERE issuer.login_name = $1 AND person.login_name = $2", [CAL, DEE]);
+      return () => exits(app.command('disable', CAL));
+    }),
   ],
   'admin enable': [
     onInstallation('a disabled account', [privileged('user.enable')], async (app) => {

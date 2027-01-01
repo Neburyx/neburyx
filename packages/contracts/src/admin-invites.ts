@@ -22,7 +22,7 @@ export const ADMIN_INVITES_PAGE = 25;
 /** The list leaves out invites made before this many days. */
 export const ADMIN_INVITES_DAYS = 30;
 
-/** With `issuedBy`, the page and the open count are of the invites that account issued. */
+/** With `issuedBy`, the page and the open count are of the invites that account issued, and the recovery links it issued are counted. */
 export const adminInvitesQuerySchema = z.strictObject({ cursor: z.string().min(1).max(2048).optional(), issuedBy: z.uuid().optional() });
 
 export const adminInviteRowSchema = z.strictObject({
@@ -39,6 +39,8 @@ export const adminInviteRowSchema = z.strictObject({
 export const adminInvitesResponseSchema = z.strictObject({
   items: z.array(adminInviteRowSchema).max(ADMIN_INVITES_PAGE),
   open: z.strictObject({ value: z.number().int().nonnegative(), quality: z.literal('exact'), scope: z.literal('invites') }),
+  /** With `issuedBy` alone. */
+  openRecoveryLinks: z.strictObject({ value: z.number().int().nonnegative(), quality: z.literal('exact'), scope: z.literal('links') }).optional(),
   olderNotShown: z.boolean(),
   nextCursor: z.string().nullable(),
 });

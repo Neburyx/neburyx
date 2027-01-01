@@ -23,7 +23,7 @@ export const RECOVERY_COPY = {
   passwordDone: 'You were signed out everywhere. Sign in with the new password.',
   authenticatorDoneTitle: 'Your authenticator was replaced',
   authenticatorDone: 'The old authenticator no longer works. Sign in with your password and a code from the new entry.',
-  dead: 'This link has expired or was already used. Ask your administrator for a new link.',
+  dead: 'This link has expired or was already used. Ask an Administrator for a new link.',
   reopen: 'Open your link again to continue.',
   currentPasswordNotCorrect: 'The current password is not correct.',
 } as const;

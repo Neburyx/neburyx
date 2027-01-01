@@ -187,7 +187,7 @@ for (const open of [0, 2]) {
     await page.goto('/admin/users');
     await page.getByRole('combobox', { name: 'Role of Jordan Pike' }).selectOption('investigator');
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText(open === 0 ? 'They have no open invites to end.' : 'The open invites they made will end (2 now).');
+    await expect(dialog).toContainText(open === 0 ? 'They have no open invites or recovery links to end.' : 'The open invites they made will end (2 now).');
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/50-demote-other-${open}-${info.project.name}-${page.viewportSize()?.width}.png` });
   });

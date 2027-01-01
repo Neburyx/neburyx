@@ -6,7 +6,7 @@ import { answeredData, retainedFailure, useShellData } from '../shell/shell-data
 import { STATUS_COPY } from './status-copy.js';
 
 /**
- * How many open invites of one account a change will end, read as its dialog opens. `always` names the number when it is none too,
+ * How many open invites and recovery links of one account a change will end, read as its dialog opens. `always` names the number when it is none too,
  * for an account whose role is the one that issues invites.
  */
 export function LeftInvites({ userId, own, always }: { readonly userId: string; readonly own: boolean; readonly always: boolean }) {
@@ -18,9 +18,11 @@ export function LeftInvites({ userId, own, always }: { readonly userId: string; 
   useLayoutEffect(() => {
     if (failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED') refuseAdminRead?.(failure);
   }, [failure, refuseAdminRead]);
-  const count = answeredData(state)?.open.value;
-  if (failure === undefined && count === 0 && !always) return null;
-  const text = failure !== undefined ? STATUS_COPY.invites.unread(own) : count === undefined ? STATUS_COPY.invites.counting(own) : STATUS_COPY.invites.count(count, own);
+  const answer = answeredData(state);
+  const invites = answer?.open.value;
+  const links = answer?.openRecoveryLinks?.value ?? 0;
+  if (failure === undefined && invites === 0 && links === 0 && !always) return null;
+  const text = failure !== undefined ? STATUS_COPY.invites.unread(own) : invites === undefined ? STATUS_COPY.invites.counting(own) : STATUS_COPY.invites.count(invites, links, own);
   // one line from the start, so what replaces the counting is announced
   return <p role="status">{text}</p>;
 }

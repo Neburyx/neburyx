@@ -2,7 +2,7 @@ import type { AccountChangesStore, AuditSink, AuditTransaction, RoleChange, Role
 import type pg from 'pg';
 import { inTransaction } from '../database.js';
 import { revokeSessions } from '../sessions/store.js';
-import { enableBlock, endOnDisable, revokeIssuedInvites } from './account-service.js';
+import { enableBlock, endOnDisable, revokeIssuedInvites, revokeIssuedRecoveryLinks } from './account-service.js';
 import { lockAdministrators } from './administrators.js';
 import { accountsOfMode } from './listed-accounts.js';
 import { lockSignInName } from './sign-in-name.js';
@@ -56,6 +56,10 @@ async function recordRevoked(writer: AuditSink, transaction: AuditTransaction, c
   for (const id of invites) await record(writer, transaction, change, { action: 'user.invite.revoke', resourceType: 'user_invite', resourceRef: id });
 }
 
+async function recordLinksRevoked(writer: AuditSink, transaction: AuditTransaction, change: RoleChange | StatusChange, links: readonly string[]): Promise<void> {
+  for (const id of links) await record(writer, transaction, change, { action: 'user.recovery_link.revoke', resourceType: 'user_invite', resourceRef: id });
+}
+
 /** One change of one account in one transaction, which a failed audit event undoes. */
 function changing<Answer>(pool: pg.Pool, notRecorded: Answer, work: (client: pg.PoolClient, transaction: AuditTransaction) => Promise<Answer>): Promise<Answer> {
   return inTransaction(pool, work).catch((error: unknown): Answer => {
@@ -78,8 +82,10 @@ function setRole(pool: pg.Pool, writer: AuditSink, change: RoleChange): Promise<
     await revokeSessions(client, change.personId, new Date());
     // the role changes here, so an account that was an Administrator is one no longer
     const issued = person.role === 'administrator' ? await revokeIssuedInvites(client, change.personId) : [];
+    const links = person.role === 'administrator' ? await revokeIssuedRecoveryLinks(client, change.personId) : [];
     await record(writer, transaction, change, { action: 'user.role.changed', resourceType: 'user', resourceRef: change.personId, detail: { roleChange: { from: person.role as RoleChange['role'] | null, to: change.role } } });
     await recordRevoked(writer, transaction, change, issued);
+    await recordLinksRevoked(writer, transaction, change, links);
     return { outcome: 'saved', version: updated };
   });
 }
@@ -104,7 +110,10 @@ async function setStatus(pool: pg.Pool, writer: AuditSink, change: StatusChange)
     const ended = change.status === 'disabled' ? await endOnDisable(client, person) : undefined;
     const of = { resourceType: 'user', resourceRef: change.personId };
     await record(writer, transaction, change, change.status === 'disabled' ? { ...of, action: 'user.disable' } : { ...of, action: 'user.enable' });
-    if (ended !== undefined) await recordRevoked(writer, transaction, change, [...ended.issued, ...(ended.ofName === undefined ? [] : [ended.ofName])]);
+    if (ended !== undefined) {
+      await recordRevoked(writer, transaction, change, [...ended.issued, ...(ended.ofName === undefined ? [] : [ended.ofName])]);
+      await recordLinksRevoked(writer, transaction, change, ended.links);
+    }
     return { outcome: 'saved', version: updated };
   });
 }

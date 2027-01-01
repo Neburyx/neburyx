@@ -93,6 +93,10 @@ async function admin(api: Api, ...args: readonly string[]): Promise<string> {
   return run.stdout;
 }
 
+/** A recovery link this account issued for another, which losing the role takes back. */
+const leftLink = (api: Api, issuer: string, person: string) =>
+  api.sql("INSERT INTO user_invites (id, purpose, user_id, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'password_reset', $2, sha256(gen_random_uuid()::text::bytea), $1, now(), now() + interval '1 day')", [issuer, person]);
+
 const linkToken = (printed: string): string => /#t=([A-Za-z0-9_-]{43})$/m.exec(printed)?.[1] ?? '';
 
 async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<void> {
@@ -179,19 +183,21 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const saved = await send(`/v1/admin/users/${id}/grants`, { expectedVersion: version, changes: [{ sourceId: 'demo', held: true, sensitive: false }] }, 'PUT');
     expect(saved.statusCode, saved.body).toBe(200);
   });
-  await record('PUT /v1/admin/users/:id/role', ['user.role.changed', 'user.invite.revoke'], async () => {
+  await record('PUT /v1/admin/users/:id/role', ['user.role.changed', 'user.invite.revoke', 'user.recovery_link.revoke'], async () => {
     const colleague = '0192f000-0000-7000-8000-0000000000c1';
     await api.sql("INSERT INTO users (id, issuer, subject, display_name, email, role, status) VALUES ($1, 'local', 'colleague', $2, $3, 'administrator', 'active')", [colleague, marked('colleague'), EMAIL]);
     // an invite the colleague issued, which losing the role takes back
     await api.sql("INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'invite', 'left.colleague', $2, 'viewer', sha256(gen_random_uuid()::text::bytea), $1, now(), now() + interval '1 day')", [colleague, marked('left')]);
+    await leftLink(api, colleague, id);
     const send = await signedIn(PASSWORDS.reset);
     const [held] = await api.sql('SELECT account_version FROM users WHERE id = $1', [colleague]);
     const saved = await send(`/v1/admin/users/${colleague}/role`, { role: 'investigator', expectedVersion: Number(held?.['account_version']) }, 'PUT');
     expect(saved.statusCode, saved.body).toBe(200);
   });
-  for (const [verb, actions] of [['disable', ['user.disable', 'user.invite.revoke']], ['enable', ['user.enable']]] as const) {
+  for (const [verb, actions] of [['disable', ['user.disable', 'user.invite.revoke', 'user.recovery_link.revoke']], ['enable', ['user.enable']]] as const) {
     await record(`POST /v1/admin/users/:id/${verb}`, actions, async () => {
       const colleague = '0192f000-0000-7000-8000-0000000000c1';
+      if (verb === 'disable') await leftLink(api, colleague, id);
       // an invite the colleague issued, which the disable takes back
       if (verb === 'disable') await api.sql("INSERT INTO user_invites (id, purpose, login_name, display_name, role, token_hash, created_by, created_at, expires_at) VALUES (gen_random_uuid(), 'invite', 'issued.colleague', $2, 'viewer', sha256(gen_random_uuid()::text::bytea), $1, now(), now() + interval '1 day')", [colleague, marked('issued')]);
       const send = await signedIn(PASSWORDS.reset);
@@ -239,7 +245,7 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     for (let attempt = 0; attempt < LIMITS.lockout.attempts + 1; attempt += 1) await attacker.post(LOGIN, { name: NAME, password: PASSWORDS.wrong }, AGENT);
   });
 
-  await record('admin disable', ['user.disable'], () => admin(api, 'disable', NAME));
+  await record('admin disable', ['user.disable', 'user.recovery_link.revoke'], () => admin(api, 'disable', NAME));
   await record('admin enable', ['user.enable'], () => admin(api, 'enable', NAME));
   await admin(api, 'invite', '--role', 'viewer', '--name', marked('invited name'), INVITED_ONLY);
   await record('admin disable', ['user.invite.revoke'], () => admin(api, 'disable', INVITED_ONLY));

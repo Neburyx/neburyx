@@ -2,12 +2,15 @@ export const STATUS_COPY = {
   menu: (name: string): string => `Actions for ${name}`,
   waiting: 'Not until the list is read again.',
   invites: {
-    counting: (own: boolean): string => `Counting the open invites ${own ? 'you' : 'they'} made…`,
-    count: (count: number, own: boolean): string =>
-      count === 0
-        ? `${own ? 'You have' : 'They have'} no open invites to end.`
-        : `The open invites ${own ? 'you' : 'they'} made will end (${count} now).`,
-    unread: (own: boolean): string => `How many open invites ${own ? 'you' : 'they'} made will end could not be read.`,
+    counting: (own: boolean): string => `Counting the open invites and recovery links ${own ? 'you' : 'they'} made…`,
+    count: (invites: number, links: number, own: boolean): string => {
+      const who = own ? 'you' : 'they';
+      if (invites === 0 && links === 0) return `${own ? 'You have' : 'They have'} no open invites or recovery links to end.`;
+      if (links === 0) return `The open invites ${who} made will end (${invites} now).`;
+      if (invites === 0) return `The open recovery links ${who} made will end (${links} now).`;
+      return `The open invites and recovery links ${who} made will end (${invites} ${invites === 1 ? 'invite' : 'invites'}, ${links} ${links === 1 ? 'recovery link' : 'recovery links'} now).`;
+    },
+    unread: (own: boolean): string => `How many open invites and recovery links ${own ? 'you' : 'they'} made will end could not be read.`,
   },
   disable: {
     item: 'Disable',
