@@ -41,10 +41,6 @@
   white-space: nowrap;
 }
 
-.admin-user-list .admin-user-role {
-  width: var(--admin-role-width);
-}
-
 .admin-user-list .admin-user-email {
   overflow-wrap: normal;
 }
@@ -352,7 +348,7 @@
 }
 
 .admin-user-role {
-  min-width: 9.5rem;
+  width: var(--admin-role-width);
 }
 
 .admin-user-role[aria-invalid='true'] {

@@ -157,6 +157,8 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   const email = page.locator('.admin-user-email').first();
   expect(await email.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   for (const heading of await page.locator('.admin-user-list thead th').all()) expect((await heading.boundingBox())?.height).toBeLessThan(48);
+  const select = page.getByRole('combobox', { name: 'Role of Jordan Pike' });
+  expect((await select.boundingBox())?.width).toBe(130);
   const view = await page.getByRole('button', { name: 'View access of Jordan Pike' }).boundingBox();
   expect(((await button.boundingBox())?.x ?? 0) - ((view?.x ?? 0) + (view?.width ?? 0))).toBeGreaterThanOrEqual(8);
   expect(await page.locator('.admin-user-list').evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
