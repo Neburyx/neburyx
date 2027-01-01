@@ -51,6 +51,13 @@ export function ConfirmDialog({ title, confirmLabel, busyLabel, busy, canConfirm
     };
   }, [initialFocus]);
 
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    // the confirm button is off while the call is out, which drops its focus to the page, where Escape and Tab do not reach the dialog
+    if (wasBusy.current && !busy && dialog.current?.contains(document.activeElement) === false) cancel.current?.focus();
+    wasBusy.current = busy;
+  }, [busy]);
+
   const locked = lockWhileBusy && busy;
   const dismiss = (): void => {
     if (!locked) onClose();

@@ -128,12 +128,21 @@ test('shows an empty list and what failed, each in its place', async ({ context,
   await expect(page.getByRole('table', { name: 'Teams' })).toHaveCount(0);
   await shot('empty');
 
-  await page.getByRole('button', { name: 'New team' }).click();
-  await page.getByRole('textbox', { name: 'Team name' }).fill('Fraud Ops');
-  await page.getByRole('button', { name: 'Create team' }).click();
+  // by keyboard only: a refused change leaves the dialog one that Escape still closes
+  const create = page.getByRole('button', { name: 'New team' });
+  await create.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Fraud Ops');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Create team' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog').getByText('A team already has this name.')).toBeVisible();
   await shot('failure-name');
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(create).toBeFocused();
 
   state = 'listed';
   await page.getByRole('button', { name: 'Refresh teams' }).click();
