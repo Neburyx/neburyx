@@ -168,7 +168,7 @@ export const CONSOLE_OPERATIONS: readonly ConsoleOperation[] = [
     sent: (at) => ({ method: 'POST', url: `/v1/admin/users/${at.accountId}/transfer-investigations`, payload: { toUserId: at.recipientId, expectedVersion: at.accountVersion } }),
     administrator: localOnly(200),
     refused: 403,
-    waits: STILL_ADMINISTRATOR,
+    waits: waitsIn(CONSOLE, 'moves no investigations for one demoted while the transfer waited'),
   },
   {
     name: 'enable a person',

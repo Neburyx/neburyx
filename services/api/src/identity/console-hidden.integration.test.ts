@@ -95,8 +95,8 @@ async function pages(at: Furnished, url: string): Promise<string[]> {
 }
 
 /** The audit log exported as a file: the record of the export and the file itself. */
-async function exported({ site, admin }: Furnished, today: string): Promise<{ readonly record: string; readonly file: string }> {
-  const made = await site.call(admin, { method: 'POST', url: '/v1/admin/audit/exports', payload: { from: today, to: today }, headers: { 'idempotency-key': 'console-hidden-export' } });
+async function exported({ site, admin }: Furnished, today: string, key = 'console-hidden-export'): Promise<{ readonly record: string; readonly file: string }> {
+  const made = await site.call(admin, { method: 'POST', url: '/v1/admin/audit/exports', payload: { from: today, to: today }, headers: { 'idempotency-key': key } });
   expect(made.statusCode, made.body).toBe(201);
   const { id } = made.json() as { id: string };
   const record = await site.call(admin, { method: 'GET', url: `/v1/exports/${id}` });
@@ -120,9 +120,12 @@ async function everyRead(at: Furnished, mode: Mode) {
   const settings = await read(at, '/v1/admin/settings');
   const audit = await pages(at, `/v1/admin/audit?from=${today}&to=${today}&limit=3`);
   const file = await exported(at, today);
+  // the filters that could name what is hidden: the refusals, and the hidden source asked for by name
+  const denied = await pages(at, `/v1/admin/audit?from=${today}&to=${today}&result=denied&limit=3`);
+  const filtered = await pages(at, '/v1/investigations?oversight=true&source=vault&limit=1');
   const teams = await pages(at, '/v1/admin/teams?');
   const members = await read(at, `/v1/admin/teams/${at.teamId}/members`);
-  return { oversight, opened, overview, sources, users, invites, limits, aiData, settings, audit, file, teams, members };
+  return { oversight, opened, overview, sources, users, invites, limits, aiData, settings, audit, denied, filtered, file, teams, members };
 }
 
 /** The other person's account is disabled and their investigations moved to the Administrator: what that answers, and what the console shows of them afterwards. */
@@ -168,8 +171,13 @@ describe('the console beside a source and investigations the Administrator may n
 
     // with the grant back the same reads show the hidden things, so the comparison above is one that can fail
     await beside.site.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'vault', $1)", [beside.admin.userId]);
-    for (const url of ['/v1/investigations?oversight=true', '/v1/admin/overview', '/v1/admin/sources', '/v1/admin/users']) {
+    const today = new Date().toISOString().slice(0, 10);
+    for (const url of ['/v1/investigations?oversight=true', '/v1/investigations?oversight=true&source=vault', '/v1/admin/overview', '/v1/admin/sources', '/v1/admin/users']) {
       expect(await read(beside, url), url).toContain('vault');
     }
+    for (const filter of ['', '&result=denied']) {
+      expect((await pages(beside, `/v1/admin/audit?from=${today}&to=${today}&limit=100${filter}`)).join(''), filter).toContain('vault');
+    }
+    expect((await exported(beside, today, 'console-hidden-afterwards')).file).toContain('vault');
   });
 });

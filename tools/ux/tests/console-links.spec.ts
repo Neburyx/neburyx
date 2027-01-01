@@ -15,10 +15,27 @@ const holding = (page: Page) =>
       localStorage: kept(localStorage),
       sessionStorage: kept(sessionStorage),
       cookies: document.cookie,
-      databases: JSON.stringify(await indexedDB.databases()),
+      // the application keeps no database: one that appears is reported, whatever it holds
+      databases: (await indexedDB.databases()).length === 0 ? '' : token,
     };
     return Object.entries(places).flatMap(([place, text]) => (text.includes(token) ? [place] : []));
   }, TOKEN);
+
+test('finds a link planted in each place it searches', async ({ context, page }) => {
+  await signedInForInvites(context);
+  await page.goto('/admin/users');
+  await expect(page.getByRole('table', { name: 'Users' })).toBeVisible();
+  expect(await holding(page)).toEqual([]);
+  await page.evaluate(async (token) => {
+    document.body.insertAdjacentHTML('beforeend', `<input value="${token}">`);
+    history.replaceState({ link: token }, '', `#${token}`);
+    localStorage.setItem('planted', token);
+    sessionStorage.setItem('planted', token);
+    document.cookie = `planted=${token}`;
+    await new Promise((resolve) => (indexedDB.open('planted').onsuccess = resolve));
+  }, TOKEN);
+  expect(await holding(page)).toEqual(['page', 'address', 'history', 'localStorage', 'sessionStorage', 'cookies', 'databases']);
+});
 
 const ISSUED: readonly { readonly what: string; readonly issue: (page: Page) => Promise<void>; readonly dialog: string }[] = [
   {

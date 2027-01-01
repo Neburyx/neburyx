@@ -50,10 +50,10 @@ The application's other logs are not searched here. The identity tests (`service
 ## No secret of the console
 
 `src/console-secrets.integration.test.ts` sends every operation of the console (`services/api/src/testing/console-inventory.ts`) and the test of a source: answered, refused, and failing in the source, the model
-service, the audit record and the application's database; and a migration and a start against a database that cannot be reached. Every answer and its headers, the audit CSV among them, the application's log
+service, the audit record and the application's database; and a migration and a start against a database that refuses the login, is not there or does not answer, and a migration that raises. Every answer and its headers, the audit CSV among them, the application's log
 at every level, every line of standard output and every audit row are searched, plainly, percent-encoded and in base64, for the secrets of the installation: the source's host, database name, login and
 password, the model key, the identity provider's secret, the authenticator keys, passwords, session cookies and proofs, issued links, and the application's database passwords and address. Two things are
-allowed: the connection field of the list of sources, which an Administrator is given for a source they hold a grant on, and a link in the one answer that issues it. `src/console-secrets.test.ts` puts a
+allowed: the host in the connection field of the list of sources, which an Administrator is given for a source they hold a grant on, and a link in the one answer that issues it. `src/console-secrets.test.ts` puts a
 secret in each place searched and shows that it is found. That a link is not in the page, the address or the browser's storage after its dialog is closed is a browser test, `tools/ux/tests/console-links.spec.ts`.
 
 ## The register
@@ -137,7 +137,7 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the source and the model fail, in %s |
 | No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the audit record cannot be written, in %s |
 | No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the application’s database fails, in %s |
-| No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the database cannot be reached, at a migration and at a start |
+| No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the database refuses the login or the database, a migration fails and nothing answers at its address |
 
 ## Pending
 

@@ -265,17 +265,23 @@ test('drops everyone’s work at the next read of an Administrator who is one no
 test.describe('an oversight view', () => {
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
 
-  test('is not drawn again for an Administrator who is one no longer', async ({ context, page }) => {
+  // an open view makes no further read of the console: what is on screen was read as an Administrator, so its next read of the console is the next time the view is shown
+  test('is dropped at its next read, when it is shown again to an Administrator who is one no longer', async ({ context, page }) => {
     const id = await oversightOpen(page);
     const who: { role: Role; mode: Mode } = { role: 'administrator', mode: 'user_based' };
     await signedIn(context, who);
     await page.goto(`/explore/oversight/${id}`);
     await expect(page.getByRole('heading', { level: 1, name: OVERSIGHT_TITLE })).toBeAttached();
+    // the server refuses from now on, and the page has not yet heard of the change
     who.role = 'investigator';
+    const { status, retryable, message } = ERROR_TABLE.ACCESS_DENIED;
+    await context.route((url) => url.pathname === `/v1/investigations/${id}/oversight`, (route) => route.fulfill({ status, headers: HEADERS, json: { error: { code: 'ACCESS_DENIED', message, retryable, traceId: 'ux' } } }));
+    await page.getByRole('link', { name: 'Investigations', exact: true }).first().click();
+    await expect(heading(page, 'Investigations')).toBeVisible();
     const sent = consoleRequests(page);
-    await page.reload();
+    await page.goBack();
     await expect(heading(page, 'Page not found')).toBeVisible();
     await expect(page.locator('main')).not.toContainText(OVERSIGHT_TITLE);
-    expect(sent).toEqual([]);
+    expect(sent).toEqual([`/v1/investigations/${id}/oversight`]);
   });
 });

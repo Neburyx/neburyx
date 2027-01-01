@@ -13,6 +13,8 @@ const PAGES: readonly [string, Partial<ApiClient>][] = [
   ['/admin/audit', { getAdminAudit: refused }],
   ['/admin/query-budgets', { getAdminLimits: refused }],
   ['/admin/ai-privacy', { getAdminSettings: refused }],
+  ['/investigations?oversight=1', { listOversightPage: refused }],
+  ['/explore/oversight/0198c0de-0000-7000-8000-0000000000f1', { readOversight: refused }],
 ];
 
 describe('a console page that is refused', () => {

@@ -158,7 +158,7 @@ Where a second check stands behind the first, each is taken out alone and both t
 | An invite | the route | the store, under its lock | the same | the demotion while the request runs | the same |
 | A revocation of an invite | the route | the store, under its lock | the same | the demotion while it waits | the same |
 | An audit export | the route | the look at the scope before the file is kept | the refusal: the request answers `409` | nothing | the refusal: the file is made |
-| A transfer of investigations | the route | the store, under its lock (the one of the account changes) | the same | nothing | the same |
+| A transfer of investigations | the route | the store, under its lock (the one of the account changes) | the same | nothing | the demotion while it waits: the investigations move |
 | A team made, renamed or deleted | the route | the store, under its lock | the reads of the same route check | nothing | the refusal of a Viewer and an Investigator |
 | A team member added or removed | the route | the store, under its lock | the same | nothing | the same |
 | A recovery link | the route | the store, under its lock | the same | nothing | the same |

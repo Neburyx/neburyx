@@ -274,22 +274,28 @@ describe('a change of the console that waits while its maker is demoted', () => 
   it.each([
     'issue a password reset link',
     'issue an authenticator reset link',
-    'move a disabled person’s investigations',
     'create a team',
     'rename a team',
     'add a team member',
     'remove a team member',
     'delete a team',
   ])('is not made for one demoted while it waited: %s', async (name) => {
-    const { site, admin, targets } = await furnished('user_based');
-    // only a disabled account's investigations can be moved
-    if (name.startsWith('move')) await site.sql("UPDATE users SET status = 'disabled' WHERE id = $1", [(await targets()).accountId]);
-    const at = await targets();
+    const { before, after } = await waiting(name, expectChangedAccess);
+    for (const table of ['public.teams', 'public.team_members', 'public.user_invites']) expect(after.get(table), table).toBe(before.get(table));
+  });
+
+  it('moves no investigations for one demoted while the transfer waited', async () => {
+    const { site, admin, other, targets } = await furnished('user_based');
+    const { accountId } = await targets();
+    // the other person's investigations are theirs to lose once disabled, and the third person, who stays eligible, is the one to receive them
+    await site.sql("UPDATE users SET status = 'disabled' WHERE id = $1", [other.userId]);
+    const [account] = await site.sql('SELECT account_version FROM users WHERE id = $1', [other.userId]);
+    const at = { ...(await targets()), accountId: other.userId, accountVersion: Number(account?.['account_version']), recipientId: accountId };
+    await setRole(site, accountId, 'investigator');
     const before = await site.tableContents();
-    const [answer] = await held(site, admin.userId, 1, () => [site.call(admin, operationNamed(name).sent(at))], demoted);
-    expect([403, 409], answer?.body).toContain(answer?.statusCode);
-    const after = await site.tableContents();
-    for (const table of ['public.teams', 'public.team_members', 'public.user_invites', 'public.investigations']) expect(after.get(table), table).toBe(before.get(table));
+    const [answer] = await held(site, admin.userId, 1, () => [site.call(admin, operationNamed('move a disabled person’s investigations').sent(at))], demoted);
+    expect((await site.tableContents()).get('public.investigations'), 'no investigation is moved').toBe(before.get('public.investigations'));
+    expectChangedAccess(answer);
   });
 
   it('enables nobody for one demoted while the change waited', async () => {

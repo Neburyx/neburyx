@@ -90,6 +90,7 @@ export const consoleMutants: readonly Mutant[] = [
     cases: [waited('saves no query budget for one demoted while the save waited', "expected [ { '?column?': 1 } ] to deeply equal []"), waited('keeps the chats for one demoted while the rule that removes them waited', "expected [] to deeply equal [ { id: '")],
   },
   { id: 'nothing-looks-again-before-an-account-change', edits: [LOOK_AGAIN, ACCOUNT_STORE], cases: [waited('enables nobody for one demoted while the change waited', "expected [ { status: 'active' } ] to deeply equal")] },
+  { id: 'nothing-looks-again-before-a-transfer', edits: [LOOK_AGAIN, ACCOUNT_STORE], cases: [waited('moves no investigations for one demoted while the transfer waited', 'no investigation is moved')] },
   { id: 'nothing-looks-again-before-an-audit-export', edits: [LOOK_AGAIN, EXPORT_SCOPE], cases: [waited('makes no audit export for one demoted while it waited', 'to have a length of 1 but got 2')] },
   {
     id: 'record-of-an-export-never-made-asks-for-no-administrator',
