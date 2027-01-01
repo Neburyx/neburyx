@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DirectoryUser } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { ActionMenu } from '../lifecycle/action-menu.js';
@@ -17,6 +17,19 @@ export function AccountMenu({ user, waiting, onPick }: { readonly user: Director
   const { me } = useShellData();
   const self = answeredData(me)?.principal.id === user.id;
   const label = STATUS_COPY.menu(user.name);
+  // picks made while the list was being read: each says why again, and none is kept to run later
+  const [held, setHeld] = useState(0);
+  useEffect(() => {
+    if (!waiting) setHeld(0);
+  }, [waiting]);
+  const row = useRef<HTMLDivElement>(null);
+  // a row that leaves the list takes its menu with it, and the focus goes to the tab of this list
+  useLayoutEffect(() => {
+    const own = row.current;
+    return () => {
+      if (own?.contains(document.activeElement) === true) document.querySelector<HTMLElement>('.admin-tabs [aria-current="page"]')?.focus();
+    };
+  }, []);
   const item = (verb: AccountVerb, text: string, separated = false) => ({
     id: verb,
     label: text,
@@ -25,15 +38,24 @@ export function AccountMenu({ user, waiting, onPick }: { readonly user: Director
     disabled: false,
     ...(waiting ? { description: STATUS_COPY.waiting } : {}),
     run: (close: (restoreFocus: boolean) => void) => {
+      if (waiting) {
+        setHeld((count) => count + 1);
+        return;
+      }
       // the button takes the focus before the dialog opens, so that it is there to get it back
       close(true);
-      if (!waiting && button.current !== null) onPick(verb, button.current);
+      if (button.current !== null) onPick(verb, button.current);
     },
   });
   // nobody recovers their own account here: their sessions would end before the link could be shown
   const recovery = user.status === 'disabled' || self ? [] : [item('password_reset', RECOVERY_COPY.password_reset.item), item('mfa_reset', RECOVERY_COPY.mfa_reset.item)];
   const verb = user.status === 'disabled' ? 'enable' : 'disable';
-  return <ActionMenu buttonRef={button} buttonLabel={label} menuLabel={label} align="end" items={[...recovery, item(verb, STATUS_COPY[verb].item, recovery.length > 0), ...(user.status === 'disabled' ? [item('transfer', STATUS_COPY.transfer.item)] : [])]} />;
+  return (
+    <div ref={row}>
+      <ActionMenu buttonRef={button} buttonLabel={label} menuLabel={label} align="end" stamp={`${user.version} ${user.status} ${user.locked} ${user.name}`} items={[...recovery, item(verb, STATUS_COPY[verb].item, recovery.length > 0), ...(user.status === 'disabled' ? [item('transfer', STATUS_COPY.transfer.item)] : [])]} />
+      <span aria-live="polite" className="visually-hidden">{held === 0 ? null : <span key={held}>{STATUS_COPY.waiting}</span>}</span>
+    </div>
+  );
 }
 
 interface Props {

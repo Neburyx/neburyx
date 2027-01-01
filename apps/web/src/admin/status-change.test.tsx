@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AdminInvitesResponse, AdminRoleRequest, AdminStatusRequest, AdminUsersResponse, DirectoryUser } from '@neburyx/contracts';
@@ -240,37 +240,96 @@ describe('the open invites a change will end', () => {
 });
 
 describe('the row menu while the list is being read again', () => {
-  it('still closes by Esc, says why, and starts no change', async () => {
+  // the first read answers at once; the one that follows a disable of Person 2 waits for `answer`
+  async function rereading() {
     let reads = 0;
+    let answer: (items: DirectoryUser[]) => void = () => undefined;
     const sent: string[] = [];
+    const people = [user('1'), user('2')];
     const client: ApiClient = {
       ...clientWith({ me: admin, sources: [source('demo')] }),
-      getAdminUsers: async () => ((reads += 1) === 1 ? list('user_based', [user('1')]) : new Promise<never>(() => undefined)),
+      getAdminUsers: async () => ((reads += 1) === 1 ? list('user_based', people) : new Promise<ApiResult<AdminUsersResponse>>((resolve) => (answer = (items) => resolve(list('user_based', items))))),
       postAdminUserDisable: async (userId) => {
         sent.push(userId);
         return { ok: true, value: { version: 4 } };
       },
     };
-    renderApp('/admin/users', client);
-    const button = await screen.findByRole('button', { name: 'Actions for Person 1' });
-    await userEvent.click(button);
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Disable' }));
-    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disable' }));
+    const view = renderApp('/admin/users', client);
+    await choose('Disable', 'Person 2');
+    await confirm('Disable');
     await waitFor(() => expect(reads).toBe(2));
+    const announced = () => [...view.container.querySelectorAll('[aria-live="polite"].visually-hidden')].map((region) => region.textContent).join('');
+    return { sent, announced, button: await menu(), finish: (items: DirectoryUser[] = people) => act(async () => answer(items)) };
+  }
+  const entry = (name: RegExp) => screen.getByRole('menuitem', { name });
 
+  it.each([/Issue password-reset link/u, /Issue authenticator-reset link/u, /Disable/u])('keeps the menu open on a pick of %s, says why, and starts it only when picked again after the read', async (name) => {
+    const { sent, announced, button, finish } = await rereading();
     await userEvent.click(button);
-    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Issue password-reset link/u }));
-    await userEvent.keyboard('{End}');
-    const item = screen.getByRole('menuitem', { name: /Disable/u });
-    expect(document.activeElement).toBe(item);
-    expect(item.textContent).toContain(STATUS_COPY.waiting);
-    await userEvent.keyboard('{Escape}');
+    expect(announced()).toBe('');
+    await userEvent.click(entry(name));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(entry(name));
+    expect(entry(name).textContent).toContain(STATUS_COPY.waiting);
+    expect(announced()).toBe(STATUS_COPY.waiting);
+
+    await finish();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(entry(name));
+    expect(entry(name).textContent).not.toContain(STATUS_COPY.waiting);
+    expect(announced()).toBe('');
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('dialog')).toBeDefined();
+    expect(sent).toEqual(['2']);
+  });
+
+  it.each([[/Enable/u], [/Transfer investigations/u]])('holds %s of a disabled account the same way', async (name) => {
+    let reads = 0;
+    let answer: () => void = () => undefined;
+    const people = [user('1', { status: 'disabled' }), user('2')];
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUsers: async () => ((reads += 1) === 1 ? list('user_based', people) : new Promise<ApiResult<AdminUsersResponse>>((resolve) => (answer = () => resolve(list('user_based', people))))),
+      postAdminUserDisable: async () => ({ ok: true, value: { version: 4 } }),
+    };
+    renderApp('/admin/users', client);
+    await choose('Disable', 'Person 2');
+    await confirm('Disable');
+    await waitFor(() => expect(reads).toBe(2));
+    await userEvent.click(await menu());
+    await userEvent.click(entry(name));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(entry(name));
+    await act(async () => answer());
+    await userEvent.click(entry(name));
+    expect(screen.getByRole('dialog')).toBeDefined();
+  });
+
+  it('closes by Esc during the read, back to its button', async () => {
+    const { button } = await rereading();
+    await userEvent.click(button);
+    await userEvent.keyboard('{Enter}{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
 
+  it('closes the menu of a row the read changed, back to its button', async () => {
+    const { button, finish } = await rereading();
     await userEvent.click(button);
     await userEvent.keyboard('{Enter}');
+    await finish([user('1', { status: 'disabled', version: 4 }), user('2')]);
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(sent).toEqual(['1']);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('puts the focus on the Users tab when the read no longer has the row', async () => {
+    const { button, finish } = await rereading();
+    await userEvent.click(button);
+    await userEvent.keyboard('{Enter}');
+    await finish([user('2')]);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement?.getAttribute('aria-current')).toBe('page');
   });
 });

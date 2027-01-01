@@ -128,6 +128,15 @@
   margin-inline: calc(-1 * var(--space-6));
 }
 
+/* why an item waits goes under its name, which beside it would be cut to a letter */
+.admin-user-actions .menu-row:has(.menu-hint) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  height: auto;
+  padding-block: var(--space-8);
+}
+
 .admin-user-view:hover {
   text-decoration: underline;
 }

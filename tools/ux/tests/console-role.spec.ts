@@ -322,3 +322,43 @@ test('offers a link to a locked person, and says what a link that was not issued
   await shot('link-answer-lost');
   expect(sent).toBe(3);
 });
+
+test('keeps the row menu open on a pick while the list is read again, and takes the same item once it has been read', async ({ context, page }, info) => {
+  await signedInForInvites(context);
+  await issuedInvites(context, 0);
+  let reads = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await context.route((url) => url.pathname === '/v1/admin/users', async (route) => {
+    if ((reads += 1) > 1) await held;
+    await route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [{ id: '0198c0de-0000-7000-8000-00000000000b', name: 'Jordan Pike', email: 'jordan.pike@example.test', role: 'investigator', status: 'active', lastActiveAt: null, signInName: 'jordan.pike', locked: false, breakGlass: false, version: 1, sources: [] }], total: { value: 1, quality: 'exact', scope: 'users' }, openInvites: 0, nextCursor: null } });
+  });
+  await page.goto('/admin/users');
+  const button = page.getByRole('button', { name: 'Actions for Jordan Pike' });
+  await expect(button).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh users' }).click();
+  await expect.poll(() => reads).toBe(2);
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Actions for Jordan Pike' });
+  await expect(menu.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
+  await page.keyboard.press('End');
+  const item = menu.getByRole('menuitem', { name: 'Disable' });
+  await expect(item).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(item).toBeFocused();
+  await expect(item).toContainText('Not until the list is read again.');
+  await expect(page.locator('[aria-live="polite"]').filter({ hasText: 'Not until the list is read again.' })).toHaveCount(1);
+  await expectInsideViewport(page, { menu });
+  // the reason goes under each name, and cuts none of them
+  for (const label of await menu.locator('.menu-label').all()) expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/menu-held-${info.project.name}-${page.viewportSize()?.width}.png` });
+
+  release();
+  await expect(item).not.toContainText('Not until the list is read again.');
+  await expect(item).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Disable Jordan Pike?' })).toBeVisible();
+});

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 
 export interface ActionMenuItem {
   readonly id: string;
@@ -20,10 +20,12 @@ export interface ActionMenuProps {
   readonly items: readonly ActionMenuItem[];
   /** `end` opens the panel towards the left, for a menu at the right edge of a row. */
   readonly align?: 'start' | 'end';
+  /** What the items were drawn from: when it changes, an open menu closes. */
+  readonly stamp?: string;
 }
 
 /** A "···" button with a menu: arrows, Home and End move, Esc closes and returns the focus to the button, Tab leaves, and a disabled item says why. */
-export function ActionMenu({ buttonRef, buttonLabel, menuLabel, items, align = 'start' }: ActionMenuProps) {
+export function ActionMenu({ buttonRef, buttonLabel, menuLabel, items, align = 'start', stamp }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -33,6 +35,17 @@ export function ActionMenu({ buttonRef, buttonLabel, menuLabel, items, align = '
     setOpen(false);
     if (restoreFocus) buttonRef.current?.focus();
   };
+
+  const drawnFrom = useRef(stamp);
+  useLayoutEffect(() => {
+    if (drawnFrom.current === stamp) return;
+    drawnFrom.current = stamp;
+    if (panel.current === null) return;
+    // the item that had the focus may be gone with the old items, which leaves it on the body
+    const focused = document.activeElement === document.body || panel.current.contains(document.activeElement);
+    setOpen(false);
+    if (focused) buttonRef.current?.focus();
+  }, [stamp, buttonRef]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -80,8 +93,11 @@ export function ActionMenu({ buttonRef, buttonLabel, menuLabel, items, align = '
               className={`menu-row${item.disabled ? ' menu-row-disabled' : ''}${item.tone === 'danger' ? ' menu-row-danger' : ''}`}
               aria-disabled={item.disabled ? true : undefined}
               aria-describedby={item.description === undefined ? undefined : descriptionId}
-              onClick={() => {
-                if (!item.disabled) item.run(closeMenu);
+              onClick={(event) => {
+                if (item.disabled) return;
+                // not every browser focuses a button on a click, and an item may leave the menu open
+                event.currentTarget.focus();
+                item.run(closeMenu);
               }}
             >
               <span className="menu-label">{item.label}</span>
