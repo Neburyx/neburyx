@@ -1,6 +1,7 @@
 import { adminRecoveryLinkSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { held } from '../testing/held-row.js';
+import { codeOf, PASSWORD } from '../testing/sign-in-rig.js';
 import { useInstallations, type Installation, type Mode, type Session } from '../testing/installation.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
@@ -139,19 +140,24 @@ describe('an issue that is refused or fails', () => {
 
   it('says the key must be checked where it cannot open the authenticator, and keeps the sessions', async () => {
     const { site, admin, other } = await started();
+    const earlier = tokenOf(await issue(site, admin, other.userId, 'reset-mfa'));
     await site.sql("UPDATE local_credentials SET totp_secret = set_byte(totp_secret, 20, (get_byte(totp_secret, 20) + 1) % 256) WHERE user_id = $1", [other.userId]);
     const before = await state(site);
 
     expect(failure(await issue(site, admin, other.userId))).toEqual([409, 'CONFLICT', 'key-mismatch']);
 
     expect(await state(site)).toEqual(before);
+    expect(await opened(site, earlier)).toMatchObject({ purpose: 'mfa_reset' });
   });
 
-  it('looks at the caller again under the lock, and makes no link for one demoted while the issue waited', async () => {
+  it.each([
+    ['demoted', "UPDATE users SET role = 'viewer' WHERE id = $1", [409, 'CONFLICT', 'read-access-changed']],
+    ['disabled', "UPDATE users SET status = 'disabled' WHERE id = $1", [401, 'UNAUTHENTICATED', undefined]],
+  ])('looks at the caller again under the lock, and makes no link for one %s while the issue waited', async (_how, change, refusal) => {
     const { site, admin, other } = await started();
     const before = await state(site);
-    const [answer] = await held(site, admin.userId, 1, () => [issue(site, admin, other.userId)], "UPDATE users SET role = 'viewer' WHERE id = $1");
-    expect(answer && failure(answer)).toEqual([409, 'CONFLICT', 'read-access-changed']);
+    const [answer] = await held(site, admin.userId, 1, () => [issue(site, admin, other.userId)], change);
+    expect(answer && failure(answer)).toEqual(refusal);
     expect((await state(site)).links).toEqual(before.links);
   });
 
@@ -162,14 +168,56 @@ describe('an issue that is refused or fails', () => {
     expect(await openLinks(site)).toHaveLength(1);
   });
 
-  it.each([
+  const changes = [
     ['disable', (site: Installation, by: Session, id: string, version: number) => site.call(by, { method: 'POST', url: `/v1/admin/users/${id}/disable`, payload: { expectedVersion: version } })],
     ['demotion', (site: Installation, by: Session, id: string, version: number) => site.call(by, { method: 'PUT', url: `/v1/admin/users/${id}/role`, payload: { role: 'viewer', expectedVersion: version } })],
-  ])('finishes beside the %s of the person it is for, without a deadlock', async (_name, change) => {
-    const { site, admin, other } = await started();
-    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [other.userId]);
-    const [row] = await site.sql('SELECT account_version AS version FROM users WHERE id = $1', [other.userId]);
-    const answers = await held(site, other.userId, 2, () => [issue(site, admin, other.userId), change(site, admin, other.userId, Number(row?.['version']))]);
+  ] as const;
+  const versionOf = async (site: Installation, id: string): Promise<number> => Number((await site.sql('SELECT account_version AS version FROM users WHERE id = $1', [id]))[0]?.['version']);
+  /** Both are administrators, so that either can change the other. */
+  const two = async () => {
+    const world = await started();
+    await world.site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [world.other.userId]);
+    return world;
+  };
+  /** An authenticator-reset link opened in a browser of its own, ready to be finished with the person's password. */
+  const ready = async (site: Installation, token: string) => {
+    const browser = await site.browser();
+    const link = (await browser.post('/v1/auth/local/links/redeem', { token })).json() as { authenticator: { key: string }; ticket: string };
+    return () => browser.post('/v1/auth/local/links/redeem', { token, currentPassword: PASSWORD, code: codeOf(link.authenticator.key), ticket: link.ticket });
+  };
+
+  it.each(changes)('is issued beside the %s of the person it is for, without a deadlock', async (_name, change) => {
+    const { site, admin, other } = await two();
+    const version = await versionOf(site, other.userId);
+    const answers = await held(site, other.userId, 2, () => [issue(site, admin, other.userId), change(site, admin, other.userId, version)]);
     expect(answers.map(({ statusCode }) => statusCode < 500)).toEqual([true, true]);
+  });
+
+  it.each(changes)('is issued beside the %s of the Administrator issuing it, without a deadlock', async (_name, change) => {
+    const { site, admin, other } = await two();
+    const version = await versionOf(site, admin.userId);
+    const answers = await held(site, other.userId, 2, () => [issue(site, admin, other.userId), change(site, other, admin.userId, version)]);
+    expect(answers.map(({ statusCode }) => statusCode < 500)).toEqual([true, true]);
+  });
+
+  it.each(changes)('is redeemed beside the %s of the person it is for, without a deadlock', async (_name, change) => {
+    const { site, admin, other } = await two();
+    const redeem = await ready(site, tokenOf(await issue(site, admin, other.userId, 'reset-mfa')));
+    const version = await versionOf(site, other.userId);
+    const [redeemed, changed] = await held(site, other.userId, 2, () => [redeem(), change(site, admin, other.userId, version)]);
+    expect([204, 404]).toContain(redeemed?.statusCode);
+    expect(changed?.statusCode).toBeLessThan(500);
+  });
+
+  it.each(changes)('is redeemed beside the %s of the Administrator who issued it, without a deadlock', async (_name, change) => {
+    const { site, admin, other } = await two();
+    const redeem = await ready(site, tokenOf(await issue(site, admin, other.userId, 'reset-mfa')));
+    // the issue ended the person's session, and they are the one who changes the issuer here
+    await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [other.userId]);
+    expect(await statusOfMe(site, other)).toBe(200);
+    const version = await versionOf(site, admin.userId);
+    const [redeemed, changed] = await held(site, other.userId, 2, () => [redeem(), change(site, other, admin.userId, version)]);
+    expect([204, 404]).toContain(redeemed?.statusCode);
+    expect(changed?.statusCode).toBeLessThan(500);
   });
 });
