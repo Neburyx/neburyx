@@ -255,6 +255,9 @@ export function createExportService(deps: Deps): ExportService {
   const ownedInvestigationOf = (principal: Principal, row: { readonly investigationId: string | null }, investigation: { readonly ownerId: string }): { readonly investigationId?: string } =>
     investigation.ownerId === principal.id && row.investigationId !== null ? { investigationId: row.investigationId } : {};
 
+  /** An investigation that is no longer theirs is refused as lost access, whatever its new owner does with it afterwards. */
+  const deletedByRequester = (principal: Principal, investigation: { readonly ownerId: string; readonly deleted: boolean }): boolean => investigation.deleted && investigation.ownerId === principal.id;
+
   /** A refused download of a file, on the person's trail: queued, since nothing is handed out either way. */
   async function recordDownloadRefusal(call: { readonly traceId: string; readonly principal: Principal }, row: { readonly format: 'json' | 'csv'; readonly investigationId: string | null }, investigation: { readonly sourceId: string; readonly ownerId: string }, result: 'denied' | 'refused', refusal?: DownloadRefusal): Promise<void> {
     await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result, sourceId: investigation.sourceId, ...ownedInvestigationOf(call.principal, row, investigation), traceId: call.traceId, detail: { export: { format: row.format, ...(refusal === undefined ? {} : { refusal }) } } });
@@ -588,7 +591,7 @@ export function createExportService(deps: Deps): ExportService {
       if (!UUID.test(call.id)) throw new AppError('NOT_FOUND');
       const found = await deps.store.readExport(call.id, call.principal.id);
       if (found?.row.kind === 'audit-csv') return auditRecord(call, found);
-      if (found === undefined || found.investigation === undefined || found.investigation.deleted) throw new AppError('NOT_FOUND');
+      if (found === undefined || found.investigation === undefined || deletedByRequester(call.principal, found.investigation)) throw new AppError('NOT_FOUND');
       const { row, investigation } = found;
       const { asked } = await decisionFirst(call.principal, investigation.sourceId);
       const record = exportRecordOf(row);
@@ -614,7 +617,7 @@ export function createExportService(deps: Deps): ExportService {
       if (!UUID.test(call.id)) throw new AppError('NOT_FOUND');
       const found = await deps.store.readExport(call.id, call.principal.id);
       if (found?.row.kind === 'audit-csv') return auditDownload(call, found);
-      if (found === undefined || found.investigation === undefined || found.investigation.deleted) throw new AppError('NOT_FOUND');
+      if (found === undefined || found.investigation === undefined || deletedByRequester(call.principal, found.investigation)) throw new AppError('NOT_FOUND');
       const { row, investigation } = found;
       if (row.status !== 'ready' || row.storageKey === null || row.filename === null || (row.format !== 'json' && row.format !== 'csv')) throw new AppError('NOT_FOUND');
       // asked before anything of the row can change, so that a process with other rules than the recorded ones expires and refuses nothing
