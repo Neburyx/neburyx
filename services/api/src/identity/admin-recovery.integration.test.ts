@@ -188,7 +188,7 @@ describe('an issue that is refused or fails', () => {
 
   const REDEEMED = ['user.password_reset.redeem', 'user.authenticator_reset.redeem', 'user.recovery_link.revoke', 'user.disable', 'user.role.changed'];
   /** The events of a race, in the order written, without the one of the link that was issued before it began. */
-  const raced = async (site: Installation, since: readonly string[]) => (await site.sql('SELECT action FROM audit_events WHERE action = ANY($1) ORDER BY id', [[...REDEEMED, ...since]])).map((row) => row['action']);
+  const raced = async (site: Installation, since: readonly string[]) => (await site.sql('SELECT action FROM audit_events WHERE action = ANY($1) ORDER BY at', [[...REDEEMED, ...since]])).map((row) => row['action']);
   const account = (site: Installation, id: string) => site.sql('SELECT role, status FROM users WHERE id = $1', [id]);
   const after = { disable: { role: 'administrator', status: 'disabled' }, demotion: { role: 'viewer', status: 'active' } };
   /** What the change takes once it has both rows: the live sessions of the person it changes. */
@@ -288,7 +288,6 @@ describe('the recovery links a person issued, when they stop being an Administra
   it.each(ways)('are revoked when they are %s, each with its event, and redeeming one changes nothing', async (_name, change) => {
     const { site, admin, other, token } = await issued();
     const third = await site.signIn(site.people.nogroup);
-    await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [admin.userId]);
     expect((await issue(site, admin, third.userId)).statusCode).toBe(200);
     const links = await linkIds(site);
 
@@ -337,7 +336,6 @@ describe('the recovery links a person issued, when they stop being an Administra
       const { site, admin, other } = await issued();
       // issuing ends the sessions of the person the link is for, so that is a third person
       const third = await site.signIn(site.people.nogroup);
-      await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [admin.userId]);
       const version = await versionOf(site, admin.userId);
       const acts = { issue: () => issue(site, admin, third.userId), change: () => change(site, other, admin.userId, version) };
       // held at what the first one takes after the Administrator's row, so that it has that row while the second waits for it

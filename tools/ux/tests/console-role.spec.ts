@@ -249,3 +249,55 @@ test('asks before a password-reset link is issued, and shows it once, by keyboar
   expect(await page.content()).not.toContain('k'.repeat(43));
   expect(sent).toBe(1);
 });
+
+test('offers a link to a locked person, and says what a link that was not issued came to', async ({ context, page }, info) => {
+  await signedInForInvites(context);
+  await context.route((url) => url.pathname === '/v1/admin/users', (route) => route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [{ id: '0198c0de-0000-7000-8000-00000000000b', name: 'Jordan Pike', email: 'jordan.pike@example.test', role: 'investigator', status: 'active', lastActiveAt: null, signInName: 'jordan.pike', locked: true, breakGlass: false, version: 1, sources: [] }], total: { value: 1, quality: 'exact', scope: 'users' }, openInvites: 0, nextCursor: null } }));
+  const failed = (code: 'AUDIT_UNAVAILABLE' | 'CONFLICT', reason?: string) => {
+    const { status, retryable, message } = ERROR_TABLE[code];
+    const said = reason === 'key-mismatch' ? 'The host operator must check the key that protects authenticators. Nothing was changed.' : message;
+    return { status, headers: HEADERS, json: { error: { code, message: said, retryable, traceId: 'ux', ...(reason === undefined ? {} : { details: { reason } }) } } };
+  };
+  const answers = [failed('AUDIT_UNAVAILABLE'), failed('CONFLICT', 'key-mismatch'), undefined];
+  let sent = 0;
+  await context.route((url) => url.pathname.endsWith('/reset-password'), (route) => {
+    const answer = answers[sent];
+    sent += 1;
+    return answer === undefined ? route.abort() : route.fulfill(answer);
+  });
+  await page.goto('/admin/users');
+  const shot = async (name: string) => {
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}-${page.viewportSize()?.width}.png` });
+  };
+  const button = page.getByRole('button', { name: 'Actions for Jordan Pike' });
+  const ask = async () => {
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
+    await page.keyboard.press('Enter');
+  };
+  await expect(page.getByText('Locked', { exact: true })).toBeVisible();
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Issue password-reset link' })).toBeFocused();
+  await shot('46-menu-locked');
+  await page.keyboard.press('Escape');
+
+  const dialog = page.getByRole('dialog', { name: 'Issue a password-reset link?' });
+  await ask();
+  await dialog.getByRole('button', { name: 'Issue link' }).press('Enter');
+  await expect(dialog).toContainText('The record of this could not be kept, so nothing was done.');
+  await expectInsideViewport(page, { dialog });
+  await shot('link-not-recorded');
+  await dialog.getByRole('button', { name: 'Retry' }).press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'The host operator must check the key' })).toBeVisible();
+  await shot('link-key-mismatch');
+
+  await ask();
+  await dialog.getByRole('button', { name: 'Issue link' }).press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Whether a password-reset link was made for Jordan Pike is not known here.')).toBeVisible();
+  await shot('link-answer-lost');
+  expect(sent).toBe(3);
+});
