@@ -24,5 +24,28 @@ export const adminTeamsResponseSchema = z.strictObject({
   nextCursor: z.string().min(1).nullable(),
 });
 
+export const adminTeamMemberSchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string().nullable(),
+  /** The name a local account signs in with; null where people sign in through the provider. */
+  signInName: z.string().nullable(),
+  role: z.enum(['administrator', 'investigator', 'viewer']).nullable(),
+  status: z.enum(['active', 'disabled']),
+  /** Whether an active local account is locked out of sign-in now. */
+  locked: z.boolean(),
+  /** The last sign-in whose token named the group of this team; null for a team made in the application. */
+  syncedAt: z.iso.datetime().nullable(),
+});
+
+export const adminTeamMembersResponseSchema = z.strictObject({
+  mode: z.enum(['user_based', 'sso']),
+  items: z.array(adminTeamMemberSchema).max(ADMIN_TEAMS_MAX_LIMIT),
+  total: z.strictObject({ value: z.number().int().nonnegative(), quality: z.literal('exact'), scope: z.literal('members') }),
+  nextCursor: z.string().min(1).nullable(),
+});
+
 export type AdminTeam = z.infer<typeof adminTeamSchema>;
+export type AdminTeamMember = z.infer<typeof adminTeamMemberSchema>;
+export type AdminTeamMembersResponse = z.infer<typeof adminTeamMembersResponseSchema>;
 export type AdminTeamsResponse = z.infer<typeof adminTeamsResponseSchema>;

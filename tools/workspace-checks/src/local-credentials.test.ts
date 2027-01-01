@@ -17,8 +17,8 @@ describe('the secrets of local accounts', () => {
     expect(identity).toBeDefined();
     const others = workspacePackageDirs().filter((directory) => directory !== identity);
 
-    // the register of stored results names every table and reads none
-    const naming = others.flatMap(sourcesOf).filter((path) => !path.endsWith(join('architecture', 'stored-results-register.ts')) && readFileSync(path, 'utf8').includes('local_credentials'));
+    // the register of stored results names every table and reads none; the check of the team tables holds the identity package's statements to compare, and runs none
+    const naming = others.flatMap(sourcesOf).filter((path) => !path.endsWith(join('architecture', 'stored-results-register.ts')) && !path.endsWith(join('architecture', 'team-tables.ts')) && readFileSync(path, 'utf8').includes('local_credentials'));
 
     expect(naming.map((path) => relative(join(identity ?? '', '../..'), path))).toEqual([]);
   });

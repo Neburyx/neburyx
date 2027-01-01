@@ -79,7 +79,7 @@ import { readSavedLimits } from './mapping/limits.js';
 import { ADMIN_LIMITS_PATH, registerAdminLimits } from './registry/admin-limits.js';
 import { adminPage } from './registry/admin-page.js';
 import { userDirectoryPage } from './directory/user-directory.js';
-import { teamPage } from './directory/teams.js';
+import { teamMembersPage, teamPage } from './directory/teams.js';
 import { adminOverview } from './overview/admin-overview.js';
 import { saveRole, saveStatus, transferInvestigations } from './directory/account-changes.js';
 import { personGrants, savePersonGrants } from './directory/person-grants.js';
@@ -445,7 +445,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     reply.header(TRACE_HEADER, request.id);
     identity?.setHeaders(request, reply);
     // set before the person is resolved, so a refusal says it too
-    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/overview' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === '/v1/admin/teams' || request.routeOptions.url === '/v1/admin/invites' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants' || request.routeOptions.url === '/v1/admin/users/:id/role' || request.routeOptions.url === '/v1/admin/users/:id/disable' || request.routeOptions.url === '/v1/admin/users/:id/enable' || request.routeOptions.url === '/v1/admin/users/:id/reset-password' || request.routeOptions.url === '/v1/admin/users/:id/reset-mfa' || request.routeOptions.url === '/v1/admin/users/:id/transfer-investigations') reply.header('Cache-Control', 'no-store');
+    if (request.routeOptions.config.signIn === true || request.routeOptions.url === '/v1/admin/sources' || request.routeOptions.url === '/v1/admin/audit' || request.routeOptions.url === '/v1/admin/overview' || request.routeOptions.url === '/v1/admin/users' || request.routeOptions.url === '/v1/admin/teams' || request.routeOptions.url === '/v1/admin/teams/:id/members' || request.routeOptions.url === '/v1/admin/invites' || request.routeOptions.url === ADMIN_LIMITS_PATH || request.routeOptions.url === ADMIN_AI_DATA_URL || request.routeOptions.url === ADMIN_AI_CONNECTION_TEST_URL || request.routeOptions.url?.startsWith(ADMIN_SETTINGS_URL) === true || request.routeOptions.url === '/v1/admin/users/:id/grants' || request.routeOptions.url === '/v1/admin/users/:id/role' || request.routeOptions.url === '/v1/admin/users/:id/disable' || request.routeOptions.url === '/v1/admin/users/:id/enable' || request.routeOptions.url === '/v1/admin/users/:id/reset-password' || request.routeOptions.url === '/v1/admin/users/:id/reset-mfa' || request.routeOptions.url === '/v1/admin/users/:id/transfer-investigations') reply.header('Cache-Control', 'no-store');
     reply.raw.once('close', () => {
       const aborted = !reply.raw.writableFinished;
       if (aborted) controllerOf(request).abort();
@@ -842,7 +842,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return adminOverview({ directory: options.identity?.userDirectory, store: options.store, mapping, policy: seams.policy, declaredTypesOf: options.declaredTypesOf, audit: readAuditOf(seams), logger: options.logger, clock: Date.now }, { principal, traceId: request.id, confirm: beforeWriteOf(request) });
   });
 
-  app.get('/v1/admin/teams', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+  /** The caller and what a read of the teams needs, for a signed-in Administrator only. */
+  const teamsReaderOf = async (request: FastifyRequest) => {
     const principal = principalOf(request);
     const seams = options.seams ?? communitySeams();
     const action = 'access.denied';
@@ -852,7 +853,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       throw new AppError('ACCESS_DENIED');
     }
     await requireAdministrator({ policy: seams.policy, refusalAudit: seams.audit, logger: options.logger }, { principal, traceId: request.id, action });
-    return teamPage({ teams: options.identity?.consoleTeams, cursors: listCursors, markKey: referenceKeys.filterHash, audit: readAuditOf(seams), logger: options.logger }, { principal, traceId: request.id, query: request.query });
+    return { deps: { teams: options.identity?.consoleTeams, cursors: listCursors, markKey: referenceKeys.filterHash, audit: readAuditOf(seams), logger: options.logger }, ask: { principal, traceId: request.id, query: request.query } };
+  };
+  app.get('/v1/admin/teams', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const { deps, ask } = await teamsReaderOf(request);
+    return teamPage(deps, ask);
+  });
+  app.get<{ Params: { id: string } }>('/v1/admin/teams/:id/members', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
+    const { deps, ask } = await teamsReaderOf(request);
+    return teamMembersPage(deps, { ...ask, teamId: request.params.id });
   });
 
   app.get('/v1/admin/users', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {

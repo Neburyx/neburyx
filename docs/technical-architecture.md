@@ -2492,6 +2492,7 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 |---|---|---|---|---|
 | GET | `/v1/admin/sources` | The sources the Administrator may read, at most 25 a page | `principal` | Administrators only (`ACCESS_DENIED`); paged by a continuation bound to the person and their source access |
 | GET | `/v1/admin/teams` | The teams of this deployment, each with its number of members | `principal` | Administrators only; paged; the list is audited before it is answered (`team.list`) |
+| GET | `/v1/admin/teams/{id}/members` | The people in one team: name, sign-in name or email, role and status | `principal` | Administrators only; paged; audited before it is answered (`team.members.read`) |
 | GET | `/v1/admin/users` | The accounts of this deployment, with their exact number | `principal` | Administrators only; paged; the list is audited before it is answered (`user.list`) |
 | POST | `/v1/admin/users` | Invite a person, and the one-time link | `principal` | Administrators only, in user-based mode; the invite and its event (`user.invite`) are stored together; the link is answered once and never stored |
 | GET | `/v1/admin/invites` | The invites of the last 30 days, with the exact number still open | `principal` | Administrators only, in user-based mode; paged; audited before it is answered (`user.invite.list`); no link, token or hash |

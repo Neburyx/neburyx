@@ -25,7 +25,7 @@ import type { PresetTemplate } from './mapping.js';
 import type { PatternDefinition } from './pattern.js';
 import type { MeResponse } from './me.js';
 import type { PolicyContext, PolicyProvider, ResolvedPrincipal } from './policy.js';
-import type { AdminTeam } from './admin-teams.js';
+import type { AdminTeam, AdminTeamMember } from './admin-teams.js';
 
 /** What a list route binds a cursor to; a request that differs in any member cannot use the cursor. `source` is null for a list that is not scoped to one source. */
 export interface ExtensionCursorBinding {
@@ -1050,8 +1050,25 @@ export interface TeamListRead {
   readonly anchorName?: string | undefined;
 }
 
+export interface TeamMembersRequest {
+  readonly teamId: string;
+  /** The person the page starts after. */
+  readonly after: string | undefined;
+  readonly limit: number;
+}
+
+export interface TeamMembersRead {
+  readonly mode: 'user_based' | 'sso';
+  readonly total: number;
+  readonly members: readonly AdminTeamMember[];
+  /** The name the person named by `after` has now; absent when they are no longer a member, and then there are no members. */
+  readonly anchorName?: string | undefined;
+}
+
 export interface ConsoleTeams {
   readonly list: (request: TeamListRequest) => Promise<TeamListRead>;
+  /** Undefined where this mode has no team with that id. */
+  readonly members: (request: TeamMembersRequest) => Promise<TeamMembersRead | undefined>;
 }
 
 export interface ProfileExtension {

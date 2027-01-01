@@ -8,6 +8,7 @@ import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { AdminTabs, type AdminViews } from './admin-tabs.js';
+import { TeamMembers } from './team-members.js';
 import { TEAMS_COPY } from './teams-copy.js';
 import { USERS_COPY } from './users-copy.js';
 import './admin-users.css';
@@ -18,18 +19,29 @@ function shownDate(at: string | null, withTime: boolean) {
   return <time dateTime={at}>{withTime ? `${date} ${time?.slice(0, 5)} UTC` : date}</time>;
 }
 
-function Row({ team, sso }: { readonly team: AdminTeam; readonly sso: boolean }) {
+interface RowProps {
+  readonly team: AdminTeam;
+  readonly sso: boolean;
+  readonly onMembers: (team: AdminTeam, opener: HTMLButtonElement) => void;
+}
+
+function Row({ team, sso, onMembers }: RowProps) {
   return (
     <tr>
       <th scope="row">{team.name}</th>
       <td>{team.memberCount}</td>
       <td>{shownDate(sso ? team.syncedAt : team.createdAt, sso)}</td>
       {sso ? <td className="admin-team-readonly">{TEAMS_COPY.readOnly}</td> : null}
+      <td>
+        <button type="button" className="admin-row-action" aria-label={`${TEAMS_COPY.members.title} ${team.name}`} onClick={(event) => onMembers(team, event.currentTarget)}>
+          {TEAMS_COPY.members.open}
+        </button>
+      </td>
     </tr>
   );
 }
 
-function Table({ answer }: { readonly answer: AdminTeamsResponse }) {
+function Table({ answer, onMembers }: { readonly answer: AdminTeamsResponse; readonly onMembers: RowProps['onMembers'] }) {
   const sso = answer.mode === 'sso';
   const copy = sso ? TEAMS_COPY.sso : TEAMS_COPY.local;
   return (
@@ -39,10 +51,11 @@ function Table({ answer }: { readonly answer: AdminTeamsResponse }) {
           <tr>
             {copy.columns.map((column) => <th key={column} scope="col">{column}</th>)}
             {sso ? <th scope="col" aria-label={TEAMS_COPY.readOnly} /> : null}
+            <th scope="col">{TEAMS_COPY.actions}</th>
           </tr>
         </thead>
         <tbody>
-          {answer.items.map((team) => <Row key={team.id} team={team} sso={sso} />)}
+          {answer.items.map((team) => <Row key={team.id} team={team} sso={sso} onMembers={onMembers} />)}
         </tbody>
       </table>
     </section>
@@ -76,6 +89,23 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
   useEffect(() => {
     if (total !== undefined) onTotal(total);
   }, [total, onTotal]);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState<AdminTeam>();
+  const [gone, setGone] = useState(false);
+  const openMembers = useCallback((team: AdminTeam, button: HTMLButtonElement) => {
+    opener.current = button;
+    setGone(false);
+    setOpen(team);
+  }, []);
+  const closeMembers = () => {
+    setOpen(undefined);
+    opener.current?.focus();
+  };
+  const onGone = useCallback(() => {
+    setOpen(undefined);
+    setGone(true);
+    reload();
+  }, [reload]);
   const focused = useRef(false);
   useEffect(() => {
     if (!paged || focused.current || answer === undefined) return;
@@ -120,11 +150,12 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
         </button>
       </div>
       {failure === undefined ? null : <FailureBox failure={failure} prefix={TEAMS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.teams, run: reload }} />}
+      {gone ? <p role="alert">{TEAMS_COPY.teamGone}</p> : null}
       {state.phase === 'loading' ? <p role="status">{answer === undefined ? TEAMS_COPY.loading : USERS_COPY.refreshing}</p> : null}
       {answer === undefined ? null : (
         <>
           {answer.mode === 'sso' ? <p className="admin-team-banner">{TEAMS_COPY.sso.line}</p> : null}
-          {answer.total.value === 0 ? <p>{answer.mode === 'sso' ? TEAMS_COPY.sso.none : TEAMS_COPY.local.none}</p> : <Table answer={answer} />}
+          {answer.total.value === 0 ? <p>{answer.mode === 'sso' ? TEAMS_COPY.sso.none : TEAMS_COPY.local.none}</p> : <Table answer={answer} onMembers={openMembers} />}
           {answer.mode === 'sso' ? null : <p className="admin-user-line">{TEAMS_COPY.local.line}</p>}
         </>
       )}
@@ -142,6 +173,7 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
           )}
         </nav>
       )}
+      {open === undefined || answer === undefined ? null : <TeamMembers key={open.id} team={open} onClose={closeMembers} onGone={onGone} />}
     </div>
   );
 }

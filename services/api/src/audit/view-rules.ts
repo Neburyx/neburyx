@@ -170,6 +170,7 @@ export const INVESTIGATION_IDS = {
   'user.recovery_link.revoke': 'none',
   'user.grants.read': 'none',
   'team.list': 'none',
+  'team.members.read': 'none',
   'user.list': 'none',
   'user.password.change': 'none',
   'user.password_reset': 'none',
@@ -196,6 +197,7 @@ export const SOURCELESS_ACTIONS: readonly string[] = [
   'user.invite.list',
   'user.list',
   'team.list',
+  'team.members.read',
   'admin.overview.read',
   'assistant.thread.listed',
   'assistant.thread.removed',
@@ -237,6 +239,7 @@ export const SOURCELESS_ACTIONS: readonly string[] = [
 export const RESOURCE_TYPES: Readonly<Record<string, 'shown' | 'mapping' | 'none'>> = {
   user: 'shown',
   user_invite: 'shown',
+  team: 'shown',
   'audit.export.create': 'none',
   view: 'shown',
   pattern: 'shown',

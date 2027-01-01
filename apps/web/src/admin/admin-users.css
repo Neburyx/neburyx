@@ -414,3 +414,30 @@
 .admin-team-table :is(th, td):not(:first-child) {
   white-space: nowrap;
 }
+
+.admin-row-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.team-members > ul,
+.team-members > p {
+  margin-top: var(--space-20);
+}
+
+.team-members li p {
+  margin: 0;
+}
+
+.team-members .admin-users-pages {
+  margin-top: var(--space-20);
+}
+
+
+.team-members > ul {
+  gap: var(--space-20);
+}

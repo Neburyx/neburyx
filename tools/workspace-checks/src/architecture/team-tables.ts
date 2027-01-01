@@ -46,6 +46,33 @@ const TEAM_STORE_STATEMENTS: readonly string[] = [
         LIMIT $4
      ) AS page ON true
     ORDER BY page.name, page.id`,
+  `WITH team AS (
+     SELECT t.id FROM teams t WHERE t.id = $3::uuid AND t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
+   ), listed AS (
+     SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, m.synced_at,
+            CASE WHEN $1::text = 'user_based' THEN u.login_name END AS sign_in_name,
+            $1::text = 'user_based' AND u.status = 'active' AND COALESCE(c.locked_until > now(), false) AS locked
+       FROM team
+       JOIN team_members m ON m.team_id = team.id
+       JOIN users u ON u.id = m.user_id
+       LEFT JOIN local_credentials c ON c.user_id = u.id
+      WHERE (u.issuer, u.subject) <> ('local', 'local')
+        AND (($1::text = 'user_based' AND u.issuer = 'local' AND NOT u.break_glass)
+          OR ($1::text = 'sso' AND (u.issuer = $2 OR u.break_glass)))
+   ), anchor AS (
+     SELECT break_glass, display_name, id FROM listed WHERE id = $4::uuid
+   )
+   SELECT counted.total, counted.anchor_name, page.id, page.display_name, page.email, page.sign_in_name, page.role, page.status, page.locked, page.synced_at
+     FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
+                  (SELECT display_name FROM anchor) AS anchor_name
+             FROM team) AS counted
+     LEFT JOIN LATERAL (
+       SELECT * FROM listed l
+        WHERE $4::uuid IS NULL OR (l.break_glass, l.display_name, l.id) > (SELECT break_glass, display_name, id FROM anchor)
+        ORDER BY l.break_glass, l.display_name, l.id
+        LIMIT $5
+     ) AS page ON true
+    ORDER BY page.break_glass, page.display_name, page.id`,
 ];
 
 /** What the store may not name or do: it shows people in teams and changes teams, never what anyone may read. */

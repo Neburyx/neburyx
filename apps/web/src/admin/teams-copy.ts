@@ -8,6 +8,18 @@ export const TEAMS_COPY = {
   local: { columns: ['Team', 'Members', 'Created (UTC)'], line: 'A team is only a group of people. It grants no access to data.', none: 'No teams yet.' },
   sso: { columns: ['Team (group)', 'Members', 'Last synced at sign-in (UTC)'], line: 'Teams come from the groups in your identity provider. They are read-only here and refresh when each person signs in.', none: 'No teams yet. A team appears when someone in its group signs in.' },
   readOnly: 'Read-only',
+  actions: 'Actions',
+  teamGone: 'That team is gone. The list was read again.',
+  members: {
+    open: 'Members',
+    title: 'Members of',
+    close: 'Close members',
+    loading: 'Loading members',
+    none: 'This team has no members.',
+    listChanged: 'The list of members changed. Start it again to see it as it is now.',
+    pages: 'Pages of members',
+    named: 'Group named at sign-in',
+  },
   noDate: '—',
   /** The page's own line and tag while the teams of single sign-on are shown. */
   ssoPageLine: 'Roles come from your identity provider. Teams are read-only copies of its groups.',

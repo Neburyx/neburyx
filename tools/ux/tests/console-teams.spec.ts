@@ -23,6 +23,9 @@ for (const mode of ['user_based', 'sso'] as const) {
         const principal = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'administrator' };
         await route.fulfill({ headers: { 'content-type': 'application/json', ...HEADERS }, body: JSON.stringify({ ...body, principal, capabilities: ['explore', 'save', 'export'], sources: withAccess(body.sources), edition: 'enterprise', identityMode: 'sso' }) });
       });
+    const person = (number: number, name: string, role: string, status: string, signInName: string) => ({ id: id(number), name, email: mode === 'sso' ? `${signInName}@example.test` : null, signInName: mode === 'sso' ? null : signInName, role, status, locked: false, syncedAt: mode === 'sso' ? '2026-10-30T10:24:00.000Z' : null });
+    const members = [person(11, 'Avery Quinn', 'administrator', 'active', 'avery.quinn'), person(12, 'Maya Chen', 'investigator', 'active', 'maya.chen'), person(13, 'Taylor Reed', 'viewer', 'disabled', 'taylor.reed')];
+    await context.route((url) => url.pathname === `/v1/admin/teams/${id(1)}/members`, (route) => route.fulfill({ headers: HEADERS, json: { mode, items: members, total: { value: 3, quality: 'exact', scope: 'members' }, nextCursor: null } }));
     await context.route((url) => url.pathname === '/v1/admin/teams', (route) => route.fulfill({ headers: HEADERS, json: { mode, items, total: { value: 3, quality: 'exact', scope: 'teams' }, nextCursor: null } }));
     await page.goto('/admin/users');
     const tab = page.getByRole('button', { name: /^Teams/ });
@@ -40,5 +43,19 @@ for (const mode of ['user_based', 'sso'] as const) {
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/teams-${mode}-${info.project.name}-${page.viewportSize()?.width}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect(await table.evaluate((element) => element.getBoundingClientRect().right <= document.documentElement.clientWidth)).toBe(true);
+
+    const open = page.getByRole('button', { name: 'Members of Fraud Ops' });
+    await open.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.getByRole('complementary', { name: 'Members of Fraud Ops' });
+    await expect(panel.getByRole('listitem')).toHaveCount(3);
+    await expect(panel.getByRole('heading')).toBeFocused();
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/members-${mode}-${info.project.name}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    // the table keeps clear of the panel: its own box scrolls where it has no room
+    expect(await page.locator('.admin-user-list').evaluate((element) => element.getBoundingClientRect().right <= (document.querySelector('.side-panel')?.getBoundingClientRect().left ?? 0))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(open).toBeFocused();
   });
 }

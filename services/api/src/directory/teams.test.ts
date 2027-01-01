@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { adminTeamsResponseSchema, type AdminTeam, type ProfileExtension } from '@neburyx/contracts';
+import { adminTeamMembersResponseSchema, adminTeamsResponseSchema, type AdminTeam, type AdminTeamMember, type ProfileExtension } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -15,6 +15,8 @@ import { makeWebRoot } from '../testing/web-root.js';
 const id = (n: number): string => `0192f000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const team = (n: number, name: string, over: Partial<AdminTeam> = {}): AdminTeam => ({ id: id(n), name, memberCount: n, createdAt: '2026-08-12T00:00:00.000Z', syncedAt: null, ...over });
 
+const member = (n: number, name: string): AdminTeamMember => ({ id: id(100 + n), name, email: null, signInName: `person-${n}`, role: 'viewer', status: 'active', locked: false, syncedAt: null });
+
 const ADMIN: Principal = { ...LOCAL_IDENTITY.principal, id: id(900), role: 'administrator', grantsVersion: 1, grants: [] };
 
 const closers: (() => Promise<void>)[] = [];
@@ -25,6 +27,8 @@ afterEach(async () => {
 interface World {
   /** The teams in list order; a test changes them between requests. */
   teams: AdminTeam[];
+  /** The people of every listed team, in list order. */
+  members: AdminTeamMember[];
   person: Principal | undefined;
   auditDown: boolean;
   mode?: 'user_based' | 'sso' | 'none';
@@ -41,6 +45,13 @@ async function started(world: World) {
       const at = request.after === undefined ? 0 : world.teams.findIndex((each) => each.id === request.after) + 1;
       const anchorName = request.after === undefined ? undefined : world.teams[at - 1]?.name;
       return { mode: 'user_based', total: world.teams.length, teams: request.after !== undefined && anchorName === undefined ? [] : world.teams.slice(at, at + request.limit), ...(anchorName === undefined ? {} : { anchorName }) };
+    },
+    members: async (request) => {
+      calls.push(request);
+      if (!world.teams.some((each) => each.id === request.teamId)) return undefined;
+      const at = request.after === undefined ? 0 : world.members.findIndex((each) => each.id === request.after) + 1;
+      const anchorName = request.after === undefined ? undefined : world.members[at - 1]?.name;
+      return { mode: 'user_based', total: world.members.length, members: request.after !== undefined && anchorName === undefined ? [] : world.members.slice(at, at + request.limit), ...(anchorName === undefined ? {} : { anchorName }) };
     },
   });
   const guard = sessionGuard();
@@ -67,7 +78,7 @@ async function started(world: World) {
   return { get, calls, events };
 }
 
-const world = (over: Partial<World> = {}): World => ({ teams: [team(1, 'Claims review'), team(2, 'Fraud Ops', { createdAt: null }), team(3, 'SIU case team')], person: ADMIN, auditDown: false, now: 1_000_000, ...over });
+const world = (over: Partial<World> = {}): World => ({ members: [member(1, 'Avery Quinn'), member(2, 'Maya Chen'), member(3, 'Taylor Reed')], teams: [team(1, 'Claims review'), team(2, 'Fraud Ops', { createdAt: null }), team(3, 'SIU case team')], person: ADMIN, auditDown: false, now: 1_000_000, ...over });
 
 describe('the list of teams', () => {
   it('answers a signed-in Administrator with the teams, their exact number and one event that names no team', async () => {
@@ -144,6 +155,69 @@ describe('the list of teams', () => {
   it('refuses a request with no session', async () => {
     const { get, calls } = await started(world({ person: undefined }));
     expect((await get()).statusCode).toBe(401);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('the people of a team', () => {
+  const list = (team: string, query = '') => `/${team}/members${query}`;
+
+  it('answers them with their exact number and one event that names the team by id alone', async () => {
+    const { get, events } = await started(world());
+    const answer = await get(list(id(2)));
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(answer.headers['cache-control']).toBe('no-store');
+    const page = adminTeamMembersResponseSchema.parse(answer.json());
+    expect(page.items.map(({ name }) => name)).toEqual(['Avery Quinn', 'Maya Chen', 'Taylor Reed']);
+    expect(page).toMatchObject({ total: { value: 3, quality: 'exact', scope: 'members' }, nextCursor: null });
+    expect(events).toEqual([{ actorId: ADMIN.id, actorRole: 'administrator', action: 'team.members.read', result: 'success', resourceType: 'team', resourceRef: id(2), traceId: expect.any(String) }]);
+  });
+
+  it('follows its own cursor, which is of one team and holds no name', async () => {
+    const { get } = await started(world());
+    const first = adminTeamMembersResponseSchema.parse((await get(list(id(2), '?limit=2'))).json());
+    const cursor = encodeURIComponent(first.nextCursor ?? '');
+    expect(first.nextCursor).not.toContain('Maya');
+    expect(adminTeamMembersResponseSchema.parse((await get(list(id(2), `?cursor=${cursor}`))).json()).items.map(({ name }) => name)).toEqual(['Taylor Reed']);
+    expect((await get(list(id(3), `?cursor=${cursor}`))).json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
+  });
+
+  it.each([
+    ['renamed', (members: AdminTeamMember[]) => members.map((each) => (each.id === id(102) ? { ...each, name: 'Zed' } : each))],
+    ['taken out', (members: AdminTeamMember[]) => members.filter((each) => each.id !== id(102))],
+  ])('invalidates a cursor whose last person was %s', async (_, change) => {
+    const state = world();
+    const { get } = await started(state);
+    const first = adminTeamMembersResponseSchema.parse((await get(list(id(2), '?limit=2'))).json());
+    state.members = change(state.members);
+    expect((await get(list(id(2), `?cursor=${encodeURIComponent(first.nextCursor ?? '')}`))).json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
+  });
+
+  it.each([id(77), 'not-an-id'])('answers NOT_FOUND for the team %s and stores no event of a read', async (team) => {
+    const { get, events } = await started(world());
+    expect((await get(list(team))).json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    expect(events).not.toContainEqual(expect.objectContaining({ action: 'team.members.read' }));
+  });
+
+  it('releases no member when the event cannot be written', async () => {
+    const { get } = await started(world({ auditDown: true }));
+    const answer = await get(list(id(2)));
+    expect(answer.statusCode, answer.body).toBe(503);
+    expect(answer.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(answer.body).not.toMatch(/items|Avery|total/);
+  });
+
+  it('refuses a limit above 100 and reads nobody', async () => {
+    const { get, calls } = await started(world());
+    expect((await get(list(id(2), '?limit=101'))).json()).toMatchObject({ error: { code: 'QUERY_BUDGET_EXCEEDED' } });
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses a person who is not an Administrator and reads nobody', async () => {
+    const { get, calls } = await started(world({ person: { ...ADMIN, role: 'viewer' } }));
+    const answer = await get(list(id(2)));
+    expect(answer.statusCode, answer.body).toBe(403);
+    expect(answer.body).not.toContain('Avery');
     expect(calls).toEqual([]);
   });
 });

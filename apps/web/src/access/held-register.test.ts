@@ -167,6 +167,7 @@ const APP = [
   'listOwnedViews',
   'getAdminUsers',
   'getAdminTeams',
+  'getAdminTeamMembers',
   'getAdminUserGrants',
   'putAdminUserGrants',
   'putAdminUserRole',

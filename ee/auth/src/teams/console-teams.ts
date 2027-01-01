@@ -1,4 +1,4 @@
-import type { ConsoleTeams, TeamListRead, TeamListRequest } from '@neburyx/contracts';
+import type { ConsoleTeams, TeamListRead, TeamListRequest, TeamMembersRead, TeamMembersRequest } from '@neburyx/contracts';
 import type pg from 'pg';
 
 interface Row {
@@ -45,7 +45,59 @@ async function list(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | 
   return { mode, total: first.total, teams, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
 }
 
+interface MemberRow {
+  total: number;
+  anchor_name: string | null;
+  id: string | null;
+  display_name: string;
+  email: string | null;
+  sign_in_name: string | null;
+  role: 'administrator' | 'investigator' | 'viewer' | null;
+  status: 'active' | 'disabled';
+  locked: boolean;
+  synced_at: Date | null;
+}
+
+// The people of a team are those its count in the list above covers, in the order of the Users page. No row at all says there is no such team.
+async function members(pool: pg.Pool, mode: 'user_based' | 'sso', issuer: string | undefined, { teamId, after, limit }: TeamMembersRequest): Promise<TeamMembersRead | undefined> {
+  const answer = await pool.query<MemberRow>(
+    `WITH team AS (
+       SELECT t.id FROM teams t WHERE t.id = $3::uuid AND t.origin = CASE WHEN $1::text = 'sso' THEN 'sso' ELSE 'local' END
+     ), listed AS (
+       SELECT u.id, u.display_name, u.email, u.role, u.status, u.break_glass, m.synced_at,
+              CASE WHEN $1::text = 'user_based' THEN u.login_name END AS sign_in_name,
+              $1::text = 'user_based' AND u.status = 'active' AND COALESCE(c.locked_until > now(), false) AS locked
+         FROM team
+         JOIN team_members m ON m.team_id = team.id
+         JOIN users u ON u.id = m.user_id
+         LEFT JOIN local_credentials c ON c.user_id = u.id
+        WHERE (u.issuer, u.subject) <> ('local', 'local')
+          AND (($1::text = 'user_based' AND u.issuer = 'local' AND NOT u.break_glass)
+            OR ($1::text = 'sso' AND (u.issuer = $2 OR u.break_glass)))
+     ), anchor AS (
+       SELECT break_glass, display_name, id FROM listed WHERE id = $4::uuid
+     )
+     SELECT counted.total, counted.anchor_name, page.id, page.display_name, page.email, page.sign_in_name, page.role, page.status, page.locked, page.synced_at
+       FROM (SELECT (SELECT COUNT(*) FROM listed)::integer AS total,
+                    (SELECT display_name FROM anchor) AS anchor_name
+               FROM team) AS counted
+       LEFT JOIN LATERAL (
+         SELECT * FROM listed l
+          WHERE $4::uuid IS NULL OR (l.break_glass, l.display_name, l.id) > (SELECT break_glass, display_name, id FROM anchor)
+          ORDER BY l.break_glass, l.display_name, l.id
+          LIMIT $5
+       ) AS page ON true
+      ORDER BY page.break_glass, page.display_name, page.id`,
+    [mode, issuer ?? null, teamId, after ?? null, limit],
+  );
+  const [first] = answer.rows;
+  if (first === undefined) return undefined;
+  const sso = mode === 'sso';
+  const listed = answer.rows.flatMap((row) => (row.id === null ? [] : [{ id: row.id, name: row.display_name, email: row.email, signInName: row.sign_in_name, role: row.role, status: row.status, locked: row.locked, syncedAt: sso ? (row.synced_at?.toISOString() ?? null) : null }]));
+  return { mode, total: first.total, members: listed, ...(first.anchor_name === null ? {} : { anchorName: first.anchor_name }) };
+}
+
 /** The teams as the console reads them. A team gives no access, so nothing that decides one may use this. */
 export function createConsoleTeams({ pool, mode, issuer }: { readonly pool: pg.Pool; readonly mode: 'user_based' | 'sso'; readonly issuer: string | undefined }): ConsoleTeams {
-  return { list: (request) => list(pool, mode, issuer, request) };
+  return { list: (request) => list(pool, mode, issuer, request), members: (request) => members(pool, mode, issuer, request) };
 }

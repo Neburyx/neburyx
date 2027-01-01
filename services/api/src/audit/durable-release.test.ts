@@ -169,6 +169,7 @@ const ELSEWHERE: Readonly<Record<string, { readonly file: string; readonly title
   'GET /v1/admin/sources': { file: '../registry/admin-sources.test.ts', title: 'withholds every source and detail with %s' },
   'GET /v1/admin/overview': { file: '../overview/admin-overview.test.ts', title: 'releases no number when the event cannot be written' },
   'GET /v1/admin/teams': { file: '../directory/teams.test.ts', title: 'releases no team when the event cannot be written' },
+  'GET /v1/admin/teams/:id/members': { file: '../directory/teams.test.ts', title: 'releases no member when the event cannot be written' },
   'GET /v1/admin/users': { file: '../directory/user-directory.test.ts', title: 'releases no account when the event cannot be written' },
   'GET /v1/admin/invites': { file: '../directory/invites.test.ts', title: 'releases no invite when the event cannot be written' },
   'GET /v1/admin/policies/limits': { file: '../registry/admin-limits.test.ts', title: 'holds no limit when its event cannot be stored' },

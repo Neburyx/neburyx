@@ -1,4 +1,4 @@
-import { adminTeamsResponseSchema, type AdminTeamsResponse } from '@neburyx/contracts';
+import { adminTeamMembersResponseSchema, adminTeamsResponseSchema, type AdminTeamsResponse } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { MODES, useInstallations } from '../testing/installation.js';
 
@@ -82,5 +82,49 @@ describe('the list of teams', () => {
       expect(refused.body).not.toContain('items');
     }
     expect((await site.call(undefined, page())).statusCode).toBe(401);
+  });
+});
+
+describe('the people of a team', () => {
+  it.each(MODES)('lists, in %s, the people its count covers, and no team of the other mode', async (mode) => {
+    const site = await install(mode);
+    const { person, own } = await administrator(site);
+    const sso = mode === 'sso';
+    const make = (n: number, ofSso: boolean) => site.sql('INSERT INTO teams (id, origin, external_group_id, name) VALUES ($1, $2, $3, $4)', [team(n), ofSso ? 'sso' : 'local', ofSso ? `group-${n}` : null, `Team ${n}`]);
+    await make(1, sso);
+    await make(3, !sso);
+    const add = async (n: number, issuer: string, status: string) => {
+      await site.sql('INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, $2, $3, $4, $5, $6)', [account(n), issuer, `member-${n}`, `Member ${n}`, 'viewer', status]);
+      await site.sql('INSERT INTO team_members (team_id, user_id, synced_at) VALUES ($1, $2, $3)', [team(1), account(n), sso ? '2026-10-30T10:24:00Z' : null]);
+    };
+    await add(2, own, 'disabled');
+    await add(1, own, 'active');
+    await add(3, 'https://another-provider.example', 'active');
+    const [workspace] = await site.sql("SELECT id FROM users WHERE issuer = 'local' AND subject = 'local'");
+    await site.sql('INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)', [team(1), workspace?.['id']]);
+
+    const members = async (query = '', of = 1) => site.call(person, { method: 'GET', url: `/v1/admin/teams/${team(of)}/members${query}` });
+    const answer = await members();
+    expect(answer.statusCode, answer.body).toBe(200);
+    const all = adminTeamMembersResponseSchema.parse(answer.json());
+    expect(all.items.map(({ name, status }) => [name, status])).toEqual([['Member 1', 'active'], ['Member 2', 'disabled']]);
+    expect(all.total.value).toBe((await read(site, person)).items[0]?.memberCount);
+    expect(all.items.map(({ syncedAt }) => syncedAt)).toEqual(sso ? ['2026-10-30T10:24:00.000Z', '2026-10-30T10:24:00.000Z'] : [null, null]);
+
+    const first = adminTeamMembersResponseSchema.parse((await members('?limit=1')).json());
+    const rest = adminTeamMembersResponseSchema.parse((await members(`?limit=1&cursor=${first.nextCursor}`)).json());
+    expect(rest.items.map(({ id }) => id)).toEqual([account(2)]);
+    await site.sql('DELETE FROM team_members WHERE user_id = $1', [account(1)]);
+    expect((await members(`?limit=1&cursor=${first.nextCursor}`)).json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
+
+    expect((await members('', 3)).statusCode).toBe(404);
+    const events = await site.sql("SELECT * FROM audit_events WHERE action = 'team.members.read' AND actor_id = $1", [person.userId]);
+    expect(events).toHaveLength(3);
+    expect(events.map((event) => event['resource_ref'])).toEqual([team(1), team(1), team(1)]);
+    expect(JSON.stringify(events)).not.toMatch(/Member|Team 1|group-1/);
+
+    await site.sql("UPDATE users SET role = 'viewer' WHERE id = $1", [person.userId]);
+    expect((await members()).statusCode).toBe(403);
+    expect((await site.call(undefined, { method: 'GET', url: `/v1/admin/teams/${team(1)}/members` })).statusCode).toBe(401);
   });
 });
