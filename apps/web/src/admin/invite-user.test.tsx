@@ -129,7 +129,7 @@ describe('inviting a person', () => {
 
   it.each(['Users', 'Pending invites'])('brings back no row of %s that a change of access removed while the dialog was open', async (list) => {
     const changed = { ok: false, failure: { code: 'CONFLICT', message: 'Your access changed.', retryable: false, traceId: 't', details: { reason: 'read-access-changed' } } } as const;
-    const person = { id: '0192f000-0000-7000-8000-000000000002', name: 'Old Person', email: 'old.person@example.test', role: 'viewer', status: 'active', lastActiveAt: null, signInName: 'old.person', locked: false, breakGlass: false, sources: [] } as const;
+    const person = { id: '0192f000-0000-7000-8000-000000000002', name: 'Old Person', email: 'old.person@example.test', role: 'viewer', status: 'active', lastActiveAt: null, signInName: 'old.person', locked: false, breakGlass: false, version: 1, sources: [] } as const;
     const invite = { id: '0192f000-0000-7000-8000-000000000003', email: 'old.person@example.test', signInName: 'old.person', role: 'viewer', issuer: { kind: 'host' }, expiresAt: '2026-10-31T10:30:00.000Z', expired: false, usedAt: null } as const;
     let answer: (() => void) | undefined;
     let reads = 0;

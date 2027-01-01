@@ -9,7 +9,7 @@ const NOT_COUNTED = [
   'ai.connection.test', 'ai.connection.test_attempted',
   'ai.case-summary.closed', 'ai.case-summary.copied', 'ai.case-summary.copy_attempted', 'ai.case-summary.read', 'ai.notes.read', 'ai.route_refused', 'ask.classify', 'ask.continue',
   'ask.question', 'assistant.agent', 'assistant.ask', 'assistant.confirmation', 'assistant.continue', 'assistant.overview', 'assistant.route', 'assistant.thread.cleared',
-  'assistant.thread.context', 'assistant.thread.listed', 'assistant.thread.read', 'assistant.turn.closed', 'assistant.turn.part', 'assistant.turn.step', 'assistant.view',
+  'assistant.thread.context', 'assistant.thread.listed', 'assistant.thread.read', 'assistant.thread.removed', 'assistant.turn.closed', 'assistant.turn.part', 'assistant.turn.step', 'assistant.view',
   'audit.export.create', 'audit.export.download', 'audit.list', 'audit.partition.drop', 'audit.pattern_events.purge', 'auth.break_glass.alert', 'auth.break_glass.signin', 'auth.lockout',
   'auth.signin', 'auth.signout', 'checked-list.read', 'checked-list.save', 'checked-list.save.refused', 'entity.template_run', 'evidence.pack.create', 'evidence.pack.download',
   'evidence.pack.purge', 'evidence.pack.read', 'export.create', 'export.download', 'exports.metadata', 'graph.read_refs', 'investigation.archive', 'investigation.close',

@@ -8,7 +8,7 @@ const NOT_A_CHANGE = [
   'agent.run.started', 'agent.run.status.read', 'agent.run.unconfirmed', 'ai.case-summary', 'ai.connection.test', 'ai.connection.test_attempted', 'ai.case-summary.closed', 'ai.case-summary.copied', 'ai.case-summary.copy_attempted',
   'ai.case-summary.read', 'ai.notes.read', 'ai.route_refused', 'ask.classify', 'ask.continue', 'ask.file_query', 'ask.question', 'assistant.agent', 'assistant.ask',
   'assistant.confirmation', 'assistant.continue', 'assistant.overview', 'assistant.route', 'assistant.thread.cleared', 'assistant.thread.context', 'assistant.thread.listed',
-  'assistant.thread.read', 'assistant.turn.closed', 'assistant.turn.part', 'assistant.turn.step', 'assistant.view', 'audit.export.create', 'audit.export.download', 'audit.list',
+  'assistant.thread.read', 'assistant.thread.removed', 'assistant.turn.closed', 'assistant.turn.part', 'assistant.turn.step', 'assistant.view', 'audit.export.create', 'audit.export.download', 'audit.list',
   'audit.partition.drop', 'audit.pattern_events.purge', 'auth.break_glass.alert', 'auth.break_glass.signin', 'auth.lockout', 'auth.signin', 'auth.signout', 'checked-list.read',
   'checked-list.save', 'checked-list.save.refused', 'edge.aggregate_sample', 'edge.aggregate_summary', 'edge.derived_support', 'edge.load', 'entity.degree_preview',
   'entity.derived_rule_run', 'entity.linked_entities_count', 'entity.linked_entities_run', 'entity.load', 'entity.search', 'entity.search_context', 'entity.search_evidence',
