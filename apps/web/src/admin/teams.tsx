@@ -64,7 +64,7 @@ function Table({ answer, onMembers, onManage }: { readonly answer: AdminTeamsRes
   const sso = answer.mode === 'sso';
   const copy = sso ? TEAMS_COPY.sso : TEAMS_COPY.local;
   return (
-    <section className="admin-user-list">
+    <section className={sso ? 'admin-user-list' : 'admin-user-list admin-team-local'}>
       <table className="admin-team-table" aria-label={TEAMS_COPY.tab}>
         <thead>
           <tr>

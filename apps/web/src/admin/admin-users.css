@@ -415,6 +415,15 @@
   white-space: nowrap;
 }
 
+.admin-team-table tbody :is(th, td) {
+  padding-block: var(--space-16);
+}
+
+/* the list of local teams is narrower than the page */
+.admin-user-list.admin-team-local {
+  max-width: 680px;
+}
+
 .admin-row-action {
   padding: 0;
   border: 0;
@@ -487,6 +496,8 @@
 }
 
 .team-finder .team-add {
+  justify-content: center;
   width: 100%;
+  text-align: center;
   margin-top: var(--space-12);
 }

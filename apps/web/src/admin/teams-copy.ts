@@ -2,7 +2,7 @@ export const TEAMS_COPY = {
   tab: 'Teams',
   loading: 'Loading teams',
   refresh: 'Refresh teams',
-  refreshFailed: 'Could not refresh the teams.',
+  refreshFailed: 'Could not refresh the teams. ',
   listChanged: 'The list of teams changed. Start it again to see it as it is now.',
   pages: 'Pages of teams',
   local: { columns: ['Team', 'Members', 'Created (UTC)'], line: 'A team is only a group of people. It grants no access to data.', none: 'No teams yet.' },
