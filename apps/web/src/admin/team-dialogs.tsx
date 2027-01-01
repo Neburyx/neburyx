@@ -66,13 +66,14 @@ function TeamDialog({ team, canConfirm, send, saved, submit, confirmLabel, child
       busy={busy}
       canConfirm={ready}
       lockWhileBusy
+      dialogClassName="sheet rename-dialog confirm-dialog admin-account-dialog"
       onConfirm={() => void confirm()}
       onClose={onClose}
       {...(problem === undefined ? {} : { message: problem })}
     >
       {children}
       {elsewhere ? <ChangedElsewhere className="admin-role-elsewhere" text={COPY.elsewhere} disabled={reading} onReload={onReload} /> : null}
-      {team === null ? <p role="alert">{COPY.notOnPage}</p> : null}
+      {team === null ? <p role="alert" className="rename-problem">{COPY.notOnPage}</p> : null}
       <p className="admin-dialog-recorded">{ROLE_COPY.recorded}</p>
     </ConfirmDialog>
   );

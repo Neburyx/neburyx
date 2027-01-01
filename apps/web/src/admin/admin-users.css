@@ -419,9 +419,29 @@
   padding-block: var(--space-16);
 }
 
-/* the list of local teams is narrower than the page */
+/* both lists are narrower than the page, and the groups' notice is as wide as their table */
 .admin-user-list.admin-team-local {
   max-width: 680px;
+}
+
+.admin-user-list.admin-team-sso,
+.admin-team-banner {
+  max-width: 808px;
+}
+
+/* at this width the teams keep their cell padding beside the members panel; below it they draw closer, as the other lists do */
+@media (width >= 1440px) {
+  .admin-users:has(.team-members) .admin-user-list .admin-team-table :is(th, td) {
+    padding-inline: var(--space-16);
+  }
+}
+
+.team-members header {
+  align-items: center;
+}
+
+.team-members > header + .failure-box {
+  margin-top: var(--space-16);
 }
 
 .admin-row-action {

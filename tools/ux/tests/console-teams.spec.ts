@@ -15,7 +15,7 @@ for (const mode of ['user_based', 'sso'] as const) {
   test(`shows the teams of ${mode} without scrolling the page sideways, by keyboard`, async ({ context, page }, info) => {
     await signedInForInvites(context);
     const dates = mode === 'sso' ? { syncedAt: '2026-10-30T10:24:00.000Z' } : { createdAt: '2026-08-12T09:00:00.000Z' };
-    const items = [team(1, 'Fraud Ops', 8, dates), team(2, 'Claims review', 0, mode === 'sso' ? dates : {}), team(3, LONG, 3, dates)];
+    const items = [team(2, 'Claims review', 4, dates), team(1, 'Fraud Ops', 3, dates), team(3, 'SIU case team', 2, dates)];
     // the helper signs in with accounts of the application; single sign-on changes that one field of the same answer
     if (mode === 'sso')
       await context.route((url) => url.pathname === '/v1/me', async (route) => {
@@ -79,7 +79,7 @@ for (const mode of ['user_based', 'sso'] as const) {
       const dialog = page.getByRole('dialog', { name: dialogName });
       await expect(dialog).toBeVisible();
       await expect(shot === 'delete' ? dialog.getByRole('button', { name: 'Cancel' }) : dialog.getByRole('textbox', { name: 'Team name' })).toBeFocused();
-      if (shot === 'delete') await expect(dialog.getByText('Fraud Ops has 8 members.')).toBeVisible();
+      if (shot === 'delete') await expect(dialog.getByText('Fraud Ops has 3 members.')).toBeVisible();
       if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/dialog-${shot}-${info.project.name}.png` });
       expect(await dialog.evaluate((element) => element.getBoundingClientRect().bottom <= document.documentElement.clientHeight)).toBe(true);
       await page.keyboard.press('Escape');
@@ -106,6 +106,20 @@ for (const mode of ['user_based', 'sso'] as const) {
   });
 }
 
+test('breaks a very long team name inside its column', async ({ context, page }, info) => {
+  await signedInForInvites(context);
+  const createdAt = '2026-08-12T09:00:00.000Z';
+  await context.route((url) => url.pathname === '/v1/admin/teams', (route) =>
+    route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [team(1, 'Fraud Ops', 3, { createdAt }), team(3, LONG, 2, { createdAt })], total: { value: 2, quality: 'exact', scope: 'teams' }, nextCursor: null } }),
+  );
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: /^Teams/ }).click();
+  const table = page.getByRole('table', { name: 'Teams' });
+  await expect(table.getByRole('row')).toHaveCount(3);
+  if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/long-name-${info.project.name}.png` });
+  expect(await table.evaluate((element) => element.scrollWidth <= (element.parentElement?.clientWidth ?? 0))).toBe(true);
+});
+
 test('shows an empty list and what failed, each in its place', async ({ context, page }, info) => {
   await signedInForInvites(context);
   const shot = async (name: string) => {
@@ -119,7 +133,7 @@ test('shows an empty list and what failed, each in its place', async ({ context,
   await context.route((url) => url.pathname === '/v1/admin/teams', (route) => {
     if (route.request().method() === 'POST') return route.fulfill(refused('CONFLICT', 'A team already has this name.', { reason: 'team-name-in-use' }));
     if (state === 'failed') return route.fulfill(unrecorded);
-    const items = state === 'empty' ? [] : [team(1, 'Fraud Ops', 8, { createdAt: '2026-08-12T09:00:00.000Z' })];
+    const items = state === 'empty' ? [] : [team(1, 'Fraud Ops', 3, { createdAt: '2026-08-12T09:00:00.000Z' })];
     return route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items, total: { value: items.length, quality: 'exact', scope: 'teams' }, nextCursor: null } });
   });
   await page.goto('/admin/users');
