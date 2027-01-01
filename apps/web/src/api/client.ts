@@ -330,9 +330,9 @@ export interface ApiClient {
   putAdminUserRole(userId: string, body: AdminRoleRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   postAdminUserDisable(userId: string, body: AdminStatusRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
   postAdminUserEnable(userId: string, body: AdminStatusRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
-  /** Makes one recovery link; the answer is the only place it appears. */
   /** Moves the investigations of a disabled account to another; the answer says nothing of how many there were. */
   postAdminUserTransferInvestigations(userId: string, body: AdminTransferRequest, signal?: AbortSignal): Promise<ApiResult<AdminAccountSaved>>;
+  /** Makes one recovery link; the answer is the only place it appears. */
   postAdminUserResetPassword(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminRecoveryLink>>;
   postAdminUserResetMfa(userId: string, signal?: AbortSignal): Promise<ApiResult<AdminRecoveryLink>>;
   putAuditRetention(body: AuditRetentionWriteRequest, signal?: AbortSignal): Promise<ApiResult<AuditRetentionSetting>>;

@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useState } from 'react';
 import type { AdminUsersResponse, DirectoryUser } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiClient, ApiResult } from '../api/client.js';
@@ -38,13 +38,18 @@ interface Props {
 /** Asks who receives the investigations of a disabled account, and moves them. */
 export function TransferDialog({ user, onClose, onSettled }: Props) {
   const client = useApiClient();
-  const { me } = useShellData();
+  const { me, refuseAdminRead } = useShellData();
   const id = useId();
   const [chosen, setChosen] = useState('');
   const load = useCallback((signal: AbortSignal) => directory(client, signal), [client]);
   const { state, reload } = useRequest(load);
   const people = answeredData(state)?.filter((person) => person.id !== user.id && canReceive(person));
   const failure = retainedFailure(state);
+  // as for the transfer itself: a person who may no longer read this page keeps none of it
+  useLayoutEffect(() => {
+    if (failure?.code === 'ACCESS_DENIED' || failure?.code === 'UNAUTHENTICATED') refuseAdminRead?.(failure);
+    else if (failure?.code === 'CONFLICT' && failure.details?.reason === 'read-access-changed') onSettled({ kind: 'access-changed' });
+  }, [failure, refuseAdminRead, onSettled]);
   const recipient = people?.find((person) => person.id === chosen);
   return (
     <AccountDialog

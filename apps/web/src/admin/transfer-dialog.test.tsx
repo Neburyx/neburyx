@@ -20,11 +20,12 @@ interface Given {
   /** Accounts of a second page of the directory. */
   readonly more?: DirectoryUser[];
   readonly answers?: ApiResult<{ version: number }>[];
-  /** The reads of the directory the dialog makes that fail. */
+  /** The reads of the directory the dialog makes that fail, and what they answer. */
   readonly unread?: number;
+  readonly refusal?: ApiResult<never>;
 }
 
-function open({ people = [LEFT, person('1')], more, answers = [saved], unread = 0 }: Given = {}) {
+function open({ people = [LEFT, person('1')], more, answers = [saved], unread = 0, refusal = failed('INTERNAL_ERROR') }: Given = {}) {
   const sent: { userId: string; body: AdminTransferRequest }[] = [];
   let reads = 0;
   let failing = unread;
@@ -35,7 +36,7 @@ function open({ people = [LEFT, person('1')], more, answers = [saved], unread = 
       reads += 1;
       if (asking && failing > 0) {
         failing -= 1;
-        return failed('INTERNAL_ERROR');
+        return refusal;
       }
       if (cursor !== undefined) return page(more ?? []);
       return page(people, more === undefined ? null : 'next');
@@ -171,6 +172,15 @@ describe('moving a disabled account’s investigations on the Users page', () =>
     await userEvent.click(button(copy.confirm));
     expect(await screen.findByText(copy.unknown('Person left'), { exact: false })).toBeDefined();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('removes the page and its data where the dialog may not read the people', async () => {
+    const { sent, start } = open({ unread: 1, refusal: failed('ACCESS_DENIED') });
+    await start();
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Users' })).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Person 1')).toBeNull();
+    expect(sent).toEqual([]);
   });
 
   it('removes the page and its data where access is refused', async () => {
