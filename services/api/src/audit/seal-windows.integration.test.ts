@@ -57,8 +57,8 @@ describe('windows in order, with no gap', () => {
   it('seals up to the last window that has ended and no further, and adds nothing when nothing is due', async () => {
     const database = await sealerDatabase(postgres);
     const before = Date.now();
-    await insertEvents(database, [{ at: new Date(before - 3 * 24 * 3600 * 1000).toISOString() }]);
     await rows(database.ownerUrl, `SELECT public.audit_partition_ensure(date_trunc('month', now() - interval '3 days')::date)`);
+    await insertEvents(database, [{ at: new Date(before - 3 * 24 * 3600 * 1000).toISOString() }]);
     const run = await seal(database, { windowMicros: ONE_DAY, maxWindowsPerRun: 50 });
     const stored = await sealsOf(database);
     expect(stored.length).toBeGreaterThanOrEqual(3);
