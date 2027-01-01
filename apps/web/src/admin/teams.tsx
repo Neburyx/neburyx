@@ -8,6 +8,7 @@ import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { AdminTabs, type AdminViews } from './admin-tabs.js';
+import { TeamDeleteDialog, TeamNameDialog, type TeamNotice } from './team-dialogs.js';
 import { TeamMembers } from './team-members.js';
 import { TEAMS_COPY } from './teams-copy.js';
 import { USERS_COPY } from './users-copy.js';
@@ -23,9 +24,15 @@ interface RowProps {
   readonly team: AdminTeam;
   readonly sso: boolean;
   readonly onMembers: (team: AdminTeam, opener: HTMLButtonElement) => void;
+  readonly onManage: (verb: 'rename' | 'delete', team: AdminTeam, opener: HTMLButtonElement) => void;
 }
 
-function Row({ team, sso, onMembers }: RowProps) {
+function Row({ team, sso, onMembers, onManage }: RowProps) {
+  const action = (verb: 'rename' | 'delete', word: string) => (
+    <button type="button" className="admin-row-action" aria-label={`${word} ${team.name}`} onClick={(event) => onManage(verb, team, event.currentTarget)}>
+      {word}
+    </button>
+  );
   return (
     <tr>
       <th scope="row">{team.name}</th>
@@ -33,15 +40,27 @@ function Row({ team, sso, onMembers }: RowProps) {
       <td>{shownDate(sso ? team.syncedAt : team.createdAt, sso)}</td>
       {sso ? <td className="admin-team-readonly">{TEAMS_COPY.readOnly}</td> : null}
       <td>
+        {sso ? null : (
+          <>
+            {action('rename', TEAMS_COPY.manage.rename)}
+            <span className="admin-row-dot" aria-hidden="true">·</span>
+          </>
+        )}
         <button type="button" className="admin-row-action" aria-label={`${TEAMS_COPY.members.title} ${team.name}`} onClick={(event) => onMembers(team, event.currentTarget)}>
           {TEAMS_COPY.members.open}
         </button>
+        {sso ? null : (
+          <>
+            <span className="admin-row-dot" aria-hidden="true">·</span>
+            {action('delete', TEAMS_COPY.manage.remove)}
+          </>
+        )}
       </td>
     </tr>
   );
 }
 
-function Table({ answer, onMembers }: { readonly answer: AdminTeamsResponse; readonly onMembers: RowProps['onMembers'] }) {
+function Table({ answer, onMembers, onManage }: { readonly answer: AdminTeamsResponse } & Pick<RowProps, 'onMembers' | 'onManage'>) {
   const sso = answer.mode === 'sso';
   const copy = sso ? TEAMS_COPY.sso : TEAMS_COPY.local;
   return (
@@ -55,7 +74,7 @@ function Table({ answer, onMembers }: { readonly answer: AdminTeamsResponse; rea
           </tr>
         </thead>
         <tbody>
-          {answer.items.map((team) => <Row key={team.id} team={team} sso={sso} onMembers={onMembers} />)}
+          {answer.items.map((team) => <Row key={team.id} team={team} sso={sso} onMembers={onMembers} onManage={onManage} />)}
         </tbody>
       </table>
     </section>
@@ -97,6 +116,28 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
     setGone(false);
     setOpen(team);
   }, []);
+  const [managing, setManaging] = useState<{ readonly verb: 'create' } | { readonly verb: 'rename' | 'delete'; readonly team: AdminTeam }>();
+  const [said, setSaid] = useState<TeamNotice>();
+  const create = useRef<HTMLButtonElement>(null);
+  const manager = useRef<HTMLButtonElement | null>(null);
+  const manage = useCallback((verb: 'create' | 'rename' | 'delete', team: AdminTeam | undefined, button: HTMLButtonElement) => {
+    manager.current = button;
+    setOpen(undefined);
+    setGone(false);
+    setSaid(undefined);
+    setManaging(verb === 'create' || team === undefined ? { verb: 'create' } : { verb, team });
+  }, []);
+  const closeManaging = () => {
+    setManaging(undefined);
+    // the row's button may be gone with its team
+    (manager.current?.isConnected === true ? manager.current : create.current)?.focus();
+  };
+  const settle = (notice: TeamNotice) => {
+    closeManaging();
+    if (managing?.verb === 'delete' && notice.kind === 'saved') create.current?.focus();
+    setSaid(notice);
+    reload();
+  };
   const closeMembers = () => {
     setOpen(undefined);
     opener.current?.focus();
@@ -141,21 +182,35 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
     );
   }
   const next = answer?.nextCursor ?? null;
+  const held = (team: AdminTeam): AdminTeam | null => answer?.items.find((each) => each.id === team.id) ?? null;
   return (
     <div className="admin-users-page" ref={controls}>
       <div className="admin-users-toolbar">
         <AdminTabs {...views} />
-        <button type="button" className="secondary" onClick={reload}>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            setSaid(undefined);
+            reload();
+          }}
+        >
           {TEAMS_COPY.refresh}
         </button>
+        {answer?.mode === 'user_based' ? (
+          <button ref={create} type="button" className="primary" onClick={(event) => manage('create', undefined, event.currentTarget)}>
+            {TEAMS_COPY.manage.create}
+          </button>
+        ) : null}
       </div>
       {failure === undefined ? null : <FailureBox failure={failure} prefix={TEAMS_COPY.refreshFailed} retry={{ name: RETRY_NAMES.teams, run: reload }} />}
       {gone ? <p role="alert">{TEAMS_COPY.teamGone}</p> : null}
+      {said === undefined || state.phase !== 'ready' || failure !== undefined ? null : <p role="status">{said.text}</p>}
       {state.phase === 'loading' ? <p role="status">{answer === undefined ? TEAMS_COPY.loading : USERS_COPY.refreshing}</p> : null}
       {answer === undefined ? null : (
         <>
           {answer.mode === 'sso' ? <p className="admin-team-banner">{TEAMS_COPY.sso.line}</p> : null}
-          {answer.total.value === 0 ? <p>{answer.mode === 'sso' ? TEAMS_COPY.sso.none : TEAMS_COPY.local.none}</p> : <Table answer={answer} onMembers={openMembers} />}
+          {answer.total.value === 0 ? <p>{answer.mode === 'sso' ? TEAMS_COPY.sso.none : TEAMS_COPY.local.none}</p> : <Table answer={answer} onMembers={openMembers} onManage={manage} />}
           {answer.mode === 'sso' ? null : <p className="admin-user-line">{TEAMS_COPY.local.line}</p>}
         </>
       )}
@@ -173,7 +228,19 @@ function Page({ cursor, paged, previous, advance, restart, views, onTotal }: Pag
           )}
         </nav>
       )}
-      {open === undefined || answer === undefined ? null : <TeamMembers key={open.id} team={open} onClose={closeMembers} onGone={onGone} />}
+      {open === undefined || answer === undefined ? null : <TeamMembers key={open.id} team={open} onClose={closeMembers} onGone={onGone} onChanged={reload} />}
+      {managing === undefined || answer === undefined ? null : managing.verb === 'delete' ? (
+        <TeamDeleteDialog deleting={managing.team} team={held(managing.team)} onClose={closeManaging} onSettled={settle} onReload={reload} reading={state.phase === 'loading'} />
+      ) : (
+        <TeamNameDialog
+          renaming={managing.verb === 'rename' ? managing.team : undefined}
+          team={managing.verb === 'rename' ? held(managing.team) : undefined}
+          onClose={closeManaging}
+          onSettled={settle}
+          onReload={reload}
+          reading={state.phase === 'loading'}
+        />
+      )}
     </div>
   );
 }

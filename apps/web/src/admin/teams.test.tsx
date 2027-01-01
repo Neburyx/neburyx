@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import type { AdminTeam, AdminTeamMember, AdminTeamMembersResponse, AdminTeamsResponse, MeResponse } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type { AdminTeam, AdminTeamMember, AdminTeamMembersResponse, AdminTeamsResponse, DirectoryUser, AdminUsersResponse, MeResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { clientWith, me, renderApp, source } from '../test-utils.js';
 
@@ -32,7 +32,7 @@ const rows = async () => within(await screen.findByRole('table', { name: 'Teams'
 describe('the Teams tab', () => {
   it('lists the local teams with their members and the date made, under the line that a team grants nothing', async () => {
     await open(admin, reply('user_based', [team('1', { name: 'Fraud Ops', memberCount: 8 }), team('2', { name: 'Older', createdAt: null, memberCount: 0 })]));
-    expect(await rows()).toEqual(['TeamMembersCreated (UTC)Actions', 'Fraud Ops812 Aug 2026Members', 'Older0—Members']);
+    expect(await rows()).toEqual(['TeamMembersCreated (UTC)Actions', 'Fraud Ops812 Aug 2026Rename·Members·Delete', 'Older0—Rename·Members·Delete']);
     expect(screen.getByText('A team is only a group of people. It grants no access to data.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Teams · 2' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: 'Users · 4' })).toBeTruthy();
@@ -115,11 +115,11 @@ async function openMembers(who: MeResponse, ...answers: ApiResult<AdminTeamMembe
 }
 
 describe('the members of a team', () => {
-  it('names each with their role, sign-in name and status, offers no change and gives focus back on Escape', async () => {
+  it('names each with their role, sign-in name and status, offers to remove each and gives focus back on Escape', async () => {
     const { panel, actor, reads } = await openMembers(admin, people([person(), person({ id: 'p2', name: 'Taylor Reed', signInName: 'taylor.reed', role: 'viewer', status: 'disabled' })]));
     await screen.findByText('Maya Chen · Investigator');
-    expect(within(panel()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Maya Chen · Investigatormaya.chen · Active', 'Taylor Reed · Viewertaylor.reed · Disabled']);
-    expect(within(panel()).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Close members']);
+    expect(within(panel()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Maya Chen · InvestigatorRemovemaya.chen · Active', 'Taylor Reed · ViewerRemovetaylor.reed · Disabled']);
+    expect(within(panel()).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Close members', 'Remove Maya Chen', 'Remove Taylor Reed', 'Add to team']);
     expect(document.activeElement?.textContent).toBe('Members of Fraud Ops');
     expect(reads).toEqual([['1', undefined]]);
     await actor.keyboard('{Escape}');
@@ -132,6 +132,8 @@ describe('the members of a team', () => {
     const { panel } = await openMembers(me({ identityMode: 'sso' }), people([person({ signInName: null, email: 'maya.chen@example.test', syncedAt: '2026-10-30T10:24:30.000Z' })], { mode: 'sso' }));
     await screen.findByText('Maya Chen · Investigator');
     expect(within(panel()).getByRole('listitem').textContent).toBe('Maya Chen · Investigatormaya.chen@example.test · ActiveGroup named at sign-in 30 Oct 2026 10:24 UTC');
+    expect(within(panel()).queryByRole('button', { name: /Remove|Add/ })).toBeNull();
+    expect(within(panel()).queryByRole('textbox')).toBeNull();
   });
 
   it('pages, says a team is empty and starts a changed list again', async () => {
@@ -160,5 +162,293 @@ describe('the members of a team', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: 'Members of Fraud Ops' })).toBeNull();
     expect(screen.queryByText('Fraud Ops')).toBeNull();
+  });
+});
+
+type Write = ApiResult<never> | ApiResult<{ id: string; version: number }>;
+const stored: Write = { ok: true, value: { id: '00000000-0000-4000-8000-000000000001', version: 2 } };
+const refusedWrite = (code: 'ACCESS_DENIED' | 'AUDIT_UNAVAILABLE' | 'NOT_FOUND' | 'NETWORK_UNAVAILABLE'): Write => ({ ok: false, failure: code === 'NETWORK_UNAVAILABLE' ? { code } : { code, message: `said ${code}`, retryable: false, traceId: 't' } });
+const conflict = (reason: 'stale-version' | 'team-name-in-use' | 'person-not-eligible' | 'read-access-changed', message: string = reason): Write => ({ ok: false, failure: { code: 'CONFLICT', message, retryable: false, traceId: 't', details: { reason } } });
+
+async function manage(lists: AdminTeam[][], ...writes: Write[]) {
+  const sent: unknown[][] = [];
+  let listed = 0;
+  let asked = 0;
+  const next = (...call: unknown[]) => {
+    sent.push(call);
+    return writes[Math.min(sent.length, writes.length) - 1] as Write;
+  };
+  const client: ApiClient = {
+    ...clientWith({ me: admin, sources: [source('demo')] }),
+    getMe: async () => {
+      asked += 1;
+      return { ok: true, value: admin };
+    },
+    getAdminUsers: async () => ({ ok: true, value: { mode: 'user_based', items: [], total: { value: 4, quality: 'exact', scope: 'users' }, openInvites: 0, nextCursor: null } }),
+    getAdminTeams: async () => {
+      listed += 1;
+      return reply('user_based', lists[Math.min(listed, lists.length) - 1] as AdminTeam[]);
+    },
+    postAdminTeam: async (body) => next('create', body),
+    putAdminTeam: async (id, body) => next('rename', id, body),
+    deleteAdminTeam: async (id, version) => {
+      const result = next('delete', id, version);
+      return result.ok ? { ok: true, value: null } : result;
+    },
+  };
+  renderApp('/admin/users', client);
+  const actor = userEvent.setup();
+  await actor.click(await screen.findByRole('button', { name: 'Teams' }));
+  await screen.findByRole('table', { name: 'Teams' });
+  return { sent, actor, listed: () => listed, asked: () => asked };
+}
+
+const fraud = team('1', { name: 'Fraud Ops', memberCount: 8, version: 3 });
+const button = (name: string) => screen.getByRole('button', { name });
+const field = () => screen.getByRole('textbox', { name: 'Team name' });
+
+describe('creating, renaming and deleting a team', () => {
+  it('creates a team from the keyboard with the trimmed name, reads the list again and returns the focus', async () => {
+    const { sent, actor, listed } = await manage([[fraud]], stored);
+    await actor.click(button('New team'));
+    expect(document.activeElement).toBe(field());
+    expect((button('Create team') as HTMLButtonElement).disabled).toBe(true);
+    await actor.type(field(), '  Claims  {Enter}');
+    expect(await screen.findByText('The team Claims was created.')).toBeTruthy();
+    expect(sent).toEqual([['create', { name: 'Claims' }]]);
+    expect(listed()).toBe(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button('New team'));
+  });
+
+  it('renames from the version shown, and says a name is taken with the typed name kept', async () => {
+    const { sent, actor } = await manage([[fraud]], conflict('team-name-in-use', 'A team already has this name.'), stored);
+    await actor.click(button('Rename Fraud Ops'));
+    expect((button('Save name') as HTMLButtonElement).disabled).toBe(true);
+    await actor.clear(field());
+    await actor.type(field(), 'Claims{Enter}');
+    expect(await screen.findByText('A team already has this name.')).toBeTruthy();
+    expect((field() as HTMLInputElement).value).toBe('Claims');
+    await actor.type(field(), ' West{Enter}');
+    expect(await screen.findByText('The team is now called Claims West.')).toBeTruthy();
+    expect(sent.at(-1)).toEqual(['rename', '1', { name: 'Claims West', expectedVersion: 3 }]);
+  });
+
+  it('keeps the typed name where someone else changed the team, and saves from what Reload read', async () => {
+    const { sent, actor, listed } = await manage([[fraud], [{ ...fraud, version: 4 }]], conflict('stale-version'), stored);
+    await actor.click(button('Rename Fraud Ops'));
+    await actor.clear(field());
+    await actor.type(field(), 'Claims{Enter}');
+    expect(await screen.findByText('Changed elsewhere')).toBeTruthy();
+    expect((button('Save name') as HTMLButtonElement).disabled).toBe(true);
+    await actor.keyboard('{Enter}');
+    expect(sent).toHaveLength(1);
+    await actor.click(button('Reload'));
+    await screen.findByRole('button', { name: 'Save name' });
+    expect(listed()).toBe(2);
+    expect(screen.queryByText('Changed elsewhere')).toBeNull();
+    expect((field() as HTMLInputElement).value).toBe('Claims');
+    await actor.click(button('Save name'));
+    expect(sent.at(-1)).toEqual(['rename', '1', { name: 'Claims', expectedVersion: 4 }]);
+  });
+
+  it('asks before a delete, showing the name and the number of members, and sends nothing on Escape', async () => {
+    const { sent, actor } = await manage([[fraud], []], stored);
+    await actor.click(button('Delete Fraud Ops'));
+    const dialog = screen.getByRole('dialog', { name: 'Delete Fraud Ops?' });
+    expect(within(dialog).getByText('Fraud Ops has 8 members.')).toBeTruthy();
+    expect(within(dialog).getByText('The people in it and their access are unchanged.')).toBeTruthy();
+    expect(within(dialog).getByText('This action is recorded in the audit log.')).toBeTruthy();
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await actor.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button('Delete Fraud Ops'));
+    expect(sent).toEqual([]);
+    await actor.click(button('Delete Fraud Ops'));
+    await actor.click(button('Delete team'));
+    expect(await screen.findByText('The team Fraud Ops was deleted.')).toBeTruthy();
+    expect(sent).toEqual([['delete', '1', 3]]);
+    expect(await screen.findByText('No teams yet.')).toBeTruthy();
+    expect(document.activeElement).toBe(button('New team'));
+  });
+
+  it('asks again with what is stored where the team changed before the delete', async () => {
+    const { sent, actor } = await manage([[fraud], [{ ...fraud, memberCount: 9, version: 4 }]], conflict('stale-version'), stored);
+    await actor.click(button('Delete Fraud Ops'));
+    await actor.click(button('Delete team'));
+    await actor.click(await screen.findByRole('button', { name: 'Reload' }));
+    expect(await screen.findByText('Fraud Ops has 9 members.')).toBeTruthy();
+    await actor.click(button('Delete team'));
+    expect(sent.at(-1)).toEqual(['delete', '1', 4]);
+  });
+
+  it.each([
+    ['NOT_FOUND', 'That team is gone. The list was read again.'],
+    ['NETWORK_UNAVAILABLE', 'Whether the change was saved is not known here. The list was read again and shows what is stored.'],
+  ] as const)('after %s closes the dialog, says what is known and reads again', async (code, line) => {
+    const { actor, listed } = await manage([[fraud]], refusedWrite(code));
+    await actor.click(button('Delete Fraud Ops'));
+    await actor.click(button('Delete team'));
+    expect(await screen.findByText(line)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(listed()).toBe(2);
+  });
+
+  it('stays with the dialog where nothing could be recorded', async () => {
+    const { actor, listed } = await manage([[fraud]], refusedWrite('AUDIT_UNAVAILABLE'));
+    await actor.click(button('Delete Fraud Ops'));
+    await actor.click(button('Delete team'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(listed()).toBe(1);
+  });
+
+  it('removes the teams when a change is refused for access', async () => {
+    const { actor } = await manage([[fraud]], refusedWrite('ACCESS_DENIED'));
+    await actor.click(button('Delete Fraud Ops'));
+    await actor.click(button('Delete team'));
+    await vi.waitFor(() => expect(screen.queryByText('Fraud Ops')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes and reads who the person is where their access changed while the change waited', async () => {
+    const { actor, asked } = await manage([[fraud]], conflict('read-access-changed'));
+    const before = asked();
+    await actor.click(button('Delete Fraud Ops'));
+    await actor.click(button('Delete team'));
+    await vi.waitFor(() => expect(asked()).toBeGreaterThan(before));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+const account = (id: string, over: Partial<DirectoryUser> = {}): DirectoryUser => ({ id, name: `Person ${id}`, email: null, role: 'investigator', status: 'active', lastActiveAt: null, signInName: `person.${id}`, locked: false, breakGlass: false, version: 1, sources: [], ...over });
+
+/** The team holds Maya on its first page and Taylor on its second; the accounts come in two pages. */
+async function changing(writes: Write[], { holdUsers = false }: { holdUsers?: boolean } = {}) {
+  const sent: unknown[][] = [];
+  const reads = { users: 0, members: 0, teams: 0 };
+  let version = 1;
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const next = (...call: unknown[]) => {
+    sent.push(call);
+    const result = writes[Math.min(sent.length, writes.length) - 1] as Write;
+    version += 1;
+    return result;
+  };
+  const taylor = person({ id: 'p2', name: 'Taylor Reed', signInName: 'taylor.reed' });
+  const usersPage = (items: DirectoryUser[], nextCursor: string | null): ApiResult<AdminUsersResponse> => ({ ok: true, value: { mode: 'user_based', items, total: { value: 5, quality: 'exact', scope: 'users' }, openInvites: 0, nextCursor } });
+  const client: ApiClient = {
+    ...clientWith({ me: admin, sources: [source('demo')] }),
+    getAdminUsers: async (cursor) => {
+      reads.users += 1;
+      if (cursor === undefined) return usersPage([account('p1', { name: 'Maya Chen' }), account('p3', { name: 'Person Off', status: 'disabled' })], 'u');
+      if (holdUsers) await held;
+      return usersPage([account('p2', { name: 'Taylor Reed' }), account('p4', { name: 'Noor Haddad' }), account('p5', { name: 'Breaker', breakGlass: true })], null);
+    },
+    getAdminTeams: async () => {
+      reads.teams += 1;
+      return reply('user_based', [team('1', { name: 'Fraud Ops' })]);
+    },
+    getAdminTeamMembers: async (_id, cursor) => {
+      reads.members += 1;
+      const answer = cursor === undefined ? people([person()], { nextCursor: 'm' }) : people([taylor]);
+      return answer.ok ? { ok: true, value: { ...answer.value, version } } : answer;
+    },
+    postAdminTeamMember: async (id, body) => next('add', id, body),
+    deleteAdminTeamMember: async (id, userId, from) => {
+      const result = next('remove', id, userId, from);
+      return result.ok ? { ok: true, value: null } : result;
+    },
+  };
+  renderApp('/admin/users', client);
+  const actor = userEvent.setup();
+  await actor.click(await screen.findByRole('button', { name: 'Teams' }));
+  await actor.click(await screen.findByRole('button', { name: 'Members of Fraud Ops' }));
+  await screen.findByText('Maya Chen · Investigator');
+  const search = () => screen.getByRole('textbox', { name: 'Add a person' });
+  return { sent, reads, actor, search, release };
+}
+
+describe('adding and removing members', () => {
+  it('says changes are stored at once and recorded, and removes a member from the version shown', async () => {
+    const { sent, reads, actor, search } = await changing([stored]);
+    expect(screen.getByText('Changes are saved when you press a button and are recorded in the audit log.')).toBeTruthy();
+    const onArrival = reads.users;
+    await actor.click(button('Remove Maya Chen'));
+    expect(await screen.findByText('Maya Chen was removed from the team.')).toBeTruthy();
+    expect(sent).toEqual([['remove', '1', 'p1', 1]]);
+    // the accounts are read only for a search
+    expect(reads.users).toBe(onArrival);
+    expect(reads.members).toBe(2);
+    expect(reads.teams).toBe(2);
+    expect(document.activeElement).toBe(search());
+  });
+
+  it('reads every page before it answers a search, and offers only active accounts that are not members', async () => {
+    const { actor, search, release, reads } = await changing([stored], { holdUsers: true });
+    const before = reads.users;
+    await actor.type(search(), 'o');
+    expect(await screen.findByText('Loading people')).toBeTruthy();
+    expect(screen.queryByText(/No active account/)).toBeNull();
+    expect((button('Add to team') as HTMLButtonElement).disabled).toBe(true);
+    release();
+    // Taylor is a member on the second page of the team
+    await screen.findByRole('button', { name: /^Noor Haddad/ });
+    expect(screen.queryByRole('button', { name: /^(Taylor|Person Off|Breaker)/ })).toBeNull();
+    await actor.clear(search());
+    await actor.type(search(), 'zzz');
+    expect(screen.getByText('No active account that is not in the team matches.')).toBeTruthy();
+    expect(reads.users).toBe(before + 2);
+  });
+
+  it('adds a person from the keyboard and no longer offers them', async () => {
+    const { sent, actor, search } = await changing([stored]);
+    await actor.type(search(), 'person.p4');
+    (await screen.findByRole('button', { name: /^Noor Haddad/ })).focus();
+    await actor.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: /^Noor Haddad/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(sent).toEqual([]);
+    button('Add to team').focus();
+    await actor.keyboard('{Enter}');
+    expect(await screen.findByText('Noor Haddad was added to the team.')).toBeTruthy();
+    expect(sent).toEqual([['add', '1', { userId: 'p4', expectedVersion: 1 }]]);
+    expect(screen.queryByRole('button', { name: /^Noor Haddad/ })).toBeNull();
+    expect((button('Add to team') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says why a person cannot be added', async () => {
+    const { actor, search } = await changing([conflict('person-not-eligible', 'This person cannot be added to a team.')]);
+    await actor.type(search(), 'noor');
+    await actor.click(await screen.findByRole('button', { name: /^Noor Haddad/ }));
+    await actor.click(button('Add to team'));
+    expect(await screen.findByText('This person cannot be added to a team.')).toBeTruthy();
+  });
+
+  it('offers Reload where the team changed elsewhere and shows nothing as changed', async () => {
+    const { actor, reads, sent } = await changing([conflict('stale-version')]);
+    await actor.click(button('Remove Maya Chen'));
+    expect(await screen.findByText('Changed elsewhere')).toBeTruthy();
+    expect(screen.queryByText(/was removed/)).toBeNull();
+    expect(reads.members).toBe(1);
+    await actor.click(button('Reload'));
+    await screen.findByText('Maya Chen · Investigator');
+    expect(screen.queryByText('Changed elsewhere')).toBeNull();
+    expect(reads.members).toBe(2);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('says it cannot tell after a lost answer and reads the members again', async () => {
+    const { actor, reads } = await changing([refusedWrite('NETWORK_UNAVAILABLE')]);
+    await actor.click(button('Remove Maya Chen'));
+    expect(await screen.findByText('Whether the change was saved is not known here. The members were read again and show what is stored.')).toBeTruthy();
+    expect(reads.members).toBe(2);
+  });
+
+  it('removes the panel and the teams when a change is refused for access', async () => {
+    const { actor } = await changing([refusedWrite('ACCESS_DENIED')]);
+    await actor.click(button('Remove Maya Chen'));
+    await vi.waitFor(() => expect(screen.queryByText('Maya Chen · Investigator')).toBeNull());
+    expect(screen.queryByRole('complementary', { name: 'Members of Fraud Ops' })).toBeNull();
   });
 });

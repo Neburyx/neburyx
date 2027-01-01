@@ -48,7 +48,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   searchMoreAnswerSchema,
   searchResultSchema,
   sourceProfileSchema,
-  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminTeamMembersResponseSchema, adminTeamsResponseSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, adminInviteCreatedSchema,
+  adminSourcesResponseSchema, adminAuditResponseSchema, adminUsersResponseSchema, adminTeamMembersResponseSchema, adminTeamsResponseSchema, adminTeamSavedSchema, adminOverviewResponseSchema, adminUserGrantsResponseSchema, adminUserGrantsSavedSchema, adminInviteCreatedSchema,
   adminInvitesResponseSchema, adminAccountSavedSchema, adminRecoveryLinkSchema,
   type AdminInvitesResponse,
   adminLimitsResponseSchema,
@@ -183,7 +183,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type SearchResult,
   type SourceProfile,
   type TemplateListResponse,
-  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminTeamsResponse, type AdminTeamMembersResponse, type AdminAccountSaved, type AdminRecoveryLink, AdminRoleRequest, type AdminStatusRequest, type AdminTransferRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
+  type AdminSourcesResponse, type AdminAuditExportRequest, type AdminAuditResponse, type AdminOverviewResponse, type AdminUsersResponse, type AdminTeamsResponse, type AdminTeamMembersResponse, type AdminTeamSaved, type AdminTeamCreateRequest, type AdminTeamRenameRequest, type AdminTeamMemberAddRequest, type AdminAccountSaved, type AdminRecoveryLink, AdminRoleRequest, type AdminStatusRequest, type AdminTransferRequest, AdminUserGrantsRequest, type AdminUserGrantsResponse, type AdminUserGrantsSaved, type AdminInviteRequest, type AdminInviteCreated,
   type AdminLimitsResponse,
   type AdminAiConnectionTestResponse, type AdminAiDataResponse, type AdminSettingsResponse,
   type SourcesResponse,
@@ -313,6 +313,11 @@ export interface ApiClient {
   getAdminUsers(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminUsersResponse>>;
   getAdminTeams(cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminTeamsResponse>>;
   getAdminTeamMembers(teamId: string, cursor: string | undefined, signal?: AbortSignal): Promise<ApiResult<AdminTeamMembersResponse>>;
+  postAdminTeam(body: AdminTeamCreateRequest, signal?: AbortSignal): Promise<ApiResult<AdminTeamSaved>>;
+  putAdminTeam(teamId: string, body: AdminTeamRenameRequest, signal?: AbortSignal): Promise<ApiResult<AdminTeamSaved>>;
+  deleteAdminTeam(teamId: string, version: number, signal?: AbortSignal): Promise<ApiResult<null>>;
+  postAdminTeamMember(teamId: string, body: AdminTeamMemberAddRequest, signal?: AbortSignal): Promise<ApiResult<AdminTeamSaved>>;
+  deleteAdminTeamMember(teamId: string, userId: string, version: number, signal?: AbortSignal): Promise<ApiResult<null>>;
   /** The limits in force for a source with the newest page of their saved versions; `cursor` asks for the older ones. The answer names the source asked for, or it is a `SCHEMA_MISMATCH`. */
   getAdminLimits(sourceId: string, signal?: AbortSignal, cursor?: string): Promise<ApiResult<AdminLimitsResponse>>;
   putAdminLimits(body: AdminLimitsWriteRequest, signal?: AbortSignal): Promise<ApiResult<AdminLimitsWriteResponse>>;
@@ -597,6 +602,17 @@ async function request<T>(fetcher: Fetcher, path: string, schema: z.ZodType<T>, 
   if (!parsedBody.parsed) return failed('UNREADABLE_RESPONSE');
   const parsed = schema.safeParse(parsedBody.value);
   return parsed.success ? { ok: true, value: parsed.data } : failed('SCHEMA_MISMATCH');
+}
+
+/** A removal made from the version that was shown. Success has no body. */
+async function removal(fetcher: Fetcher, path: string, version: number, signal: AbortSignal | undefined): Promise<ApiResult<null>> {
+  if (wasAborted(signal)) return failed('ABORTED');
+  try {
+    const response = await fetcher(path, { method: 'DELETE', redirect: 'error', headers: { 'if-match': `"${version}"` }, ...(signal === undefined ? {} : { signal }) });
+    return response.status === 204 ? { ok: true, value: null } : refusalOf(response.status, await response.text());
+  } catch {
+    return failed(wasAborted(signal) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
+  }
 }
 
 const FILENAME = /filename="([^"\\]+)"/;
@@ -891,6 +907,11 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
     getAdminSources: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/sources' : `/v1/admin/sources?cursor=${encodeURIComponent(cursor)}`, adminSourcesResponseSchema, signal),
     getAdminTeams: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/teams' : `/v1/admin/teams?cursor=${encodeURIComponent(cursor)}`, adminTeamsResponseSchema, signal),
     getAdminTeamMembers: (teamId, cursor, signal) => request(fetcher, `/v1/admin/teams/${encodeURIComponent(teamId)}/members${cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`}`, adminTeamMembersResponseSchema, signal, undefined, undefined, { noStore: true }),
+    postAdminTeam: (body, signal) => request(fetcher, '/v1/admin/teams', adminTeamSavedSchema, signal, 'POST', body),
+    putAdminTeam: (teamId, body, signal) => request(fetcher, `/v1/admin/teams/${encodeURIComponent(teamId)}`, adminTeamSavedSchema, signal, 'PUT', body),
+    deleteAdminTeam: (teamId, version, signal) => removal(fetcher, `/v1/admin/teams/${encodeURIComponent(teamId)}`, version, signal),
+    postAdminTeamMember: (teamId, body, signal) => request(fetcher, `/v1/admin/teams/${encodeURIComponent(teamId)}/members`, adminTeamSavedSchema, signal, 'POST', body),
+    deleteAdminTeamMember: (teamId, userId, version, signal) => removal(fetcher, `/v1/admin/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`, version, signal),
     getAdminUsers: (cursor, signal) => request(fetcher, cursor === undefined ? '/v1/admin/users' : `/v1/admin/users?cursor=${encodeURIComponent(cursor)}`, adminUsersResponseSchema, signal),
     postAdminInvite: (body, signal) => request(fetcher, '/v1/admin/users', adminInviteCreatedSchema, signal, 'POST', body, { noStore: true }),
     getAdminInvites: (cursor, signal, issuedBy) => {

@@ -57,5 +57,50 @@ for (const mode of ['user_based', 'sso'] as const) {
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(open).toBeFocused();
+
+    if (mode === 'sso') {
+      await expect(page.getByRole('button', { name: /New team|Rename|Delete/ })).toHaveCount(0);
+      return;
+    }
+    // the two dialogs, opened and closed by the keyboard with nothing sent
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') sent.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    });
+    for (const [control, dialogName, shot] of [
+      ['New team', 'New team', 'create'],
+      ['Rename Fraud Ops', 'Rename Fraud Ops', 'rename'],
+      ['Delete Fraud Ops', 'Delete Fraud Ops?', 'delete'],
+    ] as const) {
+      const opener = page.getByRole('button', { name: control });
+      await opener.focus();
+      await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog', { name: dialogName });
+      await expect(dialog).toBeVisible();
+      await expect(shot === 'delete' ? dialog.getByRole('button', { name: 'Cancel' }) : dialog.getByRole('textbox', { name: 'Team name' })).toBeFocused();
+      if (shot === 'delete') await expect(dialog.getByText('Fraud Ops has 8 members.')).toBeVisible();
+      if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/dialog-${shot}-${info.project.name}.png` });
+      expect(await dialog.evaluate((element) => element.getBoundingClientRect().bottom <= document.documentElement.clientHeight)).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+    // the search for a person to add, in the same panel
+    await context.route((url) => url.pathname === '/v1/admin/users', (route) =>
+      route.fulfill({ headers: HEADERS, json: { mode, items: [{ id: id(21), name: 'Noor Haddad', email: null, role: 'investigator', status: 'active', lastActiveAt: null, signInName: 'noor.haddad', locked: false, breakGlass: false, version: 1, sources: [] }], total: { value: 1, quality: 'exact', scope: 'users' }, openInvites: 0, nextCursor: null } }),
+    );
+    await open.click();
+    await panel.getByRole('textbox', { name: 'Add a person' }).fill('noor');
+    const match = panel.getByRole('button', { name: /^Noor Haddad/ });
+    await expect(match).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(match).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(panel.getByRole('button', { name: 'Add to team' })).toBeFocused();
+    await expectFocusVisible(page);
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/add-person-${info.project.name}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect(sent).toEqual([]);
   });
 }

@@ -441,3 +441,52 @@
 .team-members > ul {
   gap: var(--space-20);
 }
+
+.admin-row-dot {
+  margin: 0 var(--space-4);
+  color: var(--color-accent);
+}
+
+.team-members > .team-finder,
+.team-members > .team-saved,
+.team-members > .changed-elsewhere {
+  margin-top: var(--space-20);
+}
+
+.team-member-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.team-finder ul {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-match {
+  display: grid;
+  width: 100%;
+  padding: var(--space-8);
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.team-match[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-surface);
+}
+
+.team-finder .team-add {
+  width: 100%;
+  margin-top: var(--space-12);
+}

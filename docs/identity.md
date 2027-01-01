@@ -295,6 +295,10 @@ With [single sign-on](#single-sign-on), people and roles are managed at the prov
 
 **Add a person** with the [invite command](#issue-an-invite), giving the role in `--role`.
 
+### Teams
+
+In user-based mode an Administrator keeps teams on the **Teams** tab of the **Users and access** page: **New team**, **Rename** and **Delete** on a row, and **Members**, which lists the people in a team, removes one and adds an active account found by name, sign-in name or address. Each is saved when its button is pressed and is recorded in the audit log. A team is only a group of people and gives no access. A disabled account stays in its teams, is counted and can be removed, but cannot be added. Audit events name a team by its ID, so the name of a deleted team cannot be recovered from the log. With single sign-on the teams come from the provider's groups and are read-only ([Roles and teams](#roles-and-teams)).
+
 ### Disable, or let a person back in
 
 In user-based mode an Administrator does this on the Users page: each local account's menu has **Disable** or **Enable**, and either asks first. Disabling there ends what the command below ends, and both are in the audit log under that Administrator. The same holds there as for the command: the last active local Administrator stays active, and an account is not enabled while another active account or an open invite holds its sign-in name. An Administrator who disables their own account is signed out.
