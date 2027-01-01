@@ -7,7 +7,7 @@ import { deleteInvestigationResponseSchema, exportSchema, investigationResponseS
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
 import { createEvidenceExtension, createLocalEvidencePackStore } from '@neburyx/ee-evidence';
 import { createSamplePack, testPublicKeyPem } from '@neburyx/ee-evidence/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 import { COMMAND_RULES } from '../../../services/api/src/audit/route-rules.js';
 import { runInitCommand } from '../../../services/api/src/init/command.js';
@@ -153,6 +153,15 @@ async function deletedInvestigation(app: Installation): Promise<void> {
   await rows(app.database.ownerUrl, `UPDATE investigations SET deleted_at = now() - interval '40 days', purge_after = now() - interval '1 day' WHERE id = $1`, [id]);
 }
 
+/** A chat held for an investigation that is closed, while the rule is to clear them. */
+async function keptChat(app: Installation): Promise<void> {
+  const session = await app.signIn(app.people.first);
+  const id = await openInvestigation({ app, session });
+  await rows(app.database.ownerUrl, `UPDATE investigations SET status = 'closed', closed_at = now() WHERE id = $1`, [id]);
+  await rows(app.database.ownerUrl, 'INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES ($1, $2, $3, now(), now())', [randomUUID(), id, session.userId]);
+  await rows(app.database.ownerUrl, 'INSERT INTO assistant_kept_investigations (investigation_id) VALUES ($1)', [id]);
+}
+
 async function deletedPattern(app: Installation): Promise<void> {
   const session = await app.signIn(app.people.first);
   const made = savedPatternSchema.parse((await ok(app, session, { method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', kind: 'definition', name: marked('a pattern'), definition: DEFINITION } })).json());
@@ -292,6 +301,28 @@ const JOB_RUNS: Readonly<Record<string, JobRun>> = {
     },
     (app) => count(app.database, 'SELECT count(*)::int AS n FROM sessions WHERE revoked_at IS NOT NULL'),
   ),
+  'remove-kept-assistant-chats': {
+    events: [privileged('assistant.thread.removed')],
+    start: async () => {
+      const { app, task, database, settle } = await installed();
+      const run = task('remove-kept-assistant-chats');
+      return {
+        database,
+        settle,
+        // the job waits an hour after a start before it removes anything
+        task: async () => {
+          const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60 * 1000);
+          try {
+            await run();
+          } finally {
+            clock.mockRestore();
+          }
+        },
+        arrange: () => keptChat(app),
+        due: () => count(database, 'SELECT count(*)::int AS n FROM assistant_threads'),
+      };
+    },
+  },
   'purge-expired-evidence-packs': {
     events: [privileged('evidence.pack.purge')],
     start: async () => {
@@ -430,6 +461,7 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
     removal('purge-expired-evidence-packs'),
     removal('purge-pattern-history'),
     removal('audit-retention'),
+    removal('remove-kept-assistant-chats'),
   ],
   migrate: [
     {

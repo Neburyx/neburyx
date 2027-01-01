@@ -421,6 +421,21 @@ const SWITCH_URL = '/v1/admin/settings/features.ask';
 const SWITCH_OFF = { value: false, expectedVersion: 1 };
 const CONNECTION_TEST_URL = '/v1/admin/ai-data/connection-test';
 
+const THREAD_RULE_URL = '/v1/admin/settings/retention.assistant_threads';
+
+/** Chats are saved as kept and one is held for a closed investigation, so saving the rule that clears removes it. */
+const clearingKeptChats: Arrange = async (world) => {
+  const id = await threaded(world);
+  const { app, session } = world;
+  await app.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [session.userId]);
+  await app.sql("UPDATE investigations SET status = 'closed' WHERE id = $1", [id]);
+  // a close made this way clears the chat, so what a close under the keeping rule would have left is put back
+  await app.sql('INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES (gen_random_uuid(), $1, $2, now(), now())', [id, session.userId]);
+  await app.sql('INSERT INTO assistant_kept_investigations (investigation_id) VALUES ($1)', [id]);
+  await app.sql(`INSERT INTO settings (key, version, value, updated_by, updated_at) VALUES ('retention.assistant_threads', 2, '"keep"'::jsonb, $1, now())`, [session.userId]);
+  return () => app.call(session, { method: 'PUT', url: THREAD_RULE_URL, payload: { value: 'clear', expectedVersion: 2 } });
+};
+
 const changingASwitch =
   (administrator: boolean): Arrange =>
   async ({ app, session }) => {
@@ -664,7 +679,10 @@ const CALLS: Calls = {
     refusal: [unsigned('POST', CONNECTION_TEST_URL), signed('without the Administrator role', 403, [DENIED], testingTheModels(false))],
   },
   'PUT /v1/admin/settings/:key': {
-    success: [signed('by an Administrator', 200, [privileged('admin.settings.update')], changingASwitch(true))],
+    success: [
+      signed('by an Administrator', 200, [privileged('admin.settings.update')], changingASwitch(true)),
+      signed('that clears the chats which were kept', 200, [privileged('admin.settings.update'), privileged('assistant.thread.removed')], clearingKeptChats),
+    ],
     refusal: [unsigned('PUT', SWITCH_URL, SWITCH_OFF), signed('without the Administrator role', 403, [DENIED], changingASwitch(false))],
   },
   'PUT /v1/admin/policies/limits': {
