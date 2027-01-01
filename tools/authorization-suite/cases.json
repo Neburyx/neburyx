@@ -1363,6 +1363,11 @@
       "the access an answer was made under > is one text on /v1/me, the investigation answers and the reads of entities and references"
     ]
   },
+  "services/api/src/identity/admin-teams.integration.test.ts": {
+    "gives a person nothing to search through a team, whatever is done to the team": [
+      "a team and what a person may read > gives a person nothing to search through a team, whatever is done to the team"
+    ]
+  },
   "services/api/src/identity/grant-parity.integration.test.ts": {
     "answers $label as a source that is not configured, and reads nothing": [
       "a source with no grant > answers GET /v1/edges/:ref as a source that is not configured, and reads nothing",

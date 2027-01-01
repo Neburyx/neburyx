@@ -131,6 +131,7 @@ that skips itself as it runs is listed, and is found by the run.
 | Path | Concern | File | Test |
 |---|---|---|---|
 | search | source grant | `services/api/src/identity/grant-parity.integration.test.ts` | answers $label as a source that is not configured, and reads nothing |
+| search | source grant | `services/api/src/identity/admin-teams.integration.test.ts` | gives a person nothing to search through a team, whatever is done to the team |
 | search | source grant | `services/api/src/gate/search-exact.test.ts` | still refuses a principal the policy refuses without calling the executor |
 | search | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | search | role | `services/api/src/masking/sweep.test.ts` | every read a viewer can make |

@@ -7342,4 +7342,20 @@ export const mutants: readonly Mutant[] = [
       failure: 'the route did not refuse',
     }],
   },
+  {
+    // a person's grants read as the grants of everyone who shares a team with them
+    id: 'a-team-passes-on-grants',
+    edits: [{
+      file: 'ee/auth/src/sessions/store.ts',
+      find: 'FROM source_grants g WHERE g.user_id = u.id)',
+      replace: 'FROM source_grants g WHERE g.user_id = u.id OR g.user_id IN (SELECT theirs.user_id FROM team_members mine JOIN team_members theirs ON theirs.team_id = mine.team_id WHERE mine.user_id = u.id))',
+    }],
+    cases: [{
+      path: 'search',
+      file: 'services/api/src/identity/admin-teams.integration.test.ts',
+      suite: 'a team and what a person may read',
+      title: 'gives a person nothing to search through a team, whatever is done to the team',
+      failure: 'what a person may read after the person without a grant joins',
+    }],
+  },
 ];

@@ -401,3 +401,56 @@ describe('adding and removing members', () => {
     expect(await stored(site)).toEqual([{ id, version: held + 1, held }]);
   });
 });
+
+describe('a team and what a person may read', () => {
+  it('gives a person nothing to search through a team, whatever is done to the team', async () => {
+    const site = await install('user_based');
+    const { person: admin } = await administrator(site);
+    const granted = await site.signIn(site.people.second);
+    const without = await site.signIn(site.people.nogroup);
+    await site.sql("UPDATE users SET role = 'investigator' WHERE id = ANY ($1::uuid[])", [[granted.userId, without.userId]]);
+    // signing in here grants every source: this person holds none
+    await site.sql('DELETE FROM source_grants WHERE user_id = $1', [without.userId]);
+
+    const body = (answer: { statusCode: number; body: string; json: () => unknown }) => {
+      const read = answer.json() as { error?: { traceId?: string } };
+      delete read.error?.traceId;
+      return [answer.statusCode, read];
+    };
+    const seen = async () => {
+      const reads = [];
+      for (const person of [admin, granted, without]) {
+        for (const url of ['/v1/me', '/v1/sources']) reads.push(body(await site.call(person, { method: 'GET', url })));
+      }
+      reads.push(body(await site.call(without, { method: 'POST', url: '/v1/search/entities', payload: { sourceId: 'demo', text: 'W-1' } })));
+      return {
+        grants: await site.sql('SELECT * FROM source_grants ORDER BY user_id, source_id'),
+        people: await site.sql('SELECT id, role, status, grants_version, account_version FROM users ORDER BY id'),
+        reads,
+      };
+    };
+    const before = await seen();
+    expect(before.reads.at(-1)?.[0]).not.toBe(200);
+
+    let id = '';
+    let version = 0;
+    const done = async (step: string, sent: Parameters<Site['call']>[1]) => {
+      const answer = await site.call(admin, sent);
+      expect(answer.statusCode, `${step}: ${answer.body}`).toBeLessThan(300);
+      if (answer.body !== '') ({ id, version } = adminTeamSavedSchema.parse(answer.json()));
+      else version += 1;
+      expect(await seen(), `what a person may read after ${step}`).toEqual(before);
+    };
+    const add = (step: string, userId: string) => done(step, { method: 'POST', url: `/v1/admin/teams/${id}/members`, payload: { userId, expectedVersion: version } });
+    const drop = (step: string, url: string) => done(step, { method: 'DELETE', url, headers: { 'if-match': `"${version}"` } });
+
+    await done('the team is made', { method: 'POST', url: '/v1/admin/teams', payload: { name: 'Fraud Ops' } });
+    await add('the person with a grant joins', granted.userId);
+    await add('the person without a grant joins', without.userId);
+    await add('an Administrator joins', admin.userId);
+    await done('the team is renamed', { method: 'PUT', url: `/v1/admin/teams/${id}`, payload: { name: 'Claims', expectedVersion: version } });
+    await drop('a person leaves', `/v1/admin/teams/${id}/members/${granted.userId}`);
+    await add('the person comes back', granted.userId);
+    await drop('the team is deleted', `/v1/admin/teams/${id}`);
+  });
+});

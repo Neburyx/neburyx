@@ -118,9 +118,9 @@ function withoutListed(text: string, statements: readonly string[]): string {
   return spans.sort((a, b) => b[0] - a[0]).reduce((kept, [start, end]) => kept.slice(0, start) + kept.slice(start, end).replace(/[^\n]/g, '') + kept.slice(end), text);
 }
 
-/** Test files and test support build rows to prove what a membership does; this file names what it looks for, and the register of stored results names every table and reads none. */
+/** Test files and test support build rows to prove what a membership does; this file names what it looks for, the register of stored results names every table and reads none, and a mutant of the authorization suite writes the back door its test must catch. */
 function isExempt(path: string): boolean {
-  return /\.test\.[cm]?[jt]sx?$/.test(path) || /-test-support\.[cm]?[jt]s$/.test(path) || path.startsWith('services/api/src/testing/') || path === 'tools/workspace-checks/src/architecture/stored-results-register.ts' || path === 'tools/workspace-checks/src/architecture/team-tables.ts';
+  return /\.test\.[cm]?[jt]sx?$/.test(path) || /-test-support\.[cm]?[jt]s$/.test(path) || path.startsWith('services/api/src/testing/') || path === 'tools/workspace-checks/src/architecture/stored-results-register.ts' || path === 'tools/workspace-checks/src/architecture/team-tables.ts' || path === 'tools/authorization-suite/src/mutants.ts';
 }
 
 const lineOf = (text: string, index: number): number => text.slice(0, index).split('\n').length;

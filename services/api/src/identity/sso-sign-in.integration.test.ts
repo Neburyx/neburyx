@@ -818,6 +818,36 @@ describe('a role that changes while sessions live', () => {
   const ofSource = (api: Running, session: string) => api.app.inject({ url: '/v1/entities/anything/node_a/x', headers: { host: HOST, cookie: session } });
   const answered = (answer: { readonly statusCode: number; json<T>(): T }) => [answer.statusCode, answer.json<{ error?: { code: string } }>().error?.code];
 
+  it('leaves grants and what is read alone when only groups no role is mapped to change, and moves the role alone when a mapped one does', async () => {
+    const reading = (claim: string, roles: Record<string, readonly string[]>, database?: TestDatabase) =>
+      running({ ...ssoOf(idp.issuer), sso: { ...ssoOf(idp.issuer).sso, groups_claim: claim, roles } }, undefined, { DEMO_USER: 'synthetic', DEMO_PASSWORD: 'synthetic' }, { sources: [source], ...(database === undefined ? {} : { database }) });
+    // the two claims share team-b; team-a is left and team-c joined
+    const first = await reading('memberOf', { viewer: ['team-b'] });
+    const then = await reading('departments', { viewer: ['team-b'] }, first.database);
+    const moved = await reading('departments', { viewer: ['team-b'], investigator: ['team-c'] }, first.database);
+    await signIn(first, 'moves.teams');
+    await rows(first.database.ownerUrl, "INSERT INTO source_grants (user_id, source_id, granted_by) SELECT u.id, 'anything', u.id FROM users u WHERE u.subject = 'moves.teams'");
+    const held = () => rows(first.database.ownerUrl, "SELECT g.user_id, g.source_id, g.view_sensitive, g.granted_at, u.role, u.grants_version FROM source_grants g JOIN users u ON u.id = g.user_id ORDER BY 1, 2");
+    const sourcesOf = async (api: Running, session: string) => (await api.app.inject({ url: '/v1/sources', headers: { host: HOST, cookie: session } })).json<unknown>();
+    const before = await held();
+
+    const again = await signIn(then, 'moves.teams');
+
+    expect((await members(first)).map((member) => member['external_group_id'])).toEqual(['team-b', 'team-c']);
+    expect(await held()).toEqual(before);
+    const readBefore = await sourcesOf(then, again.session);
+    expect(JSON.stringify(readBefore)).toContain('anything');
+
+    const higher = await signIn(moved, 'moves.teams');
+
+    expect((await me(moved, higher.session)).json()).toMatchObject({ principal: { role: 'investigator' } });
+    expect((await held()).map(({ role: _, ...grant }) => grant)).toEqual(before.map(({ role: _, ...grant }) => grant));
+    expect(await sourcesOf(moved, higher.session)).toEqual(readBefore);
+    await moved.close();
+    await then.close();
+    await first.close();
+  });
+
   it('ends what an older session may do when another sign-in finds the group gone, before any source is read', async () => {
     let reads = 0;
     const counting = <Read extends object>(read: Read): Read =>
