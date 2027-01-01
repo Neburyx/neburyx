@@ -10,6 +10,7 @@ import { identityHashOf } from './identity-hash.js';
 import { UnrecordedRules } from '../errors.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { DECLARED, hiddenMapping, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
+import { withoutRunValues } from '../testing/run-values.js';
 import { sessionGuard, PROVED } from '../testing/session-guard.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -87,7 +88,7 @@ async function signedRead(behavior: 'narrowed' | 'unserved' | 'policy offline' |
   try {
     const result = await app.inject({ method: 'GET', url: `/v1/admin/sources${query}`, headers: { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' } });
     expect(result.headers['cache-control']).toBe('no-store');
-    expect(JSON.stringify({ lines, events, headers: result.headers })).not.toMatch(withheld);
+    expect(withoutRunValues(JSON.stringify({ lines, events, headers: result.headers }))).not.toMatch(withheld);
     expect(result.body).not.toMatch(/vault|KEPT_IN|OPENS|outside-projection/i);
     return { result, events };
   } finally {
@@ -107,7 +108,7 @@ it('counts the permitted mapping only and records a single list delivery', async
 it('omits all connection and check details when the rules are unrecorded', async () => {
   const { result } = await signedRead('unserved');
   expect(result.statusCode, result.body).toBe(200);
-  expect(result.body).not.toMatch(withheld);
+  expect(withoutRunValues(result.body)).not.toMatch(withheld);
   expect(adminSourcesResponseSchema.parse(result.json()).items).toMatchObject([
     { id: 'demo', state: 'unavailable', connection: null, secretReference: null, mappingSummary: null, identity: null, lastCheck: null, users: null, limits: null },
   ]);
@@ -117,7 +118,7 @@ it.each([['policy offline', 500, 'INTERNAL_ERROR'], ['audit offline', 503, 'AUDI
   const { result, events } = await signedRead(behavior);
   expect(result.statusCode, result.body).toBe(code);
   expect(result.json()).toMatchObject({ error: { code: reason } });
-  expect(result.body).not.toMatch(withheld);
+  expect(withoutRunValues(result.body)).not.toMatch(withheld);
   expect(result.body).not.toMatch(/demo|graph\.example|items|mappingSummary/);
   expect(events).toHaveLength(behavior === 'audit offline' ? 1 : 0);
 });

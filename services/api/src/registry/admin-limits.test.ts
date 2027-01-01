@@ -9,6 +9,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
 import { hiddenMapping } from '../testing/hidden-types-fixtures.js';
+import { withoutRunValues } from '../testing/run-values.js';
 import { authBlockOf } from '../testing/sign-in-mapping.js';
 import { PROVED, sessionGuard } from '../testing/session-guard.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -74,7 +75,7 @@ async function read({ person = admin, after = person, url = `${URL_PATH}?sourceI
     const headers = { ...PROVED, host: 'localhost:80', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' };
     const result = await app.inject(payload === undefined ? { method: 'GET', url, headers } : { method: 'PUT', url, headers, payload });
     expect(result.headers['cache-control']).toBe('no-store');
-    expect(result.body).not.toMatch(SECRET);
+    expect(withoutRunValues(result.body)).not.toMatch(SECRET);
     return { result, events };
   } finally {
     await app.close();

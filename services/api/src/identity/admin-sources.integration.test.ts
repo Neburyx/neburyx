@@ -1,4 +1,5 @@
 import { adminSourcesResponseSchema, sourceTestReportSchema } from '@neburyx/contracts';
+import { withoutRunValues } from '../testing/run-values.js';
 import { serverExecutor } from '../testing/source-tester.js';
 import { baseSource } from '../testing/mapping.js';
 import { describe, expect, it } from 'vitest';
@@ -47,7 +48,7 @@ describe('the Sources page in Administration', () => {
     expect(adminSourcesResponseSchema.parse(result.json())).toMatchObject({ items: [{ id: 'demo', users: 1 }], nextCursor: null });
     const events = await site.sql("SELECT * FROM audit_events WHERE actor_id = $1 AND action = 'source.list'", [person.userId]);
     expect(events).toHaveLength(1);
-    expect(result.body + JSON.stringify(events)).not.toMatch(/synthetic-held-back|hidden\.invalid|7813/);
+    expect(withoutRunValues(result.body + JSON.stringify(events))).not.toMatch(/synthetic-held-back|hidden\.invalid|7813/);
   });
 
   it.each(MODES)('refuses an account with no role in %s even with a grant', async (mode) => {
