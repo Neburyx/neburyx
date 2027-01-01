@@ -131,6 +131,39 @@ that skips itself as it runs is listed, and is found by the run.
 - The test runner's module cache is off. It is not keyed by the mutant, so with it on, one mutant's code is served to
   the next.
 
+## Checks of the console
+
+The console's writes and reads are on no read path. Their checks have mutants of their own (`src/console-mutants.ts`),
+one for each place the product asks whether the person is an Administrator, and the tests they make fail are listed here.
+
+| Check | File | Test |
+|---|---|---|
+| a route asks for an Administrator | `services/api/src/identity/console-refusals.integration.test.ts` | are each refused to a Viewer and to an Investigator in %s, with nothing changed |
+| an invite revocation asks under its lock | `services/api/src/identity/console-refusals.integration.test.ts` | revokes no invite for one demoted while the revocation waited |
+| a budget save and the removal of chats look at the person again | `services/api/src/identity/console-refusals.integration.test.ts` | saves no query budget for one demoted while the save waited |
+| a budget save and the removal of chats look at the person again | `services/api/src/identity/console-refusals.integration.test.ts` | keeps the chats for one demoted while the rule that removes them waited |
+| an account change is not made for one demoted while it waited | `services/api/src/identity/console-refusals.integration.test.ts` | enables nobody for one demoted while the change waited |
+| an audit export is not made for one demoted while it waited | `services/api/src/identity/console-refusals.integration.test.ts` | makes no audit export for one demoted while it waited |
+| the record of an export with no file is its Administrator’s | `services/api/src/audit/admin-export.test.ts` | is refused to a maker who is no longer an Administrator, and recorded, where it is %s |
+| an invite is not stored for one demoted while the request runs | `services/api/src/identity/user-invites.integration.test.ts` | stores nothing when the caller is demoted while the request runs |
+
+## Two looks at a write of the console
+
+Where a second check stands behind the first, each is taken out alone and both together:
+
+| Write | First look | Second look | The first alone | The second alone | Both |
+|---|---|---|---|---|---|
+| A role change, a disable, an enable | the route | the store, under its lock | the reads of the same route check (grants, invites); the writes are still refused | nothing | the refusal of a Viewer and an Investigator |
+| A save of grants | the route | the store, under its lock | the same | nothing | the same |
+| An invite | the route | the store, under its lock | the same | the demotion while the request runs | the same |
+| A revocation of an invite | the route | the store, under its lock | the same | the demotion while it waits | the same |
+| An audit export | the route | the look at the scope before the file is kept | the refusal: the request answers `409` | nothing | the refusal: the file is made |
+
+Where "nothing" stands, no test notices that look when it alone is gone: it is the second line of defence, behind the
+look at the person just before the change (the release check).
+
+The query budgets and the settings have one look at the route and the release check behind it.
+
 ## Proved
 
 | Path | Concern | File | Test |

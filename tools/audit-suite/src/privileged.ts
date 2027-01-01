@@ -150,6 +150,33 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
   'source rebind': { 'source.rebind': [{ file: 'services/api/src/source-rebind/rebind.integration.test.ts', title: 'changes no investigation and exits 1 when the event cannot be written' }] },
 };
 
+/** For a write of the console, and the test of a source: the test of a request that is stale or used up, or why the write has no such request. */
+export const STALE: Readonly<Record<string, NamedTest | { readonly none: string }>> = {
+  'POST /v1/admin/audit/exports': { file: 'services/api/src/audit/admin-export.test.ts', title: 'refuses the same key with another request' },
+  'POST /v1/admin/ai-data/connection-test': { none: 'it stores nothing, so there is nothing for a request to be behind' },
+  'PUT /v1/admin/settings/:key': identity('admin-settings', 'keeps one of two changes of the same version'),
+  'PUT /v1/admin/policies/limits': identity('source-limits', 'stores one of two saves made at once from the same version, the first ones too'),
+  'PUT /v1/admin/users/:id/grants': identity('person-grants', 'refuses a save at an older version, also of another source, and lets one of two saves at once through'),
+  'POST /v1/admin/users': identity('user-invites', 'is refused for a name in use or already invited, and for a bad field, storing nothing'),
+  'DELETE /v1/admin/invites/:id': identity('user-invites', 'ends the link with one event, and leaves a used, expired or unknown one as it is'),
+  'PUT /v1/admin/users/:id/role': identity('admin-roles', 'refuses a change made against an older version, raised also by a change that did not come from here'),
+  'POST /v1/admin/users/:id/disable': identity('admin-status', 'refuses to %s for anyone but an Administrator, an account this mode does not list, an older version and a body it does not take'),
+  'POST /v1/admin/users/:id/enable': identity('admin-status', 'refuses to %s for anyone but an Administrator, an account this mode does not list, an older version and a body it does not take'),
+  'POST /v1/sources/:id/test': { none: 'it tests the source as it is when asked, and takes nothing an earlier answer gave' },
+};
+
+/** What is wrong with that column against the writes that have to have it, one sentence each. */
+export function staleProblems(writes: readonly string[], stale: typeof STALE, rows: Readonly<Record<string, unknown>>): string[] {
+  return [
+    ...writes.filter((write) => !(write in stale)).map((write) => `${write} names no test of a stale or used-up request, nor why it has none`),
+    ...Object.keys(stale)
+      .filter((row) => !writes.includes(row))
+      .map((row) => `${row} is listed as a write and is none`),
+    ...writes.filter((write) => !(write in rows)).map((write) => `${write} has no case or named test of a refused record`),
+    ...Object.entries(stale).flatMap(([row, entry]) => ('none' in entry && entry.none === '' ? [`${row} gives no reason`] : [])),
+  ];
+}
+
 export interface Job {
   /** The events that have to be stored before the job's change takes effect; none for a job whose work needs no record. */
   readonly events: readonly string[];

@@ -28,6 +28,15 @@ interface Kept {
   readonly restrictedTypes: { readonly file: string; readonly title: string };
 }
 
+/** The tests the console's mutants make fail. They are on no read path and fill no cell. */
+function parseConsoleChecks(text: string): readonly Named[] {
+  return tableRows(text, 'Checks of the console', 3).map(([check = '', file = '', title = '']) => ({ name: check, file: unquoted(file), title }));
+}
+
+export function readConsoleChecks(): readonly Named[] {
+  return parseConsoleChecks(readFileSync(new URL('../README.md', import.meta.url), 'utf8'));
+}
+
 /**
  * The stored results no cell covers: each has a test of refusal once a person's access changed and one for a hidden type, and both are to be proved rows, the second under hidden types. So a kind
  * of result kept anew fails here until this register names its tests.

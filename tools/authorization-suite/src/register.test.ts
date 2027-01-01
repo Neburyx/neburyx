@@ -8,7 +8,7 @@ import { STORED_RESULTS_REGISTER } from '../../workspace-checks/src/architecture
 import { ciRunsOf, invocationsOf, jobsOfWorkflow, jobsRunning, MUTATION_JOB, scriptsOf, type ConfigOf, type Invocation, type Scripts } from './ci-runs.ts';
 import { mutants } from './mutants.ts';
 import { CELLS, cellOf, CONCERNS, PATHS, ROUTE_LIST_TEST } from './paths.ts';
-import { parseRegister, problems, readRegister, uncoveredResults, type Register, type Surroundings } from './register.ts';
+import { parseRegister, problems, readConsoleChecks, readRegister, uncoveredResults, type Register, type Surroundings } from './register.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const text = (file: string) => readFileSync(join(root, file), 'utf8');
@@ -65,10 +65,11 @@ describe('the register of the authorization promises', () => {
 
   it('names, on its read path, every case a mutant must make fail', () => {
     const rows = register.proved.map((row) => `${row.name.split(' · ')[0] ?? ''}: ${row.file}: ${row.title}`);
+    rows.push(...readConsoleChecks().map((row) => `console: ${row.file}: ${row.title}`));
     const cases = mutants.flatMap((mutant) => mutant.cases.map((each) => `${each.path}: ${each.file}: ${each.declared ?? each.title}`));
     expect(cases.length).toBeGreaterThan(1);
     expect(cases.filter((each) => !rows.includes(each))).toEqual([]);
-    expect(mutants.flatMap((mutant) => mutant.cases).filter((each) => PATHS[each.path] === undefined)).toEqual([]);
+    expect(mutants.flatMap((mutant) => mutant.cases).filter((each) => each.path !== 'console' && PATHS[each.path] === undefined)).toEqual([]);
   });
 });
 

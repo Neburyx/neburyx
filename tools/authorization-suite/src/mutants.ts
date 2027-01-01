@@ -1,3 +1,4 @@
+import { consoleMutants } from './console-mutants.ts';
 import type { Mutant } from './types.ts';
 
 export const mutants: readonly Mutant[] = [
@@ -7358,4 +7359,5 @@ export const mutants: readonly Mutant[] = [
       failure: 'what a person may read after the person without a grant joins',
     }],
   },
+  ...consoleMutants,
 ];

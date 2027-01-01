@@ -387,7 +387,8 @@ describe('the record of an audit export that is no longer a file', () => {
 
   it.each(['expired', 'past its date', 'never made'] as const)('is refused to a maker who is no longer an Administrator, and recorded, where it is %s', async (status) => {
     const { read, refusals } = await made(status);
-    await expect(read({ ...ADMIN, role: 'investigator' })).rejects.toMatchObject({ code: 'ACCESS_DENIED', details: { reason: 'access-changed' } });
+    const outcome = await read({ ...ADMIN, role: 'investigator' }).catch((error: unknown) => error);
+    expect(outcome).toMatchObject({ code: 'ACCESS_DENIED', details: { reason: 'access-changed' } });
     expect(refusals).toMatchObject([{ action: 'audit.export.download', result: 'denied', actorId: ADMIN.id }]);
   });
 

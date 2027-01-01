@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ciRunsOf, runsFile, vitestArguments } from './ci-runs.ts';
 import { ROUTE_LIST_TEST } from './paths.ts';
-import { readRegister } from './register.ts';
+import { readConsoleChecks, readRegister } from './register.ts';
 import { CASES, casesListed, casesRun, reportedIn, unlike, unproved, type Reported } from './reported.ts';
 
 // Runs every test the register names as proved, and the test behind the list of routes, each file with the config its CI job runs it with.
@@ -14,7 +14,7 @@ const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const { invocations, configOf } = await ciRunsOf(repository);
 const groups = new Map<string, { directory: string; config: string; environment: Readonly<Record<string, string>>; files: string[] }>();
 const unrun: string[] = [];
-const { proved } = readRegister();
+const proved = [...readRegister().proved, ...readConsoleChecks()];
 const files = [...new Set([...proved.map((row) => row.file), ROUTE_LIST_TEST])];
 for (const file of files) {
   const found = invocations.find((each) => runsFile(each, file, configOf));

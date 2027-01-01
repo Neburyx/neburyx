@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { MAY_NOT_RUN } from '@neburyx/test-register';
-import { declaresNamed, HELD, jobProblems, markedProblems, markedRows, namedTests, type Held, MODEL_CALL_READS } from './privileged.js';
+import { CONSOLE_OPERATIONS } from '../../../services/api/src/testing/console-inventory.js';
+import { declaresNamed, HELD, jobProblems, markedProblems, markedRows, namedTests, type Held, MODEL_CALL_READS, STALE, staleProblems } from './privileged.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { HIDDEN_ONLY } from './route-events.js';
 
@@ -18,6 +19,7 @@ const RUN_BY: readonly (readonly [RegExp, string])[] = [
   [/^services\/api\/src\/identity\/[^/]+\.integration\.test\.ts$/u, 'pnpm test:identity'],
   [/^services\/api\/src\/(audit\/[^/]+|patterns\/pattern-events[^/]*)\.integration\.test\.ts$/u, 'pnpm test:audit:postgres'],
   [/^services\/api\/src\/(migrate\/(?!audit-)|source-rebind\/)[^/]+\.integration\.test\.ts$/u, 'pnpm test:integration'],
+  [/^services\/api\/src\/[^/]+\/(?![^/]*\.integration\.)[^/]+\.test\.ts$/u, 'pnpm test:unit:${{ matrix.group }}'],
 ];
 
 describe('the reads that call the model service', () => {
@@ -43,6 +45,25 @@ describe('what a refused event must leave unchanged', () => {
     expect(named.filter((test) => !declaresNamed(test, read)).map((test) => `${test.name}: ${test.file}: ${test.title}`)).toEqual([]);
     expect(named.filter((test) => MAY_NOT_RUN.test(read(test.file) ?? '')).map((test) => test.file)).toEqual([]);
     expect(named.filter((test) => !RUN_BY.some(([files, command]) => files.test(test.file) && ciRuns.includes(command))).map((test) => test.file)).toEqual([]);
+  });
+});
+
+describe('the stale or used-up request of each write of the console', () => {
+  const writes = [...new Set(CONSOLE_OPERATIONS.filter((operation) => !operation.route.startsWith('GET ')).map((operation) => operation.route)), 'POST /v1/sources/:id/test'];
+  const proved = { ...HELD.cases, ...HELD.named };
+
+  it('has a test named, or says why there is none, beside its case of a refused record', () => {
+    expect(staleProblems(writes, STALE, proved)).toEqual([]);
+    const named = Object.values(STALE).flatMap((entry) => ('none' in entry ? [] : [entry]));
+    expect(named.length).toBeGreaterThan(6);
+    expect(named.filter((test) => !declaresNamed(test, read)).map((test) => `${test.file}: ${test.title}`)).toEqual([]);
+    expect(named.filter((test) => MAY_NOT_RUN.test(read(test.file) ?? '')).map((test) => test.file)).toEqual([]);
+    expect(named.filter((test) => !RUN_BY.some(([files, command]) => files.test(test.file) && ciRuns.includes(command))).map((test) => test.file)).toEqual([]);
+  });
+
+  it('is reported when a write is left out, when a row is no write and when a reason is empty', () => {
+    expect(staleProblems(['POST /v1/things'], {}, {})).toEqual(['POST /v1/things names no test of a stale or used-up request, nor why it has none', 'POST /v1/things has no case or named test of a refused record']);
+    expect(staleProblems([], { 'POST /v1/gone': { none: '' } }, {})).toEqual(['POST /v1/gone is listed as a write and is none', 'POST /v1/gone gives no reason']);
   });
 });
 
