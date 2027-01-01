@@ -1,3 +1,4 @@
+import { ERROR_TABLE } from '@neburyx/contracts';
 import { expect, test } from '@playwright/test';
 import { withAccess } from './support/access.ts';
 import { signedInForInvites } from './support/console-overview.ts';
@@ -40,7 +41,7 @@ for (const mode of ['user_based', 'sso'] as const) {
     }
     await expect(page.getByRole('button', { name: 'Teams · 3' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText(mode === 'sso' ? 'Teams come from the groups in your identity provider.' : 'A team is only a group of people. It grants no access to data.')).toBeVisible();
-    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/teams-${mode}-${info.project.name}-${page.viewportSize()?.width}.png` });
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/teams-${mode}-${info.project.name}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect(await table.evaluate((element) => element.getBoundingClientRect().right <= document.documentElement.clientWidth)).toBe(true);
 
@@ -104,3 +105,45 @@ for (const mode of ['user_based', 'sso'] as const) {
     expect(sent).toEqual([]);
   });
 }
+
+test('shows an empty list and what failed, each in its place', async ({ context, page }, info) => {
+  await signedInForInvites(context);
+  const shot = async (name: string) => {
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}.png` });
+  };
+  // the client reads only the API's own sentences, so an answer with other words would be one it cannot read
+  const refused = (code: 'AUDIT_UNAVAILABLE' | 'CONFLICT', message: string, details?: object) => ({ status: ERROR_TABLE[code].status, headers: HEADERS, json: { error: { code, message, retryable: code === 'CONFLICT' ? false : ERROR_TABLE[code].retryable, traceId: 'tr-0192f000', ...(details === undefined ? {} : { details }) } } });
+  const unrecorded = refused('AUDIT_UNAVAILABLE', ERROR_TABLE.AUDIT_UNAVAILABLE.message);
+  let state: 'empty' | 'listed' | 'failed' = 'empty';
+  await context.route((url) => url.pathname === `/v1/admin/teams/${id(1)}/members`, (route) => route.fulfill(unrecorded));
+  await context.route((url) => url.pathname === '/v1/admin/teams', (route) => {
+    if (route.request().method() === 'POST') return route.fulfill(refused('CONFLICT', 'A team already has this name.', { reason: 'team-name-in-use' }));
+    if (state === 'failed') return route.fulfill(unrecorded);
+    const items = state === 'empty' ? [] : [team(1, 'Fraud Ops', 8, { createdAt: '2026-08-12T09:00:00.000Z' })];
+    return route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items, total: { value: items.length, quality: 'exact', scope: 'teams' }, nextCursor: null } });
+  });
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: /^Teams/ }).click();
+  await expect(page.getByRole('button', { name: 'New team' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Teams' })).toHaveCount(0);
+  await shot('empty');
+
+  await page.getByRole('button', { name: 'New team' }).click();
+  await page.getByRole('textbox', { name: 'Team name' }).fill('Fraud Ops');
+  await page.getByRole('button', { name: 'Create team' }).click();
+  await expect(page.getByRole('dialog').getByText('A team already has this name.')).toBeVisible();
+  await shot('failure-name');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+  state = 'listed';
+  await page.getByRole('button', { name: 'Refresh teams' }).click();
+  await page.getByRole('button', { name: 'Members of Fraud Ops' }).click();
+  await expect(page.getByRole('complementary').getByRole('button', { name: /^Try again/ })).toBeVisible();
+  await shot('failure-members');
+  await page.keyboard.press('Escape');
+
+  state = 'failed';
+  await page.getByRole('button', { name: 'Refresh teams' }).click();
+  await expect(page.getByRole('button', { name: /^Try again/ })).toBeVisible();
+  await shot('failure-list');
+});
