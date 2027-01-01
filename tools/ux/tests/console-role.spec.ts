@@ -176,8 +176,11 @@ for (const open of [0, 2]) {
   test(`says how many open invites end with another Administrator's role: ${open}`, async ({ context, page }, info) => {
     await signedInForInvites(context);
     await issuedInvites(context, open);
+    // two Administrators: the signed-in one, and the one whose role is changed
+    const admin = (last: string, name: string) => ({ id: `0198c0de-0000-7000-8000-0000000000${last}`, name, email: `${name.toLowerCase().replace(' ', '.')}@example.test`, role: 'administrator', status: 'active', lastActiveAt: null, signInName: name.toLowerCase().replace(' ', '.'), locked: false, breakGlass: false, version: 1, sources: [] });
+    await context.route((url) => url.pathname === '/v1/admin/users', (route) => route.fulfill({ headers: HEADERS, json: { mode: 'user_based', items: [admin('0a', 'Avery Quinn'), admin('0b', 'Jordan Pike')], total: { value: 2, quality: 'exact', scope: 'users' }, openInvites: open, nextCursor: null } }));
     await page.goto('/admin/users');
-    await page.getByRole('combobox', { name: 'Role of Avery Quinn' }).selectOption('investigator');
+    await page.getByRole('combobox', { name: 'Role of Jordan Pike' }).selectOption('investigator');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText(open === 0 ? 'They have no open invites to end.' : 'The open invites they made will end (2 now).');
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
