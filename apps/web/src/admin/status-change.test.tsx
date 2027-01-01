@@ -174,9 +174,9 @@ describe('the open invites a change will end', () => {
   const demote = async (role: AdminRoleRequest['role'] = 'viewer') => userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Role of Person 1' }), role);
 
   it.each([
-    [0, 'They have no open invites to end, as counted when this opened.'],
-    [1, '1 open invite they made will end, as counted when this opened.'],
-    [3, '3 open invites they made will end, as counted when this opened.'],
+    [0, 'They have no open invites to end.'],
+    [1, 'The open invites they made will end (1 now).'],
+    [3, 'The open invites they made will end (3 now).'],
   ])('says, on the demotion of an Administrator with %s, how many will end', async (value, line) => {
     const asked = counted([user('1', { role: 'administrator' })], invites(value));
     await demote();
@@ -194,7 +194,7 @@ describe('the open invites a change will end', () => {
   it('says on a disable how many will end, and nothing of none for an account that is no Administrator', async () => {
     const asked = counted([user('1')], invites(2));
     await choose('Disable');
-    expect(await within(dialog()).findByText('2 open invites they made will end, as counted when this opened.')).toBeTruthy();
+    expect(await within(dialog()).findByText('The open invites they made will end (2 now).')).toBeTruthy();
     await confirm('Cancel');
     expect(asked).toEqual(['1']);
   });
@@ -224,5 +224,39 @@ describe('the open invites a change will end', () => {
     await demote();
     expect(within(dialog()).getByRole('status').textContent).toBe(STATUS_COPY.invites.counting(false));
     expect((within(dialog()).getByRole('button', { name: 'Change role' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('the row menu while the list is being read again', () => {
+  it('still closes by Esc, says why, and starts no change', async () => {
+    let reads = 0;
+    const sent: string[] = [];
+    const client: ApiClient = {
+      ...clientWith({ me: admin, sources: [source('demo')] }),
+      getAdminUsers: async () => ((reads += 1) === 1 ? list('user_based', [user('1')]) : new Promise<never>(() => undefined)),
+      postAdminUserDisable: async (userId) => {
+        sent.push(userId);
+        return { ok: true, value: { version: 4 } };
+      },
+    };
+    renderApp('/admin/users', client);
+    const button = await screen.findByRole('button', { name: 'Actions for Person 1' });
+    await userEvent.click(button);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Disable' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(reads).toBe(2));
+
+    await userEvent.click(button);
+    const item = screen.getByRole('menuitem', { name: /Disable/u });
+    expect(document.activeElement).toBe(item);
+    expect(item.textContent).toContain(STATUS_COPY.waiting);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+
+    await userEvent.click(button);
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toEqual(['1']);
   });
 });

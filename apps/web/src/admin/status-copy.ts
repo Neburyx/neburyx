@@ -1,11 +1,12 @@
 export const STATUS_COPY = {
   menu: (name: string): string => `Actions for ${name}`,
+  waiting: 'Not until the list is read again.',
   invites: {
     counting: (own: boolean): string => `Counting the open invites ${own ? 'you' : 'they'} made…`,
     count: (count: number, own: boolean): string =>
       count === 0
-        ? `${own ? 'You have' : 'They have'} no open invites to end, as counted when this opened.`
-        : `${count} open ${count === 1 ? 'invite' : 'invites'} ${own ? 'you' : 'they'} made will end, as counted when this opened.`,
+        ? `${own ? 'You have' : 'They have'} no open invites to end.`
+        : `The open invites ${own ? 'you' : 'they'} made will end (${count} now).`,
     unread: (own: boolean): string => `How many open invites ${own ? 'you' : 'they'} made will end could not be read.`,
   },
   disable: {

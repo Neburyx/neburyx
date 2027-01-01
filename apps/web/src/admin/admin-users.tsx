@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DirectoryUser } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import { boundedRead } from '../api/read-wait.js';
@@ -42,6 +42,16 @@ function LastActive({ at }: { readonly at: string | null }) {
   );
 }
 
+/** An address that may break after its @ or a dot, and nowhere else. */
+function Address({ value }: { readonly value: string }) {
+  return value.split(/(?<=[@.])/u).map((part, index) => (
+    <Fragment key={index}>
+      {index === 0 ? null : <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 interface RowProps {
   readonly user: DirectoryUser;
   readonly userBased: boolean;
@@ -60,7 +70,7 @@ function Row({ user, userBased, viewed, refused, waiting, onView, onRole, onStat
     <tr className={viewed ? 'admin-user-viewed' : undefined}>
       <th scope="row">
         <span className="admin-user-name">{user.name}</span>
-        <span className="admin-user-email">{user.breakGlass ? USERS_COPY.breakGlassLine : user.email ?? USERS_COPY.noEmail}</span>
+        <span className="admin-user-email">{user.breakGlass ? USERS_COPY.breakGlassLine : user.email === null ? USERS_COPY.noEmail : <Address value={user.email} />}</span>
         {user.breakGlass ? <span className="pill pill-locked">{USERS_COPY.breakGlass}</span> : null}
       </th>
       {userBased ? <td>{user.signInName ?? USERS_COPY.noSources}</td> : null}

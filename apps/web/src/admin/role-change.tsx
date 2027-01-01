@@ -51,6 +51,7 @@ export function RoleDialog({ user, role, onClose, onSettled }: Props) {
       title={ROLE_COPY.title(user.name)}
       confirmLabel={ROLE_COPY.confirm}
       busyLabel={ROLE_COPY.busy}
+      tone="primary"
       send={(signal) => client.putAdminUserRole(user.id, { role, expectedVersion: user.version }, signal)}
       saved={ROLE_COPY.saved(user.name, roleName(role))}
       unknown={ROLE_COPY.unknown(user.name)}

@@ -23,11 +23,13 @@ export function AccountMenu({ user, waiting, onPick }: { readonly user: Director
         {
           id: verb,
           label: STATUS_COPY[verb].item,
-          disabled: waiting,
+          // not disabled: the menu puts the focus, and so Esc and the arrows, only on an item that is not
+          disabled: false,
+          ...(waiting ? { description: STATUS_COPY.waiting } : {}),
           run: (close) => {
             // the button takes the focus before the dialog opens, so that it is there to get it back
             close(true);
-            if (button.current !== null) onPick(verb, button.current);
+            if (!waiting && button.current !== null) onPick(verb, button.current);
           },
         },
       ]}

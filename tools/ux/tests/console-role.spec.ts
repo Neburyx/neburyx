@@ -32,6 +32,7 @@ const issuedInvites = (context: BrowserContext, open: number) =>
 
 test('asks before a role changes, and says what a refused change came to, by keyboard', async ({ context, page }, info) => {
   await signedInForInvites(context);
+  await issuedInvites(context, 0);
   const sent = await roleChanges(context, refusal('CONFLICT', 'last-administrator'), refusal('CONFLICT', 'stale-version'));
   await page.goto('/admin/users');
   const shot = async (name: string) => {
@@ -51,15 +52,18 @@ test('asks before a role changes, and says what a refused change came to, by key
   await expect(control).toHaveValue('investigator');
   expect(sent).toEqual([]);
 
-  await control.selectOption('viewer');
+  // the refusal is of the one Administrator
+  const only = page.getByRole('combobox', { name: 'Role of Avery Quinn' });
+  await only.focus();
+  await only.selectOption('viewer');
   await page.keyboard.press('Tab');
-  await expect(dialog.getByRole('button', { name: 'Change role' })).toBeFocused();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Change role' })).toBeFocused();
   await page.keyboard.press('Enter');
   const refused = page.getByRole('alert').filter({ hasText: 'At least one active Administrator is required.' });
   await expect(refused).toBeVisible();
-  await expect(control).toHaveValue('investigator');
-  await expect(control).toHaveAttribute('aria-invalid', 'true');
-  await expect(control).toBeFocused();
+  await expect(only).toHaveValue('administrator');
+  await expect(only).toHaveAttribute('aria-invalid', 'true');
+  await expect(only).toBeFocused();
   await expectInsideViewport(page, { refused });
   await shot('51-last-administrator');
 
@@ -90,7 +94,7 @@ test('signs an Administrator who demotes themself out, with no error page', asyn
   await page.getByRole('combobox', { name: 'Role of Avery Quinn' }).selectOption('viewer');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('You will be signed out.');
-  await expect(dialog).toContainText('1 open invite you made will end, as counted when this opened.');
+  await expect(dialog).toContainText('The open invites you made will end (1 now).');
   await expectInsideViewport(page, { dialog });
   if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/50-demote-${info.project.name}-${page.viewportSize()?.width}.png` });
   await dialog.getByRole('button', { name: 'Change role' }).click();
@@ -132,7 +136,7 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Disable Jordan Pike?' });
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(dialog).toContainText('2 open invites they made will end, as counted when this opened.');
+  await expect(dialog).toContainText('The open invites they made will end (2 now).');
   await expectInsideViewport(page, { dialog });
   await shot('50-disable');
   await page.keyboard.press('Escape');
@@ -149,8 +153,16 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   expect((await page.getByText('Disabled', { exact: true }).boundingBox())?.height).toBeLessThan(32);
   await shot('46-disabled');
   await expect(button).toBeFocused();
+  // the address breaks after @ or a dot only, the headings not at all, and the row's two controls stand apart
+  const email = page.locator('.admin-user-email').first();
+  expect(await email.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  for (const heading of await page.locator('.admin-user-list thead th').all()) expect((await heading.boundingBox())?.height).toBeLessThan(48);
+  const view = await page.getByRole('button', { name: 'View access of Jordan Pike' }).boundingBox();
+  expect(((await button.boundingBox())?.x ?? 0) - ((view?.x ?? 0) + (view?.width ?? 0))).toBeGreaterThanOrEqual(8);
+  expect(await page.locator('.admin-user-list').evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
 
   await page.keyboard.press('Enter');
+  await shot('46-menu-enable');
   await page.keyboard.press('Enter');
   const enabling = page.getByRole('dialog', { name: 'Enable Jordan Pike?' });
   await shot('enable');
@@ -159,3 +171,16 @@ test('asks before an account is disabled or enabled, and shows what is stored, b
   expect(sent).toEqual([{ expectedVersion: 1 }, { expectedVersion: 2 }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
+
+for (const open of [0, 2]) {
+  test(`says how many open invites end with another Administrator's role: ${open}`, async ({ context, page }, info) => {
+    await signedInForInvites(context);
+    await issuedInvites(context, open);
+    await page.goto('/admin/users');
+    await page.getByRole('combobox', { name: 'Role of Avery Quinn' }).selectOption('investigator');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(open === 0 ? 'They have no open invites to end.' : 'The open invites they made will end (2 now).');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/50-demote-other-${open}-${info.project.name}-${page.viewportSize()?.width}.png` });
+  });
+}
