@@ -21,7 +21,7 @@ interface RebindChange {
 export type BeforeRebindCommit = (change: RebindChange, transaction: AuditTransaction) => Promise<void>;
 
 /** The update and what it replaced in one statement: each row is one old hash, the first few in their own order, with the totals over all of them. */
-const REBIND = `WITH held AS (SELECT id, source_identity_hash AS old_hash FROM investigations WHERE source_id = $1 AND source_identity_hash <> $2 FOR UPDATE),
+const REBIND = `WITH held AS (SELECT id, source_identity_hash AS old_hash FROM investigations WHERE source_id = $1 AND source_identity_hash <> $2 ORDER BY id FOR UPDATE),
      changed AS (UPDATE investigations SET source_identity_hash = $2 FROM held WHERE investigations.id = held.id RETURNING held.old_hash)
    SELECT old_hash, (sum(count(*)) OVER ())::int AS investigations, (count(*) OVER ())::int AS old_hashes FROM changed GROUP BY old_hash ORDER BY old_hash LIMIT $3`;
 

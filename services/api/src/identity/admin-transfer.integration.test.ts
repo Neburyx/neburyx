@@ -4,50 +4,13 @@ import {
   evidencePackListSchema,
   investigationListResponseSchema,
   investigationResponseSchema,
-  openInvestigationResponseSchema,
   saveViewResponseSchema,
   viewListResponseSchema,
 } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { useInstallations, type Installation, type Mode, type Session } from '../testing/installation.js';
+import type { Installation, Session } from '../testing/installation.js';
+import { ANCHOR, disable, events, everything, failure, opened, OWNED, succeeds, transfer, useTransfers, versionOf } from '../testing/transfers.js';
 
-const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
-
-const ANCHOR = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
-
-async function started(mode: Mode = 'user_based') {
-  const site = await install(mode);
-  const admin = await site.signIn(site.people.first);
-  const leaver = await site.signIn(site.people.second);
-  const heir = await site.signIn(site.people.nogroup);
-  await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [admin.userId]);
-  await site.sql("UPDATE users SET role = 'investigator' WHERE id IN ($1, $2)", [leaver.userId, heir.userId]);
-  return { site, admin, leaver, heir };
-}
-
-const versionOf = async (site: Installation, id: string): Promise<number> => Number((await site.sql('SELECT account_version FROM users WHERE id = $1', [id]))[0]?.['account_version']);
-const disable = async (site: Installation, admin: Session, id: string): Promise<number> => {
-  const answer = await site.call(admin, { method: 'POST', url: `/v1/admin/users/${id}/disable`, payload: { expectedVersion: await versionOf(site, id) } });
-  expect(answer.statusCode, answer.body).toBe(200);
-  return versionOf(site, id);
-};
-const transfer = (site: Installation, by: Session, from: string, toUserId: string, expectedVersion: number) => site.call(by, { method: 'POST', url: `/v1/admin/users/${from}/transfer-investigations`, payload: { toUserId, expectedVersion } });
-const failure = (answer: { statusCode: number; json: () => unknown }) => {
-  const { error } = answer.json() as { error: { code: string; details?: { reason?: string } } };
-  return [answer.statusCode, error.code, error.details?.reason];
-};
-const events = (site: Installation) =>
-  site.sql("SELECT action, actor_id, actor_role, source_id, investigation_id, resource_type, resource_ref, detail FROM audit_events WHERE action IN ('user.investigations.transfer', 'investigation.transfer') ORDER BY action DESC, investigation_id");
-const OWNED = 'SELECT i.id, i.owner_id, i.version, i.title, i.deleted_at IS NOT NULL AS deleted, d.created_by AS draft_by, d.counts_policy_version AS counts, d.notes FROM investigations i JOIN saved_views d ON d.investigation_id = i.id AND d.kind = \'draft\' ORDER BY i.id';
-const everything = async (site: Installation) => ({ owned: await site.sql(OWNED), users: await site.sql('SELECT id, account_version FROM users ORDER BY id'), events: await events(site) });
-
-async function succeeds(site: Installation, session: Session, sent: Parameters<Installation['call']>[1]) {
-  const answer = await site.call(session, sent);
-  expect(answer.statusCode, `${sent.method} ${sent.url} ${answer.body}`).toBeLessThan(300);
-  return answer;
-}
-
-const opened = async (site: Installation, session: Session): Promise<string> => openInvestigationResponseSchema.parse((await succeeds(site, session, { method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: ANCHOR } })).json()).investigation.id;
 const read = async (site: Installation, session: Session, id: string) => investigationResponseSchema.parse((await succeeds(site, session, { method: 'GET', url: `/v1/investigations/${id}` })).json());
 const listed = async (site: Installation, session: Session): Promise<readonly string[]> => investigationListResponseSchema.parse((await succeeds(site, session, { method: 'GET', url: '/v1/investigations' })).json()).items.map((item) => item.id).sort();
 const savedView = async (site: Installation, session: Session, id: string, name: string): Promise<string> => {
@@ -71,6 +34,9 @@ async function withWork() {
   await succeeds(site, leaver, { method: 'DELETE', url: `/v1/investigations/${deleted}`, headers: { 'if-match': `"${investigation.version}"` } });
   return { ...rig, live, deleted };
 }
+
+const FORGET_CODE = 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1';
+const { started } = useTransfers(FORGET_CODE);
 
 describe('moving the investigations of a disabled account to another', () => {
   it('moves each with its draft, the deleted one too, and records the accounts once and each investigation once', async () => {
@@ -198,9 +164,7 @@ describe('a transfer that is refused', () => {
   });
 
   it('is unknown to an installation that signs in through the identity provider', async () => {
-    const site = await install('sso');
-    const admin = await site.signIn(site.people.first);
-    const other = await site.signIn(site.people.second);
+    const { site, admin, leaver: other } = await started('sso');
     await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [admin.userId]);
     expect(failure(await transfer(site, admin, other.userId, admin.userId, 1))).toEqual([404, 'NOT_FOUND', undefined]);
   });

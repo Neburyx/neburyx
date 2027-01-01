@@ -1,5 +1,6 @@
 import { layoutDocumentSchema, MAX_TITLE_LENGTH, queryContextDocumentSchema, storedAiNotesSchema, type AiNotesEntryInput, type AuditTransaction, type InvestigationSave, type LayoutDocument, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
+import { AppError } from '../errors.js';
 import type { SavedAccess } from '../identity/saved-access.js';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
 import { answeredSave, type ShownAlike } from '../investigations/shown-save.js';
@@ -429,6 +430,9 @@ export async function createInvestigation(pool: pg.Pool, input: NewInvestigation
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // held against a disable and a transfer, which then move this row or have already refused it; shared, so creates by one person do not wait for each other
+    const owner = await client.query(`SELECT 1 FROM users WHERE id = $1 AND status = 'active' FOR SHARE`, [input.ownerId]);
+    if (owner.rowCount === 0) throw new AppError('UNAUTHENTICATED');
     if (input.caseRef !== null) {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['open-investigation', input.ownerId, input.sourceId, input.caseRef, input.startingEntityType, input.startingStableId])]);
       const existing = await newestReusable(client, { ownerId: input.ownerId, sourceId: input.sourceId, caseRef: input.caseRef, entityType: input.startingEntityType, stableId: input.startingStableId });
