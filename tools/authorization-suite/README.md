@@ -143,6 +143,7 @@ one for each place the product asks whether the person is an Administrator, and 
 | a budget save and the removal of chats look at the person again | `services/api/src/identity/console-refusals.integration.test.ts` | saves no query budget for one demoted while the save waited |
 | a budget save and the removal of chats look at the person again | `services/api/src/identity/console-refusals.integration.test.ts` | keeps the chats for one demoted while the rule that removes them waited |
 | an account change is not made for one demoted while it waited | `services/api/src/identity/console-refusals.integration.test.ts` | enables nobody for one demoted while the change waited |
+| a transfer is not made for one demoted while it waited | `services/api/src/identity/console-refusals.integration.test.ts` | moves no investigations for one demoted while the transfer waited |
 | an audit export is not made for one demoted while it waited | `services/api/src/identity/console-refusals.integration.test.ts` | makes no audit export for one demoted while it waited |
 | the record of an export with no file is its Administrator’s | `services/api/src/audit/admin-export.test.ts` | is refused to a maker who is no longer an Administrator, and recorded, where it is %s |
 | an invite is not stored for one demoted while the request runs | `services/api/src/identity/user-invites.integration.test.ts` | stores nothing when the caller is demoted while the request runs |

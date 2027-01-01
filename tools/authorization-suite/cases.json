@@ -1419,6 +1419,9 @@
     "makes no audit export for one demoted while it waited": [
       "a change of the console that waits while its maker is demoted > makes no audit export for one demoted while it waited"
     ],
+    "moves no investigations for one demoted while the transfer waited": [
+      "a change of the console that waits while its maker is demoted > moves no investigations for one demoted while the transfer waited"
+    ],
     "revokes no invite for one demoted while the revocation waited": [
       "a change of the console that waits while its maker is demoted > revokes no invite for one demoted while the revocation waited"
     ],
