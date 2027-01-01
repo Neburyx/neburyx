@@ -200,7 +200,8 @@ describe('the Users and access page', () => {
     expect(screen.getByText('Showing the last answer while refreshing')).toBeTruthy();
     expect(screen.getByText('Person 1')).toBeTruthy();
     next.answer(failed(code));
-    expect(await screen.findByText(/Could not refresh the users/)).toBeTruthy();
+    // the reason is a sentence of its own after this one
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Could not refresh the users\. [A-Z]/);
     expect(screen.getByText('Person 1')).toBeTruthy();
   });
 

@@ -10,7 +10,7 @@ export const USERS_COPY = {
   never: 'Never',
   refresh: 'Refresh users',
   refreshing: 'Showing the last answer while refreshing',
-  refreshFailed: 'Could not refresh the users.',
+  refreshFailed: 'Could not refresh the users. ',
   listChanged: 'The list of users changed. Start it again to see it as it is now.',
   startAgain: 'Start list again',
   previous: 'Previous',

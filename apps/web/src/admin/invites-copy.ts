@@ -35,7 +35,7 @@ export const MAYBE_INVITED = 'No answer came back, so the invite may exist. Chec
 
 export const PENDING_COPY = {
   refresh: 'Refresh invites',
-  refreshFailed: 'Could not refresh the invites.',
+  refreshFailed: 'Could not refresh the invites. ',
   views: 'Accounts and invites',
   tab: 'Pending invites',
   columns: ['Email', 'Role', 'Sent by', 'Expires (UTC)', 'Used (UTC)'],

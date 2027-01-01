@@ -78,6 +78,15 @@ describe('pending invites', () => {
     expect(await screen.findByRole('table', { name: 'Pending invites' })).toBeTruthy();
   });
 
+  it('keeps the rows it holds when a refresh fails, and says why after a space', async () => {
+    open([page(), refused('AUDIT_UNAVAILABLE')]);
+    await tab();
+    await screen.findByRole('table', { name: 'Pending invites' });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh invites' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Could not refresh the invites\. [A-Z]/);
+    expect(screen.getByRole('table', { name: 'Pending invites' })).toBeTruthy();
+  });
+
   it('drops the rows it holds once the person is refused', async () => {
     open([page(), refused('ACCESS_DENIED')]);
     await tab();
