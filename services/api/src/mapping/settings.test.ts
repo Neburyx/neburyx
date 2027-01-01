@@ -19,6 +19,11 @@ describe('connection address', () => {
   ])('refuses %s', (_name, uri, reason) => {
     expectRefused(baseSource({ uri }), 'sources[0].uri', reason);
   });
+
+  it('does not repeat the user name or password of an address it refuses', () => {
+    const issue = expectRefused(baseSource({ uri: 'neo4j://qzmk-login:qzmk-password@host.example.test:7687' }), 'sources[0].uri', 'carries credentials');
+    expect(JSON.stringify(issue)).not.toContain('qzmk');
+  });
 });
 
 describe('authentication', () => {

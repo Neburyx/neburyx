@@ -110,3 +110,6 @@ export async function expectNothingMarked(database: TestDatabase): Promise<void>
   expect(await storedMarked(database), 'marked values stored').toEqual([]);
   expect(logged, 'marked values logged').toEqual([]);
 }
+
+/** Every line written to standard output since the sink was put on, as it was written. */
+export const writtenLines = (): readonly string[] => [...lines, ...(unfinished === '' ? [] : [unfinished])];

@@ -22,6 +22,13 @@ export async function startApi(
   return { result, get stderr() { return stderr; } };
 }
 
+/** As `startApi`, keeping what the application logs, at every level. */
+export async function startApiLogged(env: Readonly<Record<string, string | undefined>>) {
+  let logged = '';
+  const started = await startApi(env, undefined, { logger: pino({ level: 'trace' }, { write: (line: string) => (logged += line) }) });
+  return { ...started, logged: () => logged };
+}
+
 export async function stopApi(result: StartResult): Promise<void> {
   if (result.exitCode === 0) await result.app.close();
 }

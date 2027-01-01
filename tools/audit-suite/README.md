@@ -47,6 +47,15 @@ or refused. `src/no-values.integration.test.ts` plants values and shows that the
 The application's other logs are not searched here. The identity tests (`services/api/src/identity/`, run by
 `pnpm test:identity`) search what the sign-in flows leave behind, those logs included, for passwords, codes, keys and tokens.
 
+## No secret of the console
+
+`src/console-secrets.integration.test.ts` sends every operation of the console (`services/api/src/testing/console-inventory.ts`) and the test of a source: answered, refused, and failing in the source, the model
+service, the audit record and the application's database; and a migration and a start against a database that cannot be reached. Every answer and its headers, the audit CSV among them, the application's log
+at every level, every line of standard output and every audit row are searched, plainly, percent-encoded and in base64, for the secrets of the installation: the source's host, database name, login and
+password, the model key, the identity provider's secret, the authenticator keys, passwords, session cookies and proofs, issued links, and the application's database passwords and address. Two things are
+allowed: the connection field of the list of sources, which an Administrator is given for a source they hold a grant on, and a link in the one answer that issues it. `src/console-secrets.test.ts` puts a
+secret in each place searched and shows that it is found. That a link is not in the page, the address or the browser's storage after its dialog is closed is a browser test, `tools/ux/tests/console-links.spec.ts`.
+
 ## The register
 
 The register below says what proves each claim. A test of this package fails when a named test is gone, renamed or
@@ -124,6 +133,11 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | A sink that refuses a pattern event fails no change of the pattern | `tools/audit-suite/src/privileged-routes.integration.test.ts` | fails no save, share, change or delete of a saved pattern, and counts each event it loses |
 | The write probe of a source test is recorded | `tools/audit-suite/src/command-runs.integration.test.ts` | $row ($what) adds the rows expected and no other |
 | The trail of a person a type is hidden from is the same whether or not the source holds hidden records | `tools/audit-suite/src/hidden-trail.integration.test.ts` | is the same over a source that holds a hidden record as over one that does not |
+| No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when each operation succeeds, and when it is refused, in %s |
+| No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the source and the model fail, in %s |
+| No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the audit record cannot be written, in %s |
+| No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the application’s database fails, in %s |
+| No operation of the console gives out, shows or writes down a secret | `tools/audit-suite/src/console-secrets.integration.test.ts` | when the database cannot be reached, at a migration and at a start |
 
 ## Pending
 

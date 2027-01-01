@@ -21,4 +21,5 @@ export const CLAIMS: readonly string[] = [
   'A sink that refuses a pattern event fails no change of the pattern',
   'The write probe of a source test is recorded',
   'The trail of a person a type is hidden from is the same whether or not the source holds hidden records',
+  'No operation of the console gives out, shows or writes down a secret',
 ];

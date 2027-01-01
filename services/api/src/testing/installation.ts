@@ -297,6 +297,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         await running.restart(next);
       },
       call,
+      /** The authenticator key of each local account made to sign in here. */
+      authenticatorKeys: (): readonly string[] => [...accounts.values()].map((account) => account.key),
       /** Another installation of this source with no sign-in mode, on a database of its own: its requests and its database. */
       startWithoutSignIn: async () => {
         const open = await rig.running(rig.mappingFile(`${name}-open-${(variants += 1)}`, { server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources] }), options);
