@@ -213,8 +213,12 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       return signedIn(cookie, String(user?.['id']));
     };
 
+    const accounts = new Map<string, Awaited<ReturnType<typeof running.account>>>();
     const localSignIn = async (login: string): Promise<Session> => {
-      const account = await running.account(login);
+      // one account for each name: a second sign-in is the same person's
+      const account = accounts.get(login) ?? (await running.account(login));
+      accounts.set(login, account);
+      await account.forgetCode();
       const browser = await running.browser();
       const answer = await browser.mfa(await browser.login(login), codeOf(account.key));
       expect(answer.statusCode, answer.body).toBeLessThan(300);

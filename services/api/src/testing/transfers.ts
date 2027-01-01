@@ -1,6 +1,10 @@
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { openInvestigationResponseSchema } from '@neburyx/contracts';
+import pg from 'pg';
 import { expect } from 'vitest';
-import { useInstallations, type Installation, type Mode, type Session } from './installation.js';
+import { SECURE, useInstallations, type Installation, type Mode, type Sent, type Session } from './installation.js';
+import { SECURE_ORIGIN } from './sign-in-rig.js';
 
 export const ANCHOR = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 
@@ -44,3 +48,54 @@ export async function succeeds(site: Installation, session: Session, sent: Param
 }
 
 export const opened = async (site: Installation, session: Session): Promise<string> => openInvestigationResponseSchema.parse((await succeeds(site, session, { method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: ANCHOR } })).json()).investigation.id;
+
+/** How many sessions of the database wait for a lock, as its administrator sees them. */
+export async function locksWaited(site: Installation): Promise<number> {
+  const watcher = new pg.Client({ connectionString: site.database.adminUrl });
+  await watcher.connect();
+  try {
+    return (await watcher.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rowCount ?? 0;
+  } finally {
+    await watcher.end();
+  }
+}
+
+/** Stops every write of an investigation or a view at its commit, with its locks held, until the answer is called. */
+export async function pausedAtCommit(site: Installation): Promise<() => Promise<void>> {
+  await site.sql(`CREATE FUNCTION wait_at_commit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_advisory_xact_lock(4242); RETURN NULL; END'`);
+  for (const table of ['investigations', 'saved_views']) await site.sql(`CREATE CONSTRAINT TRIGGER wait_at_commit AFTER INSERT OR UPDATE ON ${table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait_at_commit()`);
+  const holder = new pg.Client({ connectionString: site.database.ownerUrl });
+  await holder.connect();
+  await holder.query('SELECT pg_advisory_lock(4242)');
+  return () => holder.end();
+}
+
+/** The request is admitted, its headers read and its session accepted, and its body is held back until the answer is asked for. */
+export async function admitted(site: Installation, session: Session, sent: Sent): Promise<() => Promise<{ statusCode: number; json: () => unknown }>> {
+  if (!site.app.server.listening) await site.app.listen({ port: 0, host: '127.0.0.1' });
+  await site.age(session);
+  const seen = async () => String((await site.sql('SELECT last_seen_at FROM sessions WHERE user_id = $1', [session.userId]))[0]?.['last_seen_at']);
+  const before = await seen();
+  const body = JSON.stringify(sent.payload ?? null);
+  const request = httpRequest({
+    host: '127.0.0.1',
+    port: (site.app.server.address() as AddressInfo).port,
+    method: sent.method,
+    path: sent.url,
+    headers: { ...SECURE, origin: SECURE_ORIGIN, 'sec-fetch-site': 'same-origin', cookie: session.cookie, 'x-neburyx-proof': session.proof, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...sent.headers },
+  });
+  const answer = new Promise<{ statusCode: number; json: () => unknown }>((resolve, reject) => {
+    request.on('error', reject);
+    request.on('response', (response) => {
+      let text = '';
+      response.on('data', (part: Buffer) => (text += part.toString()));
+      response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, json: () => JSON.parse(text) as unknown }));
+    });
+  });
+  request.flushHeaders();
+  await expect.poll(seen).not.toBe(before);
+  return () => {
+    request.end(body);
+    return answer;
+  };
+}

@@ -1,13 +1,10 @@
-import { request as httpRequest } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { appendAiNotes, purgeExpiredInvestigations } from '../db/investigations-repository.js';
 import { rebindSource } from '../db/source-rebind-repository.js';
 import { held, inTurn } from '../testing/held-row.js';
-import { SECURE, type Installation, type Sent, type Session } from '../testing/installation.js';
-import { SECURE_ORIGIN } from '../testing/sign-in-rig.js';
-import { disable, events, everything, failure, opened, succeeds, transfer, useTransfers, versionOf } from '../testing/transfers.js';
+import { type Installation, type Sent, type Session } from '../testing/installation.js';
+import { admitted, disable, events, everything, failure, locksWaited, opened, pausedAtCommit, succeeds, transfer, useTransfers, versionOf } from '../testing/transfers.js';
 
 const FORGET_CODE = 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1';
 const { started } = useTransfers(FORGET_CODE);
@@ -50,27 +47,6 @@ async function onPool<T>(site: Installation, work: (pool: pg.Pool) => Promise<T>
   } finally {
     await pool.end();
   }
-}
-
-/** How many sessions of the database wait for a lock, as its administrator sees them. */
-async function locksWaited(site: Installation): Promise<number> {
-  const watcher = new pg.Client({ connectionString: site.database.adminUrl });
-  await watcher.connect();
-  try {
-    return (await watcher.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rowCount ?? 0;
-  } finally {
-    await watcher.end();
-  }
-}
-
-/** Stops every write of an investigation or a view at its commit, with its locks held, until the answer is called. */
-async function pausedAtCommit(site: Installation): Promise<() => Promise<void>> {
-  await site.sql(`CREATE FUNCTION wait_at_commit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_advisory_xact_lock(4242); RETURN NULL; END'`);
-  for (const table of ['investigations', 'saved_views']) await site.sql(`CREATE CONSTRAINT TRIGGER wait_at_commit AFTER INSERT OR UPDATE ON ${table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait_at_commit()`);
-  const holder = new pg.Client({ connectionString: site.database.ownerUrl });
-  await holder.connect();
-  await holder.query('SELECT pg_advisory_lock(4242)');
-  return () => holder.end();
 }
 
 describe('two transfers of one account at once', () => {
@@ -154,6 +130,8 @@ describe('a transfer beside the other holders of investigation rows', () => {
     await site.sql("UPDATE investigations SET source_identity_hash = repeat('0', 64)");
     await site.sql(`INSERT INTO source_checks (id, source_id, checked_at, outcome, read_only_check, report, identity_hash) VALUES (gen_random_uuid(), 'demo', now(), 'pass', 'not-verified', '{"server":{}}', $1)`, [identity]);
     const rows = await ids(site);
+    // stored in the reverse of ID order, so that a lock without an order would take them the other way round
+    for (const id of [...rows].reverse()) await site.sql('UPDATE investigations SET title = title WHERE id = $1', [id]);
 
     await onPool(site, async (pool) => {
       const answers = await inTurn(
@@ -266,47 +244,27 @@ const WRITES: Readonly<Record<string, Write>> = {
   'a view delete': (work) => ({ method: 'POST', url: `/v1/investigations/${work.id}/views/${work.viewId}/delete`, payload: {}, headers: guard(1) }),
   'a rename': (work) => ({ method: 'PUT', url: `/v1/investigations/${work.id}`, payload: { title: 'Renamed late', expectedVersion: work.version } }),
   'a close': (work) => ({ method: 'POST', url: `/v1/investigations/${work.id}/status`, payload: { status: 'closed', expectedVersion: work.version } }),
+  'a view restore': (work) => ({ method: 'POST', url: `/v1/investigations/${work.id}/views/${work.viewId}/restore`, headers: guard(work.draftVersion) }),
+  'a restore': (work) => ({ method: 'POST', url: `/v1/investigations/${work.id}/restore`, payload: { expectedVersion: work.version } }),
 };
 const DELETE: Write = (work) => ({ method: 'DELETE', url: `/v1/investigations/${work.id}`, headers: guard(work.version) });
 const STATE = 'SELECT i.owner_id, i.version, i.title, i.status, i.deleted_at, v.kind, v.name, v.notes, v.version AS view_version, v.deleted_at AS view_deleted FROM investigations i JOIN saved_views v ON v.investigation_id = i.id ORDER BY v.id';
-/** What a write changes, without the owner, which the move changes, and the counters. */
-const kept = (row: Record<string, unknown>) => [row['title'], row['status'], row['deleted_at'] !== null, row['kind'], row['name'], row['notes'], row['view_deleted'] !== null];
+/** What a write changes, without the owner and the investigation's version, which the move changes too. */
+const kept = (row: Record<string, unknown>) => [row['title'], row['status'], row['deleted_at'] !== null, row['kind'], row['name'], row['notes'], row['view_version'], row['view_deleted'] !== null];
 const content = async (site: Installation) => (await site.sql(STATE)).map(kept);
 
-/** The request is admitted, its headers read and its session accepted, and its body is held back until the answer is asked for. */
-async function admitted(site: Installation, session: Session, sent: Sent): Promise<() => Promise<{ statusCode: number; json: () => unknown }>> {
-  if (!site.app.server.listening) await site.app.listen({ port: 0, host: '127.0.0.1' });
-  await site.age(session);
-  const seen = async () => String((await site.sql('SELECT last_seen_at FROM sessions WHERE user_id = $1', [session.userId]))[0]?.['last_seen_at']);
-  const before = await seen();
-  const body = JSON.stringify(sent.payload);
-  const request = httpRequest({
-    host: '127.0.0.1',
-    port: (site.app.server.address() as AddressInfo).port,
-    method: sent.method,
-    path: sent.url,
-    headers: { ...SECURE, origin: SECURE_ORIGIN, 'sec-fetch-site': 'same-origin', cookie: session.cookie, 'x-neburyx-proof': session.proof, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...sent.headers },
-  });
-  const answer = new Promise<{ statusCode: number; json: () => unknown }>((resolve, reject) => {
-    request.on('error', reject);
-    request.on('response', (response) => {
-      let text = '';
-      response.on('data', (part: Buffer) => (text += part.toString()));
-      response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, json: () => JSON.parse(text) as unknown }));
-    });
-  });
-  request.flushHeaders();
-  await expect.poll(seen).not.toBe(before);
-  return () => {
-    request.end(body);
-    return answer;
-  };
+/** The investigation of `worked`, made ready for the write: a restore needs it deleted. */
+async function prepared(site: Installation, session: Session, what: string): Promise<Work> {
+  const work = await worked(site, session);
+  if (what !== 'a restore') return work;
+  const answer = await succeeds(site, session, DELETE(work));
+  return { ...work, version: (answer.json() as { version: number }).version };
 }
 
 describe('a write of the account that was admitted before it was disabled', () => {
-  it.each(Object.entries({ ...WRITES, 'a delete': DELETE }))('is stored before the move where it is committing as the account is disabled: %s', async (_what, write) => {
+  it.each(Object.entries({ ...WRITES, 'a delete': DELETE }))('is stored before the move where it is committing as the account is disabled: %s', async (what, write) => {
     const { site, admin, leaver, heir } = await started();
-    const work = await worked(site, leaver);
+    const work = await prepared(site, leaver, what);
     const before = await content(site);
     const release = await pausedAtCommit(site);
     const writing = site.call(leaver, write(work));
@@ -325,9 +283,9 @@ describe('a write of the account that was admitted before it was disabled', () =
     expect(await ownersOf(site)).toEqual([heir.userId]);
   });
 
-  it.each(Object.entries({ ...WRITES, 'a delete': DELETE }))('is refused where it still waits for the row as the account is disabled: %s', async (_what, write) => {
+  it.each(Object.entries({ ...WRITES, 'a delete': DELETE }))('is refused where it still waits for the row as the account is disabled: %s', async (what, write) => {
     const { site, admin, leaver, heir } = await started();
-    const work = await worked(site, leaver);
+    const work = await prepared(site, leaver, what);
     const holder = new pg.Client({ connectionString: site.database.ownerUrl });
     await holder.connect();
     try {
@@ -352,9 +310,9 @@ describe('a write of the account that was admitted before it was disabled', () =
     expect(await ownersOf(site)).toEqual([heir.userId]);
   });
 
-  it.each(Object.entries(WRITES))('writes nothing where the move is stored first: %s', async (_what, write) => {
+  it.each(Object.entries({ ...WRITES, 'a delete': DELETE }))('writes nothing where the move is stored first: %s', async (what, write) => {
     const { site, admin, leaver, heir } = await started();
-    const work = await worked(site, leaver);
+    const work = await prepared(site, leaver, what);
     const late = await admitted(site, leaver, write(work));
     const version = await disable(site, admin, leaver.userId);
     expect((await transfer(site, admin, leaver.userId, heir.userId, version)).statusCode).toBe(200);
@@ -414,6 +372,23 @@ describe('an account that owns many investigations', () => {
     }
   });
 
+  it('moves nothing while the audit table is closed to appends, and can be sent again', async () => {
+    const { site, admin, leaver, heir, version } = await leaving();
+    const before = await everything(site);
+    const sealer = new pg.Client({ connectionString: site.database.ownerUrl });
+    await sealer.connect();
+    try {
+      await sealer.query('BEGIN');
+      await sealer.query('SELECT pg_advisory_xact_lock(public.audit_lock_key())');
+
+      expect(failure(await transfer(site, admin, leaver.userId, heir.userId, version))).toEqual([503, 'AUDIT_UNAVAILABLE', undefined]);
+    } finally {
+      await sealer.end();
+    }
+    expect(await everything(site)).toEqual(before);
+    expect((await transfer(site, admin, leaver.userId, heir.userId, version)).statusCode).toBe(200);
+  });
+
   it('moves nothing where the events do not fit the audit write limit', async () => {
     const { site, admin, leaver, heir, version } = await heavy(started);
     await site.sql(`CREATE FUNCTION slow_audit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(0.006); RETURN NEW; END'`);
@@ -426,20 +401,22 @@ describe('an account that owns many investigations', () => {
     expect(await everything(site)).toEqual(before);
   });
 
-  it('moves nothing where a row stays locked past the statement limit, and can be sent again', async () => {
+  it.each(['an investigation', 'its draft', 'the account'])('moves nothing where the row of %s stays locked past the statement limit, and can be sent again', async (what) => {
     const { site, admin, leaver, heir, version } = await leaving();
     const [id] = await ids(site);
+    const locked = { 'an investigation': investigationRow(id), 'its draft': { text: "SELECT 1 FROM saved_views WHERE investigation_id = $1 AND kind = 'draft' FOR UPDATE", values: [id] }, 'the account': userRow(leaver.userId) }[what];
+    const before = await everything(site);
     const holder = new pg.Client({ connectionString: site.database.ownerUrl });
     await holder.connect();
     try {
       await holder.query('BEGIN');
-      await holder.query(investigationRow(id).text, [id]);
+      await holder.query(String(locked?.text), [...(locked?.values ?? [])]);
 
       expect(failure(await transfer(site, admin, leaver.userId, heir.userId, version))).toEqual([500, 'INTERNAL_ERROR', undefined]);
     } finally {
       await holder.end();
     }
-    expect(await events(site)).toEqual([]);
+    expect(await everything(site)).toEqual(before);
     expect((await transfer(site, admin, leaver.userId, heir.userId, version)).statusCode).toBe(200);
   });
 });

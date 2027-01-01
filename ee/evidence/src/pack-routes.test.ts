@@ -251,15 +251,17 @@ describe('a client that gives up', () => {
   });
 });
 
-describe.each(['read', 'download'] as const)('the %s route when the durable write rejects', (route) => {
-  it.each(['read', 'download'] as const)('refuses the %s to anyone but the maker of the pack as an unknown id, though they may read the investigation', async (route) => {
+describe.each(['read', 'download'] as const)('the %s route for anyone but the maker of the pack', (route) => {
+  it('answers as for an unknown id, though they may read the investigation', async () => {
     const r = await rig();
     expect(await refusalOf(r[route].handler(r.request({ principalId: 'person-2' })))).toEqual({ code: 'NOT_FOUND', reason: undefined });
     expect([r.calls, r.written]).toEqual([['readRecord'], []]);
     expect(r.queued).toEqual([expect.objectContaining({ result: 'refused', detail: { evidencePackAccess: { cause: 'not-found' } } })]);
     expect(r.queued[0]).not.toHaveProperty('resourceRef');
   });
+});
 
+describe.each(['read', 'download'] as const)('the %s route when the durable write rejects', (route) => {
   it('answers AUDIT_UNAVAILABLE for a client that is still there, and is a cancel for a client that went during the write', async () => {
     const rejecting: AuditSink = { record: () => Promise.reject(new Error('the writer is down')) };
     const there = await rig({ writer: rejecting });

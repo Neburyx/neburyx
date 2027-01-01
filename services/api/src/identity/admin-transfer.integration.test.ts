@@ -22,6 +22,10 @@ const restored = async (site: Installation, session: Session, id: string, viewId
   const { draft } = await read(site, session, id);
   await succeeds(site, session, { method: 'POST', url: `/v1/investigations/${id}/views/${viewId}/restore`, headers: { 'if-match': `"${draft.version}"` } });
 };
+const listedCounts = async (site: Installation, session: Session, id: string) => {
+  const item = investigationListResponseSchema.parse((await succeeds(site, session, { method: 'GET', url: '/v1/investigations' })).json()).items.find((each) => each.id === id);
+  return [item?.nodeCount, item?.edgeCount];
+};
 const draftCounts = async (site: Installation, id: string): Promise<string> => String((await site.sql("SELECT counts_policy_version FROM saved_views WHERE investigation_id = $1 AND kind = 'draft'", [id]))[0]?.['counts_policy_version']);
 
 /** Two investigations of the person who leaves, one of them deleted and still within its purge period. */
@@ -114,10 +118,15 @@ describe('moving the investigations of a disabled account to another', () => {
   it('shows saved views under the saver’s name and takes no stored count of theirs into the new owner’s draft', async () => {
     const { site, admin, leaver, heir, live } = await withWork();
     const theirs = await savedView(site, leaver, live, 'Before leaving');
+    const theirPolicy = await draftCounts(site, live);
+    expect(theirPolicy).not.toBe('');
+    expect(await listedCounts(site, leaver, live)).toEqual([expect.any(Number), expect.any(Number)]);
     await transfer(site, admin, leaver.userId, heir.userId, await disable(site, admin, leaver.userId));
     const [saver] = await site.sql('SELECT display_name FROM users WHERE id = $1', [leaver.userId]);
     const views = viewListResponseSchema.parse((await succeeds(site, heir, { method: 'GET', url: `/v1/investigations/${live}/views` })).json());
     expect(views.items.map((view) => [view.id, view.savedBy.name])).toEqual([[theirs, saver?.['display_name']]]);
+
+    expect(await listedCounts(site, heir, live)).toEqual([null, null]);
 
     // saved before any change of content, the new owner's own view holds no count either
     const early = await savedView(site, heir, live, 'Taken over');
@@ -129,7 +138,9 @@ describe('moving the investigations of a disabled account to another', () => {
     const { draft, basis } = await read(site, heir, live);
     await succeeds(site, heir, { method: 'PUT', url: `/v1/investigations/${live}/draft`, payload: { layout: draft.layout, queryContext: draft.queryContext, notes: 'Looked again', ...(basis === undefined ? {} : { basis }) }, headers: { 'if-match': `"${draft.version}"` } });
     const counted = await draftCounts(site, live);
-    expect(counted).not.toBe('');
+    // the two are under one policy version, so the counts were withheld for being another person's and for nothing else
+    expect(counted).toBe(theirPolicy);
+    expect(await listedCounts(site, heir, live)).toEqual([expect.any(Number), expect.any(Number)]);
     const own = await savedView(site, heir, live, 'My own');
     await restored(site, heir, live, theirs);
     expect(await draftCounts(site, live)).toBe('');
@@ -161,6 +172,24 @@ describe('a transfer that is refused', () => {
       await site.sql("UPDATE users SET role = 'investigator', status = 'active' WHERE id = $1", [heir.userId]);
     }
     expect((await everything(site)).owned).toEqual(before.owned);
+  });
+
+  it.each([
+    ['an emergency account', () => Promise.resolve(undefined), 'UPDATE users SET break_glass = true WHERE id = $1'],
+    ['the seeded workspace account', async (site: Installation) => String((await site.sql("SELECT id FROM users WHERE issuer = 'local' AND subject = 'local'"))[0]?.['id']), "UPDATE users SET role = 'investigator', status = 'active' WHERE id = $1"],
+  ] as const)('takes %s neither as the account nor as the recipient', async (_name, find, prepare) => {
+    const { site, admin, leaver, heir } = await withWork();
+    const other = (await find(site)) ?? heir.userId;
+    await site.sql(prepare, [other]);
+    const version = await disable(site, admin, leaver.userId);
+    const before = await everything(site);
+
+    expect(failure(await transfer(site, admin, leaver.userId, other, version))).toEqual([409, 'CONFLICT', 'recipient-not-eligible']);
+    await site.sql("UPDATE users SET status = 'disabled' WHERE id = $1", [other]);
+    expect(failure(await transfer(site, admin, other, admin.userId, await versionOf(site, other)))).toEqual([404, 'NOT_FOUND', undefined]);
+
+    expect((await everything(site)).owned).toEqual(before.owned);
+    expect(await events(site)).toEqual([]);
   });
 
   it('is unknown to an installation that signs in through the identity provider', async () => {

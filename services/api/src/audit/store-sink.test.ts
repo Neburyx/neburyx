@@ -1,4 +1,4 @@
-import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
+import { recordsGroups, type AuditEvent, type AuditSinkContext } from '@neburyx/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import { createAuditStore, StoreProbeError, StoreSinkError, type StorePool } from './store-sink.js';
@@ -301,6 +301,54 @@ describe('the start-up probe', () => {
     const { store, released } = rig({ query: (text) => (text === 'ROLLBACK' ? Promise.reject(new Error('gone')) : Promise.resolve()) });
     await store.probe();
     expect(released).toEqual([true]);
+  });
+});
+
+describe('the events of one change, written together in its transaction', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const grouped = (store: ReturnType<typeof rig>['store']) => {
+    const { sink } = store;
+    if (!recordsGroups(sink)) throw new Error('the store writes groups');
+    return sink;
+  };
+  const inTransaction = (query: (text: string) => Promise<unknown>) => {
+    const sent: string[] = [];
+    return { sent, transaction: { query: (text: string) => (sent.push(text), query(text)) } };
+  };
+
+  it('sends nothing where one detail of the group is refused', async () => {
+    const { store } = rig();
+    const { sent, transaction } = inTransaction(() => Promise.resolve());
+    const refused = { ...EVENT, detail: { unknownShape: 'W-1' } } as unknown as AuditEvent;
+
+    await expect(grouped(store).recordAll([EVENT, refused], { transaction })).rejects.toThrow();
+
+    expect(sent).toEqual([]);
+  });
+
+  it('refuses the whole group at the deadline, counts each event and reports the refusal once', async () => {
+    vi.useFakeTimers();
+    const { store, refusals } = rig();
+    const { transaction } = inTransaction((text) => (text.startsWith('SET') ? Promise.resolve() : new Promise<void>(() => undefined)));
+    const refused = grouped(store).recordAll([EVENT, EVENT, EVENT], { transaction }).catch((error: unknown) => error);
+
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(await refused).toBeInstanceOf(StoreSinkError);
+    expect(store.counters()).toMatchObject({ written: 0, refused: 3, timedOut: 1, unknownCommit: 1 });
+    expect(refusals).toHaveLength(1);
+  });
+
+  it('refuses the group of a store that has been closed, without sending it', async () => {
+    const { store } = rig();
+    const { sent, transaction } = inTransaction(() => Promise.resolve());
+    await store.close();
+
+    await expect(grouped(store).recordAll([EVENT], { transaction })).rejects.toThrow(StoreSinkError);
+
+    expect(sent).toEqual([]);
+    expect(store.counters()).toMatchObject({ written: 0, refused: 1 });
   });
 });
 
