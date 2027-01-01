@@ -109,7 +109,9 @@ async function installation(name: string, auth: Record<string, unknown> | undefi
   if (postgres === undefined) throw new Error('the installation is made inside a test');
   const mine = current;
   const file = join(folder, `${name}.yaml`);
-  writeFileSync(file, stringify({ sources: [SOURCE], auth, links: LINKS, server: { public_url: `http://localhost:${port}` } }));
+  // signed links are refused where nobody signs in
+  const signed = auth === undefined ? {} : { links: LINKS };
+  writeFileSync(file, stringify({ sources: [SOURCE], auth, ...signed, server: { public_url: `http://localhost:${port}` } }));
   const owner = { register: (stop: () => Promise<void>) => void stoppers.push(stop), mayStart: () => !ending && mine === current };
   return installApp({ folder, port, database: await postgres.newDatabase(), mappingFile: file, environment: { ...SOURCE_LOGIN, ...LINK_SECRET, ...environment }, webFiles: BUILT_WEB, owner });
 }
