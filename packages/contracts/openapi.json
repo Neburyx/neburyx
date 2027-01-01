@@ -40046,7 +40046,7 @@
                   },
                   "message": {
                     "type": "string",
-                    "const": "This account is disabled: enable it before changing its role."
+                    "const": "This account is disabled: enable it first."
                   },
                   "retryable": {
                     "type": "boolean",

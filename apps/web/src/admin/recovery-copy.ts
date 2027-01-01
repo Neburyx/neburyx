@@ -16,7 +16,7 @@ export const RECOVERY_COPY = {
   mfa_reset: {
     item: 'Issue authenticator-reset link',
     title: 'Issue an authenticator-reset link?',
-    lines: (name: string): readonly string[] => [out(name), 'The link works once and expires in 72 hours. They need their current password to use it, then set up a new authenticator. The old one stops working.'],
+    lines: (name: string): readonly string[] => [out(name), 'The link works once and expires in 72 hours. A new link replaces any earlier one. They need their current password to use it, then set up a new authenticator. The old one stops working.'],
     made: 'Authenticator-reset link issued',
     warning: (expires: string): string => `Whoever holds this link can try to set up a new authenticator, so treat it like a password. It works once and expires in 72 hours (${expires} UTC). It will not be shown again.`,
     unknown: (name: string): string => `Whether an authenticator-reset link was made for ${name} is not known here. Issuing again replaces it.`,

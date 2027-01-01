@@ -59,7 +59,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'invite-closed': { message: 'The invite is no longer open.', retryable: false },
   'invite-open': { message: 'An invite for this sign-in name is still open. Revoke it or wait until it expires.', retryable: false },
   'stale-version': { message: 'This account changed since it was shown. Reload it and make your change again.', retryable: false },
-  'account-disabled': { message: 'This account is disabled: enable it before changing its role.', retryable: false },
+  'account-disabled': { message: 'This account is disabled: enable it first.', retryable: false },
   'last-administrator': { message: 'At least one active Administrator is required.', retryable: false },
   'key-mismatch': { message: 'The host operator must check the key that protects authenticators. Nothing was changed.', retryable: false },
 };

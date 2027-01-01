@@ -1920,7 +1920,7 @@ Both are rows of `user_invites` with `purpose` `invite`, `password_reset` or `mf
 | | Invite | Recovery link |
 |---|---|---|
 | Lifetime | 24 hours | 72 hours |
-| Made by | `neburyx admin invite` | `neburyx admin recovery-link --reset password` or `--reset authenticator` |
+| Made by | `neburyx admin invite`, or an Administrator on the Users page | `neburyx admin recovery-link --reset password` or `--reset authenticator`, or an Administrator on the Users page for another account |
 | For | A new account (sign-in name, display name, role) | An active account that lost one factor |
 | Redeemed with | A new password and the code of the authenticator the page set up | Password reset: a code of the existing authenticator and the new password. Authenticator reset: the current password and a code of the new authenticator |
 | Open at once | One per sign-in name | One per account; issuing a second ends the first |
@@ -1963,14 +1963,14 @@ Accounts are managed from the host, with the stack up. In the container the comm
 |---|---|
 | `invite --role <administrator\|investigator\|viewer> [--name <name>] [--email <address>] <sign-in name>` | Issues an invite and prints its link. The sign-in name is 3 to 64 of `a` to `z`, digits and `. _ @ -`, stored in lower case; `--name` is 1 to 200 characters |
 | `recovery-link --reset <password\|authenticator> <sign-in name>` | Issues a recovery link, signs the person out, lifts a lockout |
-| `disable <sign-in name> \| --id <account id> \| --email <address>` | Disables an account, ends its sessions and recovery links, and revokes an open invite of the name. Refused for the last active Administrator, the break-glass account and the local user of the no-sign-in mode |
+| `disable <sign-in name> \| --id <account id> \| --email <address>` | Disables an account, ends its sessions and recovery links, and revokes an open invite of the name and the invites and recovery links the account issued. Refused for the last active Administrator, the break-glass account and the local user of the no-sign-in mode |
 | `enable <sign-in name> \| --id <account id> \| --email <address>` | Brings back a disabled account with the same password and authenticator. Refused while another active account or an open invite holds the name |
 | `break-glass create [--replace]` | Makes or replaces the break-glass account |
 | `break-glass unlock` | Clears the running server's break-glass limits and alert counts |
 
 There is no command that changes a role. In user-based mode an Administrator changes it on the Users page, which ends the person's sessions and keeps the account; with single sign-on, change the person's groups at the provider.
 
-In user-based mode an Administrator invites an account, revokes an open invite, changes a role and disables or enables an account on the Users page; with single sign-on no page or request does. A person changes only their own password and recovers their own account through a link.
+In user-based mode an Administrator invites an account, revokes an open invite, changes a role, disables or enables an account and issues another account's recovery link on the Users page, and taking away the Administrator role or disabling also revokes the open invites and recovery links that person issued; with single sign-on no page or request does. A person changes only their own password and recovers their own account through a link.
 
 ### What each role may do
 

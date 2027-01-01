@@ -186,39 +186,73 @@ describe('an issue that is refused or fails', () => {
     return () => browser.post('/v1/auth/local/links/redeem', { token, currentPassword: PASSWORD, code: codeOf(link.authenticator.key), ticket: link.ticket });
   };
 
-  it.each(changes)('is issued beside the %s of the person it is for, without a deadlock', async (_name, change) => {
-    const { site, admin, other } = await two();
-    const version = await versionOf(site, other.userId);
-    const answers = await held(site, other.userId, 2, () => [issue(site, admin, other.userId), change(site, admin, other.userId, version)]);
-    expect(answers.map(({ statusCode }) => statusCode < 500)).toEqual([true, true]);
+  const REDEEMED = ['user.password_reset.redeem', 'user.authenticator_reset.redeem', 'user.recovery_link.revoke', 'user.disable', 'user.role.changed'];
+  /** The events of a race, in the order written, without the one of the link that was issued before it began. */
+  const raced = async (site: Installation, since: readonly string[]) => (await site.sql('SELECT action FROM audit_events WHERE action = ANY($1) ORDER BY id', [[...REDEEMED, ...since]])).map((row) => row['action']);
+  const account = (site: Installation, id: string) => site.sql('SELECT role, status FROM users WHERE id = $1', [id]);
+  const after = { disable: { role: 'administrator', status: 'disabled' }, demotion: { role: 'viewer', status: 'active' } };
+  /** What the change takes once it has both rows: the live sessions of the person it changes. */
+  const sessionsOf = (id: string) => ({ text: 'SELECT 1 FROM sessions WHERE user_id = $1 AND revoked_at IS NULL FOR UPDATE', values: [id] });
+
+  it.each(changes)('is issued beside the %s of the person it is for, in either order', async (name, change) => {
+    for (const first of ['issue', 'change'] as const) {
+      const { site, admin, other } = await two();
+      const version = await versionOf(site, other.userId);
+      const acts = { issue: () => issue(site, admin, other.userId), change: () => change(site, admin, other.userId, version) };
+      const hold = first === 'issue' ? { text: 'SELECT 1 FROM users WHERE id = $1 FOR UPDATE', values: [other.userId] } : sessionsOf(other.userId);
+      const answers = await inTurn(site, hold, first === 'issue' ? [acts.issue, acts.change] : [acts.change, acts.issue]);
+
+      const [issuing, changing] = first === 'issue' ? answers : [answers[1], answers[0]];
+      const refused = first === 'change' && name === 'disable';
+      expect(changing?.statusCode, first).toBe(200);
+      if (refused) expect(issuing && failure(issuing), first).toEqual([409, 'CONFLICT', 'account-disabled']);
+      else expect(issuing?.statusCode, first).toBe(200);
+      expect(await account(site, other.userId), first).toEqual([after[name]]);
+      // a disable ends the link made before it; a demotion leaves a link made for the person
+      expect(await openLinks(site), first).toHaveLength(name === 'demotion' ? 1 : 0);
+      const changed = name === 'disable' ? 'user.disable' : 'user.role.changed';
+      expect(await raced(site, ['user.password_reset']), first).toEqual(refused ? [changed] : first === 'issue' ? ['user.password_reset', changed] : [changed, 'user.password_reset']);
+    }
   });
 
-  it.each(changes)('is issued beside the %s of the Administrator issuing it, without a deadlock', async (_name, change) => {
-    const { site, admin, other } = await two();
-    const version = await versionOf(site, admin.userId);
-    const answers = await held(site, other.userId, 2, () => [issue(site, admin, other.userId), change(site, other, admin.userId, version)]);
-    expect(answers.map(({ statusCode }) => statusCode < 500)).toEqual([true, true]);
+  it.each(changes)('is redeemed beside the %s of the person it is for, in either order', async (name, change) => {
+    for (const first of ['redeem', 'change'] as const) {
+      const { site, admin, other } = await two();
+      const redeem = await ready(site, tokenOf(await issue(site, admin, other.userId, 'reset-mfa')));
+      await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [other.userId]);
+      const version = await versionOf(site, other.userId);
+      const acts = { redeem, change: () => change(site, admin, other.userId, version) };
+      const hold = first === 'redeem' ? { text: 'SELECT 1 FROM user_invites WHERE user_id = $1 FOR UPDATE', values: [other.userId] } : sessionsOf(other.userId);
+      const answers = await inTurn(site, hold, first === 'redeem' ? [acts.redeem, acts.change] : [acts.change, acts.redeem]);
+
+      const [redeemed, changed] = first === 'redeem' ? answers : [answers[1], answers[0]];
+      const dead = first === 'change' && name === 'disable';
+      expect([redeemed?.statusCode, changed?.statusCode], first).toEqual([dead ? 404 : 204, 200]);
+      expect(await account(site, other.userId), first).toEqual([after[name]]);
+      expect(await openLinks(site), first).toEqual([]);
+      const written = name === 'disable' ? 'user.disable' : 'user.role.changed';
+      expect(await raced(site, []), first).toEqual(dead ? [written] : first === 'redeem' ? ['user.authenticator_reset.redeem', written] : [written, 'user.authenticator_reset.redeem']);
+    }
   });
 
-  it.each(changes)('is redeemed beside the %s of the person it is for, without a deadlock', async (_name, change) => {
-    const { site, admin, other } = await two();
-    const redeem = await ready(site, tokenOf(await issue(site, admin, other.userId, 'reset-mfa')));
-    const version = await versionOf(site, other.userId);
-    const [redeemed, changed] = await held(site, other.userId, 2, () => [redeem(), change(site, admin, other.userId, version)]);
-    expect([204, 404]).toContain(redeemed?.statusCode);
-    expect(changed?.statusCode).toBeLessThan(500);
-  });
+  it.each(changes)('is redeemed beside the %s of the Administrator who issued it, in either order', async (name, change) => {
+    for (const first of ['redeem', 'change'] as const) {
+      const { site, admin, other } = await two();
+      // the link is for a third person, so that issuing it leaves the one who changes the issuer signed in
+      const third = await site.signIn(site.people.nogroup);
+      const redeem = await ready(site, tokenOf(await issue(site, admin, third.userId, 'reset-mfa')));
+      const version = await versionOf(site, admin.userId);
+      const acts = { redeem, change: () => change(site, other, admin.userId, version) };
+      // both come to the link, and are served in the order they came
+      const answers = await inTurn(site, { text: 'SELECT 1 FROM user_invites WHERE user_id = $1 FOR UPDATE', values: [third.userId] }, first === 'redeem' ? [acts.redeem, acts.change] : [acts.change, acts.redeem]);
 
-  it.each(changes)('is redeemed beside the %s of the Administrator who issued it, without a deadlock', async (_name, change) => {
-    const { site, admin, other } = await two();
-    const redeem = await ready(site, tokenOf(await issue(site, admin, other.userId, 'reset-mfa')));
-    // the issue ended the person's session, and they are the one who changes the issuer here
-    await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [other.userId]);
-    expect(await statusOfMe(site, other)).toBe(200);
-    const version = await versionOf(site, admin.userId);
-    const [redeemed, changed] = await held(site, other.userId, 2, () => [redeem(), change(site, other, admin.userId, version)]);
-    expect([204, 404]).toContain(redeemed?.statusCode);
-    expect(changed?.statusCode).toBeLessThan(500);
+      const [redeemed, changed] = first === 'redeem' ? answers : [answers[1], answers[0]];
+      expect([redeemed?.statusCode, changed?.statusCode], first).toEqual([first === 'redeem' ? 204 : 404, 200]);
+      expect(await account(site, admin.userId), first).toEqual([after[name]]);
+      expect(await openLinks(site), first).toEqual([]);
+      const written = name === 'disable' ? 'user.disable' : 'user.role.changed';
+      expect(await raced(site, []), first).toEqual(first === 'redeem' ? ['user.authenticator_reset.redeem', written] : [written, 'user.recovery_link.revoke']);
+    }
   });
 });
 
@@ -227,7 +261,8 @@ describe('the recovery links a person issued, when they stop being an Administra
     ['demoted on the page', (site: Installation, by: Session, id: string, version: number) => site.call(by, { method: 'PUT', url: `/v1/admin/users/${id}/role`, payload: { role: 'viewer', expectedVersion: version } }), 'user.role.changed'],
     ['disabled on the page', (site: Installation, by: Session, id: string, version: number) => site.call(by, { method: 'POST', url: `/v1/admin/users/${id}/disable`, payload: { expectedVersion: version } }), 'user.disable'],
   ] as const;
-  const revoked = (site: Installation) => site.sql("SELECT actor_role, resource_type FROM audit_events WHERE action = 'user.recovery_link.revoke'");
+  const revoked = (site: Installation) => site.sql("SELECT actor_id, actor_role, resource_type, resource_ref FROM audit_events WHERE action = 'user.recovery_link.revoke' ORDER BY resource_ref");
+  const linkIds = async (site: Installation) => (await site.sql("SELECT id::text AS id FROM user_invites WHERE purpose <> 'invite' ORDER BY 1")).map((row) => row['id']);
   const versionOf = async (site: Installation, id: string): Promise<number> => Number((await site.sql('SELECT account_version AS version FROM users WHERE id = $1', [id]))[0]?.['version']);
   /** `admin` has issued one password-reset link for `other`, and `other`, an Administrator too, signs in again to change them. */
   const issued = async () => {
@@ -252,11 +287,16 @@ describe('the recovery links a person issued, when they stop being an Administra
 
   it.each(ways)('are revoked when they are %s, each with its event, and redeeming one changes nothing', async (_name, change) => {
     const { site, admin, other, token } = await issued();
+    const third = await site.signIn(site.people.nogroup);
+    await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [admin.userId]);
+    expect((await issue(site, admin, third.userId)).statusCode).toBe(200);
+    const links = await linkIds(site);
 
     expect((await change(site, other, admin.userId, await versionOf(site, admin.userId))).statusCode).toBe(200);
 
     expect(await openLinks(site)).toEqual([]);
-    expect(await revoked(site)).toEqual([{ actor_role: 'administrator', resource_type: 'user_invite' }]);
+    expect(links).toHaveLength(2);
+    expect(await revoked(site)).toEqual(links.map((id) => ({ actor_id: other.userId, actor_role: 'administrator', resource_type: 'user_invite', resource_ref: id })));
     expect(await opened(site, token)).toMatchObject({ error: { code: 'NOT_FOUND' } });
   });
 
@@ -283,24 +323,34 @@ describe('the recovery links a person issued, when they stop being an Administra
     const run = await site.command('disable', String(row?.['login_name']));
 
     expect([run.code, run.stderr]).toEqual([0, '']);
-    expect(await revoked(site)).toEqual([{ actor_role: 'system', resource_type: 'user_invite' }]);
+    expect(await revoked(site)).toMatchObject((await linkIds(site)).map((id) => ({ actor_role: 'system', resource_type: 'user_invite', resource_ref: id })));
     expect(await opened(site, token)).toMatchObject({ error: { code: 'NOT_FOUND' } });
   });
 
-  it.each(ways)('include one being issued while they are %s, in either order', async (_name, change) => {
+  const onHost = ['disabled on the host', async (site: Installation, _by: Session, id: string) => {
+    const [row] = await site.sql('SELECT login_name FROM users WHERE id = $1', [id]);
+    return { statusCode: (await site.command('disable', String(row?.['login_name']))).code === 0 ? 200 : 500 };
+  }, 'user.disable'] as const;
+
+  it.each([...ways, onHost])('include one being issued while they are %s, in either order', async (_name, change) => {
     for (const first of ['issue', 'change'] as const) {
       const { site, admin, other } = await issued();
       // issuing ends the sessions of the person the link is for, so that is a third person
       const third = await site.signIn(site.people.nogroup);
+      await site.sql('UPDATE sessions SET revoked_at = NULL WHERE user_id = $1', [admin.userId]);
       const version = await versionOf(site, admin.userId);
       const acts = { issue: () => issue(site, admin, third.userId), change: () => change(site, other, admin.userId, version) };
       // held at what the first one takes after the Administrator's row, so that it has that row while the second waits for it
       const hold = first === 'issue' ? { text: 'SELECT 1 FROM users WHERE id = $1 FOR UPDATE', values: [third.userId] } : { text: 'SELECT 1 FROM user_invites WHERE created_by = $1 FOR UPDATE', values: [admin.userId] };
-      const answers = await inTurn(site, hold, first === 'issue' ? [acts.issue, acts.change] : [acts.change, acts.issue]);
-      // whichever goes first, the change stands; the issue makes a link only before it
-      expect(answers.map(({ statusCode }) => statusCode), first).toEqual(first === 'issue' ? [200, 200] : [200, expect.any(Number)]);
-      if (first === 'change') expect(answers[1]?.statusCode, first).toBeGreaterThanOrEqual(400);
+      const answers = await inTurn<{ statusCode: number; json?: () => unknown }>(site, hold, first === 'issue' ? [acts.issue, acts.change] : [acts.change, acts.issue]);
+
+      const [issuing, changing] = first === 'issue' ? answers : [answers[1], answers[0]];
+      expect(changing?.statusCode, first).toBe(200);
+      if (first === 'issue') expect(issuing?.statusCode, first).toBe(200);
+      else expect(issuing?.json && failure({ statusCode: issuing.statusCode, json: issuing.json }), first).toEqual([401, 'UNAUTHENTICATED', undefined]);
       expect(await openLinks(site), first).toEqual([]);
+      // the link of before, and the one issued just before the change
+      expect(await revoked(site), first).toHaveLength(first === 'issue' ? 2 : 1);
     }
   });
 });
