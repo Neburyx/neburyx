@@ -123,7 +123,8 @@ describe('inviting a person', () => {
     const done = await screen.findByRole('dialog', { name: 'Invite created' });
     const table = await screen.findByRole('table', { name: 'Pending invites' });
     expect(table.textContent).toContain('morgan.example@example.com');
-    expect(pendingTab().getAttribute('aria-current')).toBe('page');
+    // the tab takes its count after the list is drawn
+    expect((await screen.findByRole('button', { name: 'Pending invites · 1' })).getAttribute('aria-current')).toBe('page');
     expect(within(done).getByLabelText('One-time link')).toHaveProperty('value', LINK);
   });
 
