@@ -13,6 +13,10 @@ export type AdminRoleRequest = z.infer<typeof adminRoleRequestSchema>;
 export const adminStatusRequestSchema = z.strictObject({ expectedVersion: accountVersion });
 export type AdminStatusRequest = z.infer<typeof adminStatusRequestSchema>;
 
+/** Who receives the investigations of a disabled account, and the version of that account the change was made against. */
+export const adminTransferRequestSchema = z.strictObject({ toUserId: z.uuid(), expectedVersion: accountVersion });
+export type AdminTransferRequest = z.infer<typeof adminTransferRequestSchema>;
+
 export const adminAccountSavedSchema = z.strictObject({ version: accountVersion });
 export type AdminAccountSaved = z.infer<typeof adminAccountSavedSchema>;
 

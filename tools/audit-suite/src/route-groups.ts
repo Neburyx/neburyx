@@ -52,6 +52,7 @@ export const ROUTE_GROUPS = {
       'POST /v1/admin/users/:id/reset-password',
       'POST /v1/admin/users/:id/reset-mfa',
       'POST /v1/admin/users/:id/enable',
+      'POST /v1/admin/users/:id/transfer-investigations',
       'POST /v1/admin/users',
       'GET /v1/sources',
       'GET /v1/sources/:id/profile',

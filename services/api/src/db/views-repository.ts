@@ -387,7 +387,7 @@ export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Pro
     const alike = held.content_hash === from.content_hash || (restore.shownAlike !== undefined && (await shownAlikeOf(client, held.id, from.id, restore.shownAlike)));
     const written = await client.query<{ version: number; layout: unknown; query_context: unknown; notes: string | null; mapping_hash: string; saved_access: unknown }>(
       `UPDATE saved_views AS draft SET layout = v.layout, query_context = v.query_context, notes = v.notes, ai_notes = v.ai_notes, mapping_hash = v.mapping_hash, node_count = v.node_count, edge_count = v.edge_count,
-         counts_policy_version = v.counts_policy_version, saved_access = v.saved_access, content_hash = v.content_hash, based_on_view_id = v.id, version = draft.version + 1, updated_at = now()
+         counts_policy_version = CASE WHEN v.created_by = draft.created_by THEN v.counts_policy_version ELSE '' END, saved_access = v.saved_access, content_hash = v.content_hash, based_on_view_id = v.id, version = draft.version + 1, updated_at = now()
        FROM saved_views v WHERE draft.id = $1 AND v.id = $2 AND v.deleted_at IS NULL
        RETURNING draft.version, draft.layout, draft.query_context, draft.notes, draft.mapping_hash, draft.saved_access`,
       [held.id, from.id],

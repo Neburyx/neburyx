@@ -71,7 +71,7 @@ const sameRecord = (first: EvidencePackRecord, second: EvidencePackRecord): bool
 };
 
 /**
- * Checks the caller's access to a stored pack and opens it, in the order every answer keeps: the store is ready, the host can check access at all, the record exists, the investigation is the caller's and of the pack's source, the
+ * Checks the caller's access to a stored pack and opens it, in the order every answer keeps: the store is ready, the host can check access at all, the record exists and the caller made it, the investigation is the caller's and of the pack's source, the
  * caller still has the grant and a role that may read packs, the source is the one the pack was captured from and the policy version is the one it was captured under (all before any byte of the file is read), and then the whole
  * file is read once and checked. Every refusal is queued as an event with its cause, and its answer names the cause to no one. Rejects with `PackReadCancelled` when the client has gone.
  */
@@ -120,7 +120,8 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
     if (error instanceof EvidenceUnavailableError) throw new ExtensionRefusal({ code: 'EVIDENCE_UNAVAILABLE', reason: error.reason === 'not-in-this-edition' ? 'not-configured' : error.reason });
     throw error;
   }
-  if (record === undefined) return refuse('not-found');
+  // a pack holds what its maker could read: it is theirs alone, also after the investigation has a new owner
+  if (record === undefined || record.createdBy !== request.principalId) return refuse('not-found');
 
   try {
     await investigationReadable(record.investigationId, record.sourceId);

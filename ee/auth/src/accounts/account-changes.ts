@@ -1,4 +1,4 @@
-import type { AccountChangesStore, AuditSink, AuditTransaction, RoleChange, RoleChanged, StatusChange, StatusChanged } from '@neburyx/contracts';
+import { recordsGroups, type AccountChangesStore, type AuditEvent, type AuditSink, type AuditTransaction, type OwnerTransfer, type OwnerTransferred, type RoleChange, type RoleChanged, type StatusChange, type StatusChanged } from '@neburyx/contracts';
 import type pg from 'pg';
 import { inTransaction } from '../database.js';
 import { revokeSessions } from '../sessions/store.js';
@@ -25,20 +25,28 @@ type Common = 'not-allowed' | 'unknown-person' | 'stale-version';
  * now. Gives the person, or why nothing may be done to them.
  */
 async function held(client: pg.PoolClient, change: RoleChange | StatusChange): Promise<Account | Common> {
+  const locked = await lockedByAdministrator(client, change, [change.personId]);
+  if (locked === 'not-allowed') return locked;
+  const person = locked.get(change.personId);
+  if (person === undefined || !(await isListed(client, change.personId))) return 'unknown-person';
+  return person.account_version === change.expectedVersion ? person : 'stale-version';
+}
+
+/** The administrators' lock and then the rows of the caller and of `people`, in ID order; the caller is looked at again once their row is held. */
+async function lockedByAdministrator(client: pg.PoolClient, change: Pick<RoleChange, 'actorId' | 'confirm'>, people: readonly string[]): Promise<ReadonlyMap<string, Account> | 'not-allowed'> {
   await lockAdministrators(client);
   const locked = new Map<string, Account>();
-  for (const id of [...new Set([change.actorId, change.personId])].sort()) {
+  for (const id of [...new Set([change.actorId, ...people])].sort()) {
     const row = await client.query<Account>('SELECT id, issuer, login_name, role, status, account_version FROM users WHERE id = $1 FOR NO KEY UPDATE', [id]);
     if (row.rows[0] !== undefined) locked.set(id, row.rows[0]);
   }
   await change.confirm();
   const actor = locked.get(change.actorId);
-  if (actor?.status !== 'active' || actor.role !== 'administrator') return 'not-allowed';
-  const listed = await client.query(`SELECT 1 FROM users u WHERE u.id = $3::uuid AND ${accountsOfMode(1, 2)}`, ['user_based', null, change.personId]);
-  const person = locked.get(change.personId);
-  if (person === undefined || listed.rowCount !== 1) return 'unknown-person';
-  return person.account_version === change.expectedVersion ? person : 'stale-version';
+  return actor?.status === 'active' && actor.role === 'administrator' ? locked : 'not-allowed';
 }
+
+const isListed = async (client: pg.PoolClient, personId: string): Promise<boolean> =>
+  (await client.query(`SELECT 1 FROM users u WHERE u.id = $3::uuid AND ${accountsOfMode(1, 2)}`, ['user_based', null, personId])).rowCount === 1;
 
 const anotherAdministrator = async (client: pg.PoolClient, personId: string): Promise<boolean> =>
   (await client.query(`SELECT 1 FROM users u WHERE u.status = 'active' AND u.role = 'administrator' AND u.id <> $3::uuid AND ${accountsOfMode(1, 2)} LIMIT 1`, ['user_based', null, personId])).rowCount !== 0;
@@ -118,6 +126,39 @@ async function setStatus(pool: pg.Pool, writer: AuditSink, change: StatusChange)
   });
 }
 
+/**
+ * Moves what a disabled account owns to an account that can hold it. One event names the two accounts and one each investigation; a
+ * transfer whose events cannot all be stored moves nothing.
+ */
+function transferInvestigations(pool: pg.Pool, writer: AuditSink, change: OwnerTransfer): Promise<OwnerTransferred> {
+  const refused = (refusal: Extract<OwnerTransferred, { outcome: 'refused' }>['refusal']): OwnerTransferred => ({ outcome: 'refused', refusal });
+  if (!recordsGroups(writer)) return Promise.resolve(refused('not-recorded'));
+  return changing(pool, refused('not-recorded'), async (client, transaction) => {
+    const locked = await lockedByAdministrator(client, change, [change.personId, change.toUserId]);
+    if (locked === 'not-allowed') return refused(locked);
+    const source = locked.get(change.personId);
+    if (source === undefined || !(await isListed(client, change.personId))) return refused('unknown-person');
+    if (source.status !== 'disabled') return refused('account-active');
+    if (source.account_version !== change.expectedVersion) return refused('stale-version');
+    const recipient = locked.get(change.toUserId);
+    const eligible = recipient !== undefined && recipient.id !== source.id && recipient.status === 'active' && (recipient.role === 'administrator' || recipient.role === 'investigator') && (await isListed(client, recipient.id));
+    if (!eligible) return refused('recipient-not-eligible');
+    const moved = await change.move(transaction);
+    const updated = await version(client, 'UPDATE users SET account_version = account_version + 1, updated_at = clock_timestamp() WHERE id = $1 RETURNING account_version', [source.id]);
+    const of = { actorId: change.actorId, actorRole: 'administrator', traceId: change.traceId, result: 'success', detail: { ownerTransfer: { from: source.id, to: recipient.id } } } as const;
+    const events: AuditEvent[] = [
+      { ...of, action: 'user.investigations.transfer', resourceType: 'user', resourceRef: source.id },
+      ...moved.map((investigation) => ({ ...of, action: 'investigation.transfer', investigationId: investigation.id, sourceId: investigation.sourceId })),
+    ];
+    try {
+      await writer.recordAll(events, { transaction });
+    } catch (error) {
+      throw new NotRecorded('the transfer could not be recorded', { cause: error });
+    }
+    return { outcome: 'saved', version: updated };
+  });
+}
+
 export function createAccountChanges({ pool, writer }: { readonly pool: pg.Pool; readonly writer: AuditSink }): AccountChangesStore {
-  return { setRole: (change) => setRole(pool, writer, change), setStatus: (change) => setStatus(pool, writer, change) };
+  return { setRole: (change) => setRole(pool, writer, change), setStatus: (change) => setStatus(pool, writer, change), transferInvestigations: (change) => transferInvestigations(pool, writer, change) };
 }

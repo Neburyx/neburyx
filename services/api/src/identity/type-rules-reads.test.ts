@@ -424,6 +424,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'POST /v1/admin/users/:id/reset-mfa': 'answers a link and its end: holds no type name',
   'POST /v1/admin/users/:id/disable': 'disables an account and answers a version: holds no type name',
   'POST /v1/admin/users/:id/enable': 'enables an account and answers a version: holds no type name',
+  'POST /v1/admin/users/:id/transfer-investigations': 'moves investigations between accounts and answers a version: holds no type name',
   'POST /v1/admin/users': 'answers an invite and its link: holds no type name',
   'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
   'GET /v1/admin/ai-data': 'the model and destinations of the AI features: hold no type name',

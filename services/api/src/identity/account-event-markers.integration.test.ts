@@ -31,6 +31,7 @@ const RULES_PROVED = [
   'POST /v1/admin/users/:id/reset-mfa',
   'POST /v1/admin/users/:id/disable',
   'POST /v1/admin/users/:id/enable',
+  'POST /v1/admin/users/:id/transfer-investigations',
   'POST /v1/admin/users',
   'GET /v1/admin/invites',
   'DELETE /v1/admin/invites/:id',
@@ -221,6 +222,16 @@ async function userBased(api: Api, written: Map<Rule, Set<string>>): Promise<voi
     const send = await signedIn(PASSWORDS.reset);
     const issued = await send(`/v1/admin/users/${second}/reset-mfa`, {});
     expect(issued.statusCode, issued.body).toBe(200);
+  });
+  await record('POST /v1/admin/users/:id/transfer-investigations', ['user.investigations.transfer', 'investigation.transfer'], async () => {
+    const colleague = '0192f000-0000-7000-8000-0000000000c1';
+    await api.sql("INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title, title_source, case_ref, starting_entity_type, starting_stable_id) VALUES (gen_random_uuid(), 'demo', repeat('0', 64), $1, $2, 'generated', $3, 'account', $4)", [colleague, marked('title'), marked('case'), marked('entity')]);
+    const send = await signedIn(PASSWORDS.reset);
+    const versionOf = async () => Number((await api.sql('SELECT account_version FROM users WHERE id = $1', [colleague]))[0]?.['account_version']);
+    const disabled = await send(`/v1/admin/users/${colleague}/disable`, { expectedVersion: await versionOf() });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    const moved = await send(`/v1/admin/users/${colleague}/transfer-investigations`, { toUserId: id, expectedVersion: await versionOf() });
+    expect(moved.statusCode, moved.body).toBe(200);
   });
   await record('POST /v1/admin/users', ['user.invite'], async () => {
     const send = await signedIn(PASSWORDS.reset);

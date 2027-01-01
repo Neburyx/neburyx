@@ -1,4 +1,4 @@
-import { IDLE_IN_TRANSACTION_TIMEOUT_MS, SYSTEM_ACTOR_ID, auditDetailSchema, isAuditDetailOf, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext, type AuditTransaction } from '@neburyx/contracts';
+import { IDLE_IN_TRANSACTION_TIMEOUT_MS, SYSTEM_ACTOR_ID, auditDetailSchema, isAuditDetailOf, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext, type AuditTransaction, type GroupedAuditSink } from '@neburyx/contracts';
 import pg from 'pg';
 import { idFieldsOf } from './queue.js';
 
@@ -116,6 +116,11 @@ function valuesOf(event: AuditEvent, context: AuditSinkContext, detail: string |
   ];
 }
 
+/** The rows of `GROUPED_INSERT`: one array for each column. */
+function columnsOf(rows: readonly (readonly unknown[])[]): readonly unknown[] {
+  return Array.from({ length: 11 }, (_, column) => rows.map((values) => values[column] ?? null));
+}
+
 /** What `audit_append` raises for the state of the store: a time not after the last seal, a lock that was not free in time. */
 const APPEND_REFUSAL_CODES: readonly string[] = ['AU001', '55P03'];
 const CHECK_VIOLATION = '23514';
@@ -218,7 +223,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     if (members.length === 0) return;
     counted.batches += 1;
     // the driver's error can hold the failing rows, so no member sees it
-    const columns = Array.from({ length: 11 }, (_, column) => members.map((member) => member.values[column] ?? null));
+    const columns = columnsOf(members.map((member) => member.values));
     for (const member of members) submitted.add(member);
     const write = (async () => pool.query(GROUPED_INSERT, columns))();
     void write.then(
@@ -312,7 +317,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
    * Writes the event through the caller's transaction, which commits with the setting the event needs, whatever the login's default says. Once the writer gives up, its caller queues a rollback on the same
    * connection, so an INSERT not yet sent must never be: it would run after the rollback, on its own, and commit an event of a change that was not made.
    */
-  function insertInside(transaction: AuditTransaction, values: readonly unknown[]): Sent {
+  function insertInside(transaction: AuditTransaction, statement: string, values: readonly unknown[]): Sent {
     let givenUp = false;
     const write = (async () => {
       // until the INSERT is sent nothing is stored, so a failure here is definite and settles a commit counted as unknown
@@ -322,12 +327,12 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         throw new StoreSinkError('AUDIT_WRITE_FAILED');
       }
       if (givenUp) throw new StoreSinkError('AUDIT_WRITE_FAILED');
-      return transaction.query(INSERT, values);
+      return transaction.query(statement, values);
     })();
     return { write, giveUp: () => (givenUp = true) };
   }
 
-  const store: AuditStore = {
+  const store: AuditStore & { readonly sink: GroupedAuditSink } = {
     sink: {
       async record(event, options) {
         const detail = detailOf(event);
@@ -342,7 +347,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         const values = valuesOf(event, context, detail);
         const transaction = options?.transaction;
         // the driver's error can hold the failing row, so only a fixed code leaves the sink
-        const sent: Sent = transaction === undefined ? hold(values, options?.signal) : insertInside(transaction, values);
+        const sent: Sent = transaction === undefined ? hold(values, options?.signal) : insertInside(transaction, INSERT, values);
         const { write } = sent;
         void write.then(
           () => {
@@ -361,13 +366,27 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         }
         counted.written += 1;
       },
+      async recordAll(events, options) {
+        const rows = events.map((event) => valuesOf(event, context, detailOf(event)));
+        if (!admitting || options.signal?.aborted === true) return refuse();
+        if (rows.length === 0) return;
+        const sent = insertInside(options.transaction, GROUPED_INSERT, columnsOf(rows));
+        try {
+          await waitFor(sent.write, options.signal);
+        } catch {
+          sent.giveUp?.();
+          counted.refused += rows.length;
+          throw new StoreSinkError('AUDIT_WRITE_FAILED');
+        }
+        counted.written += rows.length;
+      },
     },
     ordinary: {
       async record(event, options) {
         const detail = detailOf(event);
         if (!ordinaryAdmitting || options?.signal?.aborted === true) throw new StoreSinkError('AUDIT_WRITE_FAILED');
         const values = valuesOf(event, context, detail);
-        const inside = options?.transaction === undefined ? undefined : insertInside(options.transaction, values);
+        const inside = options?.transaction === undefined ? undefined : insertInside(options.transaction, INSERT, values);
         const write = inside?.write ?? (async () => pool.query(INSERT, values))();
         try {
           await waitFor(write, options?.signal, false);
@@ -432,18 +451,18 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
       return closing;
     },
   };
-  return {
-    ...store,
-    sink: {
-      async record(event, options) {
-        try {
-          await store.sink.record(event, options);
-        } catch (error) {
-          // ids and the fixed code only: never the detail, the row or the driver's text
-          context.onWriteRefused?.({ ...idFieldsOf(event), code: error instanceof StoreSinkError ? error.code : 'AUDIT_WRITE_FAILED' });
-          throw error;
-        }
-      },
-    },
+  // ids and the fixed code only: never the detail, the row or the driver's text
+  const told = async (event: AuditEvent | undefined, write: Promise<void>): Promise<void> => {
+    try {
+      await write;
+    } catch (error) {
+      if (event !== undefined) context.onWriteRefused?.({ ...idFieldsOf(event), code: error instanceof StoreSinkError ? error.code : 'AUDIT_WRITE_FAILED' });
+      throw error;
+    }
   };
+  const sink: GroupedAuditSink = {
+    record: (event, options) => told(event, store.sink.record(event, options)),
+    recordAll: (events, options) => told(events[0], store.sink.recordAll(events, options)),
+  };
+  return { ...store, sink };
 }

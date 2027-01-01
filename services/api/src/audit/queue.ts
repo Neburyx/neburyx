@@ -25,6 +25,8 @@ export interface EventQueue<E> {
   /** Takes an event and returns at once; it never throws and never waits for a sink. `failed` counts, as a failed event, one the caller could not build, and logs its ids. */
   readonly sink: QueueSink<E> & { failed(event: E): void };
   counts(): AuditCounts;
+  /** Resolves once every event taken so far has been written or given up. */
+  idle(): Promise<void>;
   /** Waits up to `limitMs` for the queues to empty, then stops the writers and drops what is left. */
   stop(limitMs: number): Promise<void>;
 }
@@ -215,6 +217,7 @@ export function createEventQueue<E>(options: EventQueueOptions<E>): EventQueue<E
       },
     },
     counts: () => ({ ...totals, queued: writers.reduce((sum, writer) => sum + writer.queued(), 0) }),
+    idle: async () => void (await Promise.all(writers.map((writer) => writer.idle()))),
     async stop(limitMs) {
       let handle: unknown;
       const limit = new Promise<void>((resolve) => {

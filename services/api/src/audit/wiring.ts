@@ -1,4 +1,4 @@
-import type { AuditCounts, AuditSink } from '@neburyx/contracts';
+import { recordsGroups, type AuditCounts, type AuditEvent, type AuditSink, type GroupedAuditSink } from '@neburyx/contracts';
 import { createAuditQueue, type AuditLogger, type AuditQueue } from './queue.js';
 import type { AuditSettings, AuditSinkName } from './settings.js';
 import { createAuditStore, type AuditStore } from './store-sink.js';
@@ -42,12 +42,30 @@ export interface AuditWiring {
   readonly copyQueue: AuditQueue | undefined;
 }
 
+/** The copies of the events of one change, handed over half a queue at a time: more at once than the queue holds would be dropped. */
+async function copyAll(queue: AuditQueue, events: readonly AuditEvent[], queueSize: number): Promise<void> {
+  const step = Math.max(1, Math.floor(queueSize / 2));
+  for (let from = 0; from < events.length; from += step) {
+    await Promise.all(events.slice(from, from + step).map((event) => queue.sink.record(event)));
+    await queue.idle();
+  }
+}
+
 /** Ordinary events go through one queue to the sinks the operator chose; the events of reads and of privileged actions go to the built-in store directly, whichever sinks are chosen. */
 export function wireAudit(input: AuditWiringInput): AuditWiring {
   const stdout = input.sinkNames.includes('stdout');
   const stdoutSink = stdout ? (input.stdout ?? createStdoutSink()) : undefined;
   const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink: input.store.ordinary }, ...(stdoutSink === undefined ? [] : [{ name: 'stdout', sink: stdoutSink }])], settings: input.settings, logger: input.logger });
   const copyQueue = stdoutSink === undefined ? undefined : createAuditQueue({ sinks: [{ name: 'stdout', sink: stdoutSink }], settings: input.settings, logger: input.logger });
+  const stored = input.store.sink;
+  const many: Partial<Pick<GroupedAuditSink, 'recordAll'>> = !recordsGroups(stored)
+    ? {}
+    : {
+        async recordAll(events, options) {
+          await stored.recordAll(events, options);
+          if (copyQueue !== undefined) options.transaction.afterCommit?.(() => void copyAll(copyQueue, events, input.settings.queueSize));
+        },
+      };
   return {
     queue,
     audit: notingRefusals(queue.sink),
@@ -59,6 +77,7 @@ export function wireAudit(input: AuditWiringInput): AuditWiring {
         if (options?.transaction === undefined) await copyQueue.sink.record(event);
         else options.transaction.afterCommit?.(() => void copyQueue.sink.record(event));
       },
+      ...many,
     }),
     privilegedAudit: input.store.sink,
     copyQueue,

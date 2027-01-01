@@ -291,6 +291,7 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'POST /v1/admin/users/:id/reset-mfa': 'reads no source',
   'POST /v1/admin/users/:id/disable': 'reads no source',
   'POST /v1/admin/users/:id/enable': 'reads no source',
+  'POST /v1/admin/users/:id/transfer-investigations': 'reads no source',
   'POST /v1/admin/users': 'reads no source',
   'GET /v1/admin/sources': 'reads no source',
   'GET /v1/watchlists': 'reads no source',

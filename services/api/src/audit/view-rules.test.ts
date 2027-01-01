@@ -37,7 +37,7 @@ const WITH_A_SOURCE: readonly string[] = [
   'evidence.pack.download', 'evidence.pack.purge', 'evidence.pack.read', 'export.create', 'export.download', 'exports.metadata',
   'gate.read', 'graph.expand', 'graph.read_refs', 'graph.shortest_paths_count', 'graph.shortest_paths_run', 'investigation.archive',
   'investigation.close', 'investigation.delete', 'investigation.open', 'investigation.open.oversight', 'investigation.purge', 'investigation.reopen',
-  'investigation.restore', 'investigation.view.delete', 'investigation.view.rename', 'investigation.view.restore', 'investigation.view.save', 'investigations.list',
+  'investigation.restore', 'investigation.transfer', 'investigation.view.delete', 'investigation.view.rename', 'investigation.view.restore', 'investigation.view.save', 'investigations.list',
   'investigations.restore', 'investigations.snapshot', 'lookup.approval', 'lookup.destinations', 'lookup.outcome', 'lookup.prepare',
   'lookup.send', 'lookup.unconfirmed', 'pattern.change', 'pattern.copy', 'pattern.count', 'pattern.delete',
   'pattern.list', 'pattern.preview', 'pattern.purge', 'pattern.run', 'pattern.save', 'pattern.share',

@@ -14,6 +14,7 @@ export const CHANGE_ACTIONS: readonly string[] = [
   'user.invite.redeem',
   'user.disable',
   'user.enable',
+  'user.investigations.transfer',
   'user.password_reset',
   'user.authenticator_reset',
   'user.break_glass.create',

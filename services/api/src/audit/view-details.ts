@@ -167,6 +167,7 @@ function partsOf(detail: AuditDetail): Parts {
     return { open: [['settingBefore', word(from)], ['settingAfter', word(to)], ['settingVersion', version]] };
   }
   if ('typeRules' in detail) return typeRulesParts(detail.typeRules);
+  if ('ownerTransfer' in detail) return {};
   if ('rebind' in detail) return { counts: [['investigations', detail.rebind.investigations]] };
   if ('retention' in detail && detail.retention !== undefined) return 'month' in detail.retention ? { open: [['month', detail.retention.month], ['signatures', detail.retention.signatures]] } : {};
   if ('oversightList' in detail) return { open: [['status', detail.oversightList.status]] };

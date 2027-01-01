@@ -114,6 +114,7 @@ export const RELEASING_NOTHING: Readonly<Record<string, string>> = {
   'POST /v1/admin/users/:id/reset-password': 'makes one recovery link of one account, and releases only the link and when it expires',
   'POST /v1/admin/users/:id/reset-mfa': 'makes one recovery link of one account, and releases only the link and when it expires',
   'POST /v1/admin/users/:id/enable': 'enables one account, and releases only its new version',
+  'POST /v1/admin/users/:id/transfer-investigations': 'moves the investigations of a disabled account, and releases only the new version of that account',
   'POST /v1/admin/users': 'writes one invite, and releases only its link to the Administrator who made it',
 };
 

@@ -181,6 +181,7 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'POST /v1/admin/users/:id/reset-mfa': 'makes a recovery link for an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-recovery.integration.test.ts`',
   'POST /v1/admin/users/:id/disable': 'disables an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-status.integration.test.ts`',
   'POST /v1/admin/users/:id/enable': 'enables an account and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-status.integration.test.ts`',
+  'POST /v1/admin/users/:id/transfer-investigations': 'moves investigations between accounts and reads no source; who is refused, and that nothing is then written, is proved in `identity/admin-transfer.integration.test.ts`',
   'POST /v1/admin/users': 'makes an invite and reads no source; who is refused, and that nothing is then written, is proved in `identity/user-invites.integration.test.ts`',
 };
 

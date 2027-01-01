@@ -933,10 +933,28 @@ export type StatusChanged =
   | { readonly outcome: 'saved' | 'unchanged'; readonly version: number }
   | { readonly outcome: 'refused'; readonly refusal: 'unknown-person' | 'stale-version' | 'last-administrator' | 'sign-in-name-in-use' | 'invite-open' | 'not-allowed' | 'not-recorded' };
 
+export interface OwnerTransfer {
+  /** The disabled account the investigations are moved from. */
+  readonly personId: string;
+  readonly toUserId: string;
+  readonly actorId: string;
+  readonly traceId: string;
+  readonly expectedVersion: number;
+  /** The look at the caller, taken while their account is held. */
+  readonly confirm: () => Promise<void>;
+  /** Moves every investigation of `personId`, with its draft, to `toUserId` in the transaction of the change, and answers what it moved. */
+  readonly move: (transaction: AuditTransaction) => Promise<readonly { readonly id: string; readonly sourceId: string }[]>;
+}
+
+export type OwnerTransferred =
+  | { readonly outcome: 'saved'; readonly version: number }
+  | { readonly outcome: 'refused'; readonly refusal: 'unknown-person' | 'account-active' | 'stale-version' | 'recipient-not-eligible' | 'not-allowed' | 'not-recorded' };
+
 /** The changes an Administrator makes to the accounts of a user-based deployment; each and its audit event are stored in one transaction. */
 export interface AccountChangesStore {
   setRole(change: RoleChange): Promise<RoleChanged>;
   setStatus(change: StatusChange): Promise<StatusChanged>;
+  transferInvestigations(change: OwnerTransfer): Promise<OwnerTransferred>;
 }
 
 export interface DirectoryRequest {

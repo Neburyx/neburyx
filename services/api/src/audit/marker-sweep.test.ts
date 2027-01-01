@@ -129,6 +129,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users/:id/reset-mfa', 'user.authenticator_reset'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users/:id/disable', 'user.disable', 'user.invite.revoke', 'user.recovery_link.revoke'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users/:id/enable', 'user.enable'),
+  ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users/:id/transfer-investigations', 'user.investigations.transfer', 'investigation.transfer'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/admin/users', 'user.invite'),
   ...because(NEEDS_SIGN_IN_TABLES, 'GET /v1/admin/invites', 'user.invite.list'),
   ...because(NEEDS_SIGN_IN_TABLES, 'DELETE /v1/admin/invites/:id', 'user.invite.revoke'),

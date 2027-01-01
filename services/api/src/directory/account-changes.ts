@@ -1,5 +1,6 @@
-import { adminAccountSavedSchema, adminRoleRequestSchema, adminStatusRequestSchema, type AccountChangesStore, type AdminAccountSaved, type RoleChanged, type StatusChanged } from '@neburyx/contracts';
+import { adminAccountSavedSchema, adminRoleRequestSchema, adminStatusRequestSchema, adminTransferRequestSchema, type AccountChangesStore, type AdminAccountSaved, type OwnerTransferred, type RoleChanged, type StatusChanged } from '@neburyx/contracts';
 import { z } from 'zod';
+import { investigationMove } from '../db/owner-transfer.js';
 import { AppError } from '../errors.js';
 import type { Principal } from '../seams/seams.js';
 
@@ -12,14 +13,14 @@ interface Ask {
   readonly confirm: () => Promise<void>;
 }
 
-type Refusal = Extract<RoleChanged | StatusChanged, { outcome: 'refused' }>['refusal'];
+type Refusal = Extract<RoleChanged | StatusChanged | OwnerTransferred, { outcome: 'refused' }>['refusal'];
 interface Saved {
   readonly answer: AdminAccountSaved;
   /** Says whether anything was written. */
   readonly changed: boolean;
 }
 
-function answered(saved: RoleChanged | StatusChanged): Saved {
+function answered(saved: RoleChanged | StatusChanged | OwnerTransferred): Saved {
   if (saved.outcome !== 'refused') return { answer: adminAccountSavedSchema.parse({ version: saved.version }), changed: saved.outcome === 'saved' };
   const refusal: Refusal = saved.refusal;
   if (refusal === 'unknown-person') throw new AppError('NOT_FOUND');
@@ -46,4 +47,12 @@ export async function saveRole(store: AccountChangesStore | undefined, { princip
 export async function saveStatus(store: AccountChangesStore | undefined, status: 'active' | 'disabled', { principal, traceId, personId, body, confirm }: Ask): Promise<Saved> {
   const request = asked(store, personId, adminStatusRequestSchema, body);
   return answered(await request.store.setStatus({ ...request.body, status, personId: request.id, actorId: principal.id, traceId, confirm }));
+}
+
+/** Moves the investigations of one disabled account to another. The caller is an Administrator already; the answer says nothing of what was moved. */
+export async function transferInvestigations(store: AccountChangesStore | undefined, { principal, traceId, personId, body, confirm }: Ask): Promise<AdminAccountSaved> {
+  const request = asked(store, personId, adminTransferRequestSchema, body);
+  const toUserId = request.body.toUserId.toLowerCase();
+  const change = { personId: request.id, toUserId, expectedVersion: request.body.expectedVersion, actorId: principal.id, traceId, confirm, move: investigationMove(request.id, toUserId) };
+  return answered(await request.store.transferInvestigations(change)).answer;
 }

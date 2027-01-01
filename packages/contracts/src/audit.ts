@@ -403,6 +403,9 @@ export type SavedListAuditDetail = z.infer<typeof savedListAuditDetailSchema>;
 const roleChangeAuditDetailSchema = z.strictObject({ from: roleSchema.nullable(), to: roleSchema.nullable() });
 type RoleChangeAuditDetail = z.infer<typeof roleChangeAuditDetailSchema>;
 
+const ownerTransferAuditDetailSchema = z.strictObject({ from: z.uuid(), to: z.uuid() });
+type OwnerTransferAuditDetail = z.infer<typeof ownerTransferAuditDetailSchema>;
+
 const grantChangeAuditDetailSchema = z.strictObject({ change: z.enum(['granted', 'revoked', 'sensitive-on', 'sensitive-off']), grantsVersion: wholeCount, viewSensitive: z.boolean() });
 type GrantChangeAuditDetail = z.infer<typeof grantChangeAuditDetailSchema>;
 
@@ -461,6 +464,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ typeRules: typeRulesAuditDetailSchema }),
   z.strictObject({ retention: retentionAuditDetailSchema }),
   z.strictObject({ roleChange: roleChangeAuditDetailSchema }),
+  z.strictObject({ ownerTransfer: ownerTransferAuditDetailSchema }),
   z.strictObject({ link: z.strictObject({ outcome: linkOutcomeSchema }) }),
   z.strictObject({ membershipChange: membershipChangeAuditDetailSchema }),
   z.strictObject({ grantChange: grantChangeAuditDetailSchema }),
@@ -530,6 +534,8 @@ export type AuditDetail =
   | { readonly grantChange?: never; readonly clientAddress: string; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly counts?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A person's role before and after; `null` is no role. */
   | { readonly grantChange?: never; readonly roleChange: RoleChangeAuditDetail; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** Whose investigations moved, and to whom: account IDs only. */
+  | { readonly ownerTransfer: OwnerTransferAuditDetail; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never }
   /** How many team memberships a sign-in made and ended: counts only, never a group name. */
   | { readonly grantChange?: never; readonly membershipChange: MembershipChangeAuditDetail; readonly roleChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; readonly summary?: never; readonly evidencePack?: never; readonly evidencePackAccess?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly lookup?: never; readonly run?: never; readonly savedList?: never }
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly reason: 'cancelled' | 'timeout' | 'policy-unavailable' | (typeof AI_ROUTE_REFUSAL_REASONS)[number]; readonly target?: never; readonly type?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
@@ -648,6 +654,15 @@ export interface AuditSink {
   record(event: AuditEvent, options?: AuditWriteOptions): Promise<void>;
   /** Counts and logs, by its ids, an event the caller could not build; the queue of the application has it, a sink that stores events does not. */
   failed?(event: AuditEvent): void;
+}
+
+/** A sink that stores many events of one change at once: all of them, in the change's transaction, or none. */
+export interface GroupedAuditSink extends AuditSink {
+  recordAll(events: readonly AuditEvent[], options: AuditWriteOptions & { readonly transaction: AuditTransaction }): Promise<void>;
+}
+
+export function recordsGroups(sink: AuditSink): sink is GroupedAuditSink {
+  return 'recordAll' in sink && typeof sink.recordAll === 'function';
 }
 
 /** What the preview's audit sink is given when it is built: the application's own database login and the limits that login's pool keeps, so the sink repeats no number of its own. */

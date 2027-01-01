@@ -1,3 +1,4 @@
+import { recordsGroups, type GroupedAuditSink } from '@neburyx/contracts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AuditEvent, AuditSink } from './seams.js';
 
@@ -28,5 +29,9 @@ export function notingRefusals(sink: AuditSink): AuditSink {
     }
     return sink.record(...args);
   };
-  return sink.failed === undefined ? { record } : { record, failed: (event) => sink.failed?.(event) };
+  const noting: AuditSink = sink.failed === undefined ? { record } : { record, failed: (event) => sink.failed?.(event) };
+  // a group holds the events of a change that was allowed, so there is no refusal in it to note
+  if (!recordsGroups(sink)) return noting;
+  const grouped: GroupedAuditSink = { ...noting, recordAll: (events, options) => sink.recordAll(events, options) };
+  return grouped;
 }

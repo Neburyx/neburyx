@@ -60,6 +60,8 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'invite-open': { message: 'An invite for this sign-in name is still open. Revoke it or wait until it expires.', retryable: false },
   'stale-version': { message: 'This account changed since it was shown. Reload it and make your change again.', retryable: false },
   'account-disabled': { message: 'This account is disabled: enable it first.', retryable: false },
+  'account-active': { message: 'Disable this account before moving its investigations.', retryable: false },
+  'recipient-not-eligible': { message: 'The person chosen cannot receive investigations. Choose an active Administrator or Investigator.', retryable: false },
   'last-administrator': { message: 'At least one active Administrator is required.', retryable: false },
   'key-mismatch': { message: 'The host operator must check the key that protects authenticators. Nothing was changed.', retryable: false },
 };

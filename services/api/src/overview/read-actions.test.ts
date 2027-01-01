@@ -13,7 +13,7 @@ const NOT_COUNTED = [
   'audit.export.create', 'audit.export.download', 'audit.list', 'audit.partition.drop', 'audit.pattern_events.purge', 'auth.break_glass.alert', 'auth.break_glass.signin', 'auth.lockout',
   'auth.signin', 'auth.signout', 'checked-list.read', 'checked-list.save', 'checked-list.save.refused', 'entity.template_run', 'evidence.pack.create', 'evidence.pack.download',
   'evidence.pack.purge', 'evidence.pack.read', 'export.create', 'export.download', 'exports.metadata', 'graph.read_refs', 'investigation.archive', 'investigation.close',
-  'investigation.delete', 'investigation.list.oversight', 'investigation.open', 'investigation.open.oversight', 'investigation.purge', 'investigation.reopen', 'investigation.restore',
+  'investigation.delete', 'investigation.list.oversight', 'investigation.open', 'investigation.open.oversight', 'investigation.purge', 'investigation.reopen', 'investigation.restore', 'investigation.transfer',
   'investigation.view.delete', 'investigation.view.rename', 'investigation.view.restore', 'investigation.view.save', 'investigations.list', 'investigations.restore',
   'investigations.snapshot', 'link.verify', 'lookup.approval', 'lookup.destinations', 'lookup.outcome', 'lookup.prepare', 'lookup.send', 'lookup.unconfirmed', 'pattern.change',
   'pattern.copy', 'pattern.delete', 'pattern.list', 'pattern.preview', 'pattern.purge', 'pattern.save', 'pattern.share', 'pattern.unshare', 'pattern.validate', 'request.replay',
@@ -21,7 +21,7 @@ const NOT_COUNTED = [
   'source.rebind', 'source.schema_draft_constraints', 'source.schema_draft_indexes', 'source.schema_draft_tokens', 'source.schema_indexes', 'source.schema_tokens',
   'source.stable_id_duplicates', 'source.test', 'source.type_rules.record', 'source.write_probe', 'sources.stored-check', 'team.membership.changed', 'template.list',
   'user.authenticator_reset', 'user.authenticator_reset.redeem', 'user.break_glass.create', 'user.break_glass.replace', 'user.break_glass.unlock', 'user.disable', 'user.enable',
-  'user.grants.read', 'user.invite', 'user.invite.list', 'user.invite.redeem', 'user.invite.revoke', 'user.list', 'user.password.change', 'user.password_reset', 'user.password_reset.redeem', 'user.recovery_link.revoke', 'user.role.changed',
+  'user.grants.read', 'user.invite', 'user.invite.list', 'user.invite.redeem', 'user.investigations.transfer', 'user.invite.revoke', 'user.list', 'user.password.change', 'user.password_reset', 'user.password_reset.redeem', 'user.recovery_link.revoke', 'user.role.changed',
 ];
 
 const documented = [...new Set([...readFileSync(new URL('../../../../docs/audit-events.md', import.meta.url), 'utf8').matchAll(/^\| `([a-z][^`]*)`/gm)].map(([, action]) => action ?? ''))];

@@ -42,6 +42,7 @@ const SHAPES: readonly [string, unknown, readonly string[], readonly string[]][]
   ['limitsChange', { limitsChange: { version: 2, changes: [{ key: 'maxPage', from: 50, to: 20 }] } }, ['limitsVersion=2', 'maxPage=50 to 20'], ['limitsVersion=2', 'maxPage=50 to 20']],
   ['roleChange', { roleChange: { from: null, to: 'viewer' } }, ['fromRole=none', 'toRole=viewer'], ['fromRole=none', 'toRole=viewer']],
   ['membershipChange', { membershipChange: { added: 1, removed: 0 } }, ['added=1', 'removed=0'], ['added=1', 'removed=0']],
+  ['ownerTransfer', { ownerTransfer: { from: '0192f000-0000-7000-8000-000000000001', to: '0192f000-0000-7000-8000-000000000002' } }, [], []],
   ['link', { link: { outcome: 'accepted' } }, ['outcome=accepted'], ['outcome=accepted']],
   ['threadClear', { threadClear: { cleared: false } }, ['cleared=false'], ['cleared=false']],
   ['threadRemoval', { threadRemoval: { rule: 'clear', origin: 'variable' } }, ['threadRule=clear', 'ruleOrigin=variable'], ['threadRule=clear', 'ruleOrigin=variable']],

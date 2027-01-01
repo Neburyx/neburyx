@@ -78,6 +78,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/entities/:sourceId/:entityType/:stableId': { releases: 'source', events: durable('entity.load') },
   'POST /v1/entities/lookup': { releases: 'source', events: durable('entity.load') },
   'GET /v1/edges/:ref': { releases: 'source', events: durable('edge.load', 'edge.aggregate_summary', 'edge.aggregate_sample', 'edge.derived_support'), refusesHidden: 'type' },
+  'POST /v1/admin/users/:id/transfer-investigations': { releases: 'application', events: privileged('user.investigations.transfer', 'investigation.transfer'), note: 'in the transaction of the transfer, one for the accounts and one for each investigation; a refused request writes nothing' },
   'GET /v1/source-links/:ref': { releases: 'source', events: durable('source.link', 'entity.load', 'edge.load'), refusesHidden: 'type' },
   'POST /v1/search/entities': { releases: 'source', events: durable('entity.search', 'entity.search_facets', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
   'POST /v1/search/entities/more': { releases: 'source', events: durable('entity.search', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
