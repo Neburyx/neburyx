@@ -496,7 +496,8 @@ describe('a file holding a degree figure, made before a rule hid what the figure
 
   it('gives neither the file nor the figure on any way back to them, under the rule recorded for the source', async () => {
     const answers = await handedOver({}, { hiddenTypes: { investigator: { relationships: ['MADE_FROM'] } }, recordedRules: true });
-    for (const [name, answer] of Object.entries(answers)) expect(answer.body, name).not.toContain(COUNT);
+    // a trace id is random hex and can hold the digits by chance: its value alone is left out of what is searched
+    for (const [name, answer] of Object.entries(answers)) expect(answer.body.replace(/("traceId":")tr-[0-9a-f-]{36}(")/g, '$1$2'), name).not.toContain(COUNT);
     expect(Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, [answer.statusCode, answer.json<{ error?: { code: string; details?: { reason?: string } } }>().error?.details?.reason ?? answer.json<{ error?: { code: string } }>().error?.code]]))).toEqual({
       exportState: [403, 'access-changed'],
       exportReplay: [409, 'CONFLICT'],
