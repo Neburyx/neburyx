@@ -61,9 +61,11 @@ const seed = (count: number, sourceId = 'demo'): Promise<unknown> =>
     [`${TODAY}T00:00:01Z`, OTHER, count, sourceId],
   );
 
-const TOMORROW = new Date(Date.parse(TODAY) + 86_400_000).toISOString().slice(0, 10);
+/** Two days of a past month, so that the events and their partition do not depend on the day the test runs. */
+const FIRST_DAY = '2026-06-14';
+const SECOND_DAY = '2026-06-15';
 /** Every combination of two days, two actors, two actions and two results, each at a second of its own. */
-const MIXED = [TODAY, TOMORROW]
+const MIXED = [FIRST_DAY, SECOND_DAY]
   .flatMap((day) => [ADMIN, OTHER].flatMap((actorId) => ['graph.expand', 'graph.search'].flatMap((action) => (['success', 'denied'] as const).map((result) => ({ day, actorId, action, result })))))
   .map((event, index) => ({ ...event, at: `${event.day}T00:00:${String(index + 10)}.000Z` }));
 
@@ -122,13 +124,14 @@ describe('an export of the audit log against Postgres', () => {
   });
 
   it.each([
-    ['one day of two', { from: TODAY, to: TODAY }],
-    ['both days', { from: TODAY, to: TOMORROW }],
-    ['one person', { from: TODAY, to: TOMORROW, actorId: OTHER }],
-    ['one action', { from: TODAY, to: TOMORROW, action: 'graph.search' }],
-    ['one result', { from: TODAY, to: TOMORROW, result: 'denied' as const }],
-    ['a narrower range and every filter', { from: TOMORROW, to: TOMORROW, actorId: ADMIN, action: 'graph.expand', result: 'success' as const }],
+    ['one day of two', { from: FIRST_DAY, to: FIRST_DAY }],
+    ['both days', { from: FIRST_DAY, to: SECOND_DAY }],
+    ['one person', { from: FIRST_DAY, to: SECOND_DAY, actorId: OTHER }],
+    ['one action', { from: FIRST_DAY, to: SECOND_DAY, action: 'graph.search' }],
+    ['one result', { from: FIRST_DAY, to: SECOND_DAY, result: 'denied' as const }],
+    ['a narrower range and every filter', { from: SECOND_DAY, to: SECOND_DAY, actorId: ADMIN, action: 'graph.expand', result: 'success' as const }],
   ])('holds the rows the list shows for the same range and filters: %s', async (_case, request) => {
+    await rows(database.ownerUrl, "SELECT audit_create_partition('2026-06-01')");
     for (const { at, actorId, action, result } of MIXED) {
       await rows(database.ownerUrl, `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id) VALUES (gen_random_uuid(), $1::timestamptz, $2, 'investigator', $3, $4, 'demo', 'trace')`, [at, actorId, action, result]);
     }

@@ -1,6 +1,6 @@
-import { lookup } from 'node:dns/promises';
+import dns from 'node:dns';
 import { createServer, type Server, type Socket } from 'node:net';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSourceGate } from '../../../services/api/src/gate/source-gate.js';
 import { marked } from '../../../services/api/src/testing/audit-markers.js';
 import { setRole } from '../../../services/api/src/testing/console-furnish.js';
@@ -17,21 +17,34 @@ import { MARKED_CONNECTION, SOURCE_LOGIN, SOURCE_PASSWORD, useMarkedInstallation
  */
 const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
-const HOST = `${marked('driver-host')}.localhost`;
+/** A name no resolver has (`.invalid` is reserved), answered here with the loopback address, so the test asks nothing of the machine's resolver. */
+const HOST = `${marked('driver-host')}.invalid`;
 const SECRETS = { 'source login': SOURCE_LOGIN, 'source password': SOURCE_PASSWORD, 'source host': HOST, 'source database name': MARKED_CONNECTION.database };
 const ECHO = `refused for ${SOURCE_LOGIN} with ${SOURCE_PASSWORD} at ${HOST}, database ${MARKED_CONNECTION.database}`;
 
 const servers: Server[] = [];
 const sockets = new Set<Socket>();
+const systemLookup = dns.lookup;
+/** How often the name above was looked up. */
+let lookups = 0;
+beforeAll(() => {
+  // the driver looks a name up with `dns.lookup` and connects to what it is given
+  dns.lookup = ((hostname: string, ...rest: unknown[]) => {
+    if (hostname !== HOST) return (systemLookup as (...args: unknown[]) => void)(hostname, ...rest);
+    lookups += 1;
+    const done = rest.at(-1) as (...args: unknown[]) => void;
+    const all = (rest[0] as { all?: boolean }).all === true;
+    process.nextTick(() => (all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)));
+  }) as typeof dns.lookup;
+});
 afterAll(async () => {
+  dns.lookup = systemLookup;
   for (const socket of sockets) socket.destroy();
   await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
 });
 
 /** A port of the loopback address with the named behaviour behind it, what was received there and how many failures were sent from it. */
 async function source(behaviour: Behaviour): Promise<{ port: number; received: () => number; failures: () => number }> {
-  // the address the name gives, so that nothing outside this machine can reach the listener, and a name that does not resolve fails here
-  const { address } = await lookup(HOST);
   let received = 0;
   let failures = 0;
   const server = createServer((socket) => {
@@ -40,7 +53,7 @@ async function source(behaviour: Behaviour): Promise<{ port: number; received: (
     socket.on('data', (data) => (received += data.length));
     fakeBolt(socket, behaviour, ECHO, () => (failures += 1));
   });
-  await new Promise<void>((resolve) => server.listen(0, address, resolve));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as { port: number };
   if (behaviour === 'nothing listens') await new Promise((resolve) => server.close(resolve));
   else servers.push(server);
@@ -112,12 +125,15 @@ describe('the errors of the real driver reach no answer, log or event with a sec
   it.each(CASES.map((each) => [each.behaviour, each.scheme ?? 'bolt', each] as const))('when the source %s, over %s', async (behaviour, scheme, expected) => {
     const listener = await source(behaviour);
     const uri = `${scheme}://${HOST}:${listener.port}`;
+    const looked = lookups;
     const raised = await raisedAt(uri);
+    expect(lookups, 'the driver looks the name up here').toBeGreaterThan(looked);
     expect(`${raised.code}: ${raised.message}`).toMatch(expected.raises);
     if (ECHOES(behaviour)) for (const secret of Object.values(SECRETS)) expect(raised.message).toContain(secret);
     // the driver's own words for a routing it could not find name the database
     if (scheme === 'neo4j') expect(raised.message).toContain(MARKED_CONNECTION.database);
 
+    const lookedByThen = lookups;
     const site = await install('user_based', { io: { openSourceGate: createSourceGate }, declares: { uri, budgets: { timeout_ms: 2000, queue_wait_ms: 1000 } } });
     const admin = await site.signIn(site.people.first);
     await setRole(site, admin.userId, 'administrator');
@@ -136,6 +152,7 @@ describe('the errors of the real driver reach no answer, log or event with a sec
       else if (behaviour !== 'nothing listens') expect(listener.received(), `${name} reaches the listener`).toBeGreaterThan(received);
       if (REACHES.includes(sent) && ECHOES(behaviour)) expect(listener.failures(), `${name} is sent a failure`).toBeGreaterThan(failures);
     }
+    expect(lookups, 'the application looks the name up here, at its start or for a request').toBeGreaterThan(lookedByThen);
     const [tested, opened, read] = answers;
     expect(read?.statusCode, `the read of one record is not answered: ${read?.body}`).toBeGreaterThanOrEqual(500);
     const test = JSON.parse(tested?.body ?? '{}') as { stateReason?: string; error?: { code: string } };

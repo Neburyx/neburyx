@@ -131,11 +131,14 @@ describe('the overview of the console', () => {
 
   it('reads the trail through an index on a long trail', async () => {
     const { site, admin, source } = await trail();
-    await site.sql("SELECT audit_create_partition(date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'UTC')::date)");
+    // a fixed time late in a past month: the events fill that month back from it, whatever day the test runs on
+    const anchor = new Date('2026-06-25T00:00:00Z');
+    const long = 'audit_events_y2026m06';
+    await site.sql("SELECT audit_create_partition('2026-06-01')");
     await site.sql(
       `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id)
-       SELECT gen_random_uuid(), now() - interval '2 days' - n * interval '20 seconds', $1, 'investigator', 'graph.expand', 'denied', $2, n::text FROM generate_series(1, 100000) n`,
-      [admin.userId, source],
+       SELECT gen_random_uuid(), $3::timestamptz - n * interval '20 seconds', $1, 'investigator', 'graph.expand', 'denied', $2, n::text FROM generate_series(1, 100000) n`,
+      [admin.userId, source, anchor.toISOString()],
     );
     await site.sql('ANALYZE audit_events');
     const pool = new pg.Pool({ connectionString: site.database.ownerUrl, max: 1 });
@@ -151,7 +154,7 @@ describe('the overview of the console', () => {
         return { query, release: (failed?: Error) => client.release(failed) };
       },
     } as unknown as pg.Pool;
-    const range = { sourceIds: [source], restrictedSourceIds: [], keptRefusals: [], checkedActions: [], checkedOnEveryResult: [], sourcelessActions: [], since: new Date(Date.now() - 86_400_000).toISOString(), before: new Date().toISOString(), timeoutMs: 5_000 };
+    const range = { sourceIds: [source], restrictedSourceIds: [], keptRefusals: [], checkedActions: [], checkedOnEveryResult: [], sourcelessActions: [], since: new Date(anchor.getTime() - 86_400_000).toISOString(), before: anchor.toISOString(), timeoutMs: 5_000 };
     try {
       await countTrail(explaining, { ...range, actions: READ_ACTIONS, results: ['success', 'partial'] });
       await countTrail(explaining, { ...range, results: ['denied'] });
@@ -163,11 +166,11 @@ describe('the overview of the console', () => {
     }
     expect(plans).toHaveLength(5);
     // an empty month is read as it is; a month that holds the trail is read through an index
-    const long = await site.sql('SELECT tableoid::regclass::text AS name FROM audit_events GROUP BY 1 HAVING count(*) > 1000');
-    expect(long.length).toBeGreaterThan(0);
+    expect(await site.sql('SELECT tableoid::regclass::text AS name FROM audit_events GROUP BY 1 HAVING count(*) > 1000')).toEqual([{ name: long }]);
     for (const plan of plans) {
+      expect(plan).toContain(`"Relation Name":"${long}"`);
       expect(plan).toMatch(/Index (Only )?Scan/);
-      for (const { name } of long) expect(plan).not.toMatch(new RegExp(`"Node Type":"Seq Scan"[^{}]*"Relation Name":"${String(name)}"`));
+      expect(plan).not.toMatch(new RegExp(`"Node Type":"Seq Scan"[^{}]*"Relation Name":"${long}"`));
     }
   });
 
