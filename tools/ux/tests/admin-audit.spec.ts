@@ -72,3 +72,41 @@ test('a selection too large for one file is said, with the filters kept', async 
   await expect(page.getByText('More than 10,000 events match, so no file was made.', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
+
+test('the emergency sign-in links of the Overview open the Audit log narrowed to those sign-ins', async ({ page }) => {
+  await signedInForAudit(page.context());
+  const event = (number: number, at: string, action: string, result = 'success') => ({ id: `0198c0de-0000-7000-8000-00000000010${number}`, at, actor: { id: '0198c0de-0000-7000-8000-00000000000b', name: 'Emergency Administrator' }, role: 'administrator', action, result, caseRef: `CASE-SYNTHETIC-${number}`, source: null, resource: null, details: [], detailsUnavailable: false });
+  const held = [
+    event(1, '2026-03-02T09:00:00.000000Z', 'auth.signin'),
+    event(2, '2026-03-02T07:02:00.000000Z', 'auth.break_glass.signin'),
+    event(3, '2025-11-18T21:30:00.000000Z', 'auth.break_glass.signin'),
+    // refused sign-ins, which the links leave out
+    event(4, '2026-03-02T06:59:00.000000Z', 'auth.break_glass.signin', 'denied'),
+    event(5, '2025-11-18T21:29:00.000000Z', 'auth.break_glass.signin', 'denied'),
+  ];
+  // answers as the server narrows, so a row shows only where the page asked for it
+  await page.context().route((url) => url.pathname === '/v1/admin/audit', (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    const from = asked.get('from') ?? '2026-03-02';
+    const to = asked.get('to') ?? '2026-03-02';
+    const items = held.filter((each) => each.at.slice(0, 10) >= from && each.at.slice(0, 10) <= to && (asked.get('action') ?? each.action) === each.action && (asked.get('result') ?? each.result) === each.result);
+    return route.fulfill({ json: { from, to, items, nextCursor: null, choices: { actors: { items: [], complete: true }, actions: { items: ['auth.break_glass.signin', 'auth.signin'], complete: true } } } });
+  });
+  const rows = page.getByRole('table', { name: 'Audit events' }).getByRole('row');
+
+  await page.goto('/admin');
+  await page.getByRole('link', { name: 'Open audit log · Break-glass sign-in' }).click();
+  await expect(page).toHaveURL(/\/admin\/audit\?from=2026-03-02&to=2026-03-02&action=auth\.break_glass\.signin&result=success$/);
+  await expect(page.getByLabel('Action')).toHaveValue('auth.break_glass.signin');
+  await expect(page.getByLabel('Status')).toHaveValue('success');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('CASE-SYNTHETIC-2');
+
+  await page.goBack();
+  await page.getByRole('link', { name: 'Nov 2025' }).click();
+  await expect(page).toHaveURL(/from=2025-11-01&to=2025-11-30&action=auth\.break_glass\.signin&result=success$/);
+  await expect(page.getByLabel('Action')).toHaveValue('auth.break_glass.signin');
+  await expect(page.getByLabel('Status')).toHaveValue('success');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('CASE-SYNTHETIC-3');
+});

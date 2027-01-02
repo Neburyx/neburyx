@@ -76,6 +76,41 @@ describe('the saved limits of a source', () => {
     expect(demo?.limits).toMatchObject({ timeoutMs: 9012, maxPage: 20, defaultPage: 20, userConcurrency: 4 });
   });
 
+  it('refuses a save above the ceiling a lowered file declares, once the application is started on it', async () => {
+    const site = await install('user_based', { declares: { budgets: { timeout_ms: 8000 } } });
+    const person = await site.signIn(site.people.first);
+    await site.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    const save = (timeoutMs: number, expectedVersion: number) => site.call(person, { method: 'PUT', url: '/v1/admin/policies/limits', payload: { sourceId: 'demo', limits: { timeoutMs }, expectedVersion } });
+    const stored = () => site.sql('SELECT version, timeout_ms FROM source_limits ORDER BY version');
+    expect((await save(7000, 0)).statusCode).toBe(200);
+
+    await site.restartDeclaring({ budgets: { timeout_ms: 5000 } });
+
+    const refused = await save(6000, 1);
+    expect([refused.statusCode, refused.json().error.code], refused.body).toEqual([400, 'INVALID_REQUEST']);
+    expect(await stored()).toEqual([{ version: 1, timeout_ms: 7000 }]);
+    const kept = await save(5000, 1);
+    expect(kept.statusCode, kept.body).toBe(200);
+    expect(await stored()).toEqual([{ version: 1, timeout_ms: 7000 }, { version: 2, timeout_ms: 5000 }]);
+  });
+
+  it('answers a save for a source without a grant as it answers one for a source that does not exist', async () => {
+    const { site, person } = await signedInAdministrator('user_based');
+    const save = async (sourceId: string) => {
+      const { statusCode, headers, body } = await site.call(person, { method: 'PUT', url: '/v1/admin/policies/limits', payload: { sourceId, limits: { maxPage: 20 }, expectedVersion: 0 } });
+      const { date: _date, 'x-trace-id': _trace, ...compared } = headers;
+      const { error } = JSON.parse(body) as { error: Record<string, unknown> };
+      const { traceId: _traceId, ...said } = error;
+      return { statusCode, headers: compared, said, length: body.length };
+    };
+
+    const held = await save(HELD_BACK);
+
+    expect(held.statusCode).toBe(404);
+    expect(held).toEqual(await save('synthetic-never-was'));
+    expect(await site.sql('SELECT 1 FROM source_limits')).toEqual([]);
+  });
+
   it('cannot be changed or removed by the application role', async () => {
     const { site, save } = await signedInAdministrator('user_based');
     await save('demo', 1, 6000);

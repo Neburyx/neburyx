@@ -1,7 +1,9 @@
+import { totpStepAt } from '@neburyx/ee-auth/testing';
 import { adminInviteCreatedSchema, adminInvitesResponseSchema, adminUsersResponseSchema, openedInviteSchema } from '@neburyx/contracts';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { useInstallations, type Installation, type Session } from '../testing/installation.js';
+import { codeAt, codeOf, PASSWORD } from '../testing/sign-in-rig.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -76,6 +78,32 @@ describe('an invite made in the console', () => {
     expect(openedInviteSchema.parse(opened.json()).issuer).toMatchObject({ role: 'administrator' });
     await site.sql("UPDATE user_invites SET expires_at = now() - interval '1 second' WHERE id = $1", [created.id]);
     expect(failure(await redeem(site, tokenOf(created.link)))).toEqual([404, 'NOT_FOUND', undefined]);
+  });
+
+  it('makes the account it invited, once, and that account signs in', async () => {
+    const { site, admin } = await started();
+    const created = adminInviteCreatedSchema.parse((await invite(site, admin, person('morgan.example', { role: 'viewer' }))).json());
+    const token = tokenOf(created.link);
+    const invited = await site.browser();
+    const opened = openedInviteSchema.parse((await invited.post('/v1/auth/local/links/redeem', { token })).json());
+    const key = opened.authenticator.key;
+    const finishing = { token, password: PASSWORD, code: codeOf(key), ticket: opened.ticket };
+
+    const finished = await invited.post('/v1/auth/local/links/redeem', finishing);
+
+    expect(finished.statusCode, finished.body).toBe(204);
+    const accounts = () => site.sql("SELECT id, display_name, role, status FROM users WHERE login_name = 'morgan.example'");
+    const [account, ...others] = await accounts();
+    expect([account, others]).toEqual([expect.objectContaining({ display_name: 'Morgan Example', role: 'viewer', status: 'active' }), []]);
+    expect(await invites(site)).toEqual([expect.objectContaining({ used_at: expect.any(Date), revoked_at: null })]);
+
+    for (const again of [{ token }, finishing]) expect(failure(await (await site.browser()).post('/v1/auth/local/links/redeem', again))).toEqual([404, 'NOT_FOUND', undefined]);
+    expect(await accounts()).toHaveLength(1);
+
+    const browser = await site.browser();
+    // the next step, because finishing the invite used the code of this one
+    const signedIn = await browser.mfa(await browser.login('morgan.example', PASSWORD), codeAt(key, totpStepAt(new Date()) + 1));
+    expect(signedIn.statusCode, signedIn.body).toBe(204);
   });
 
   it('is refused for a name in use or already invited, and for a bad field, storing nothing', async () => {

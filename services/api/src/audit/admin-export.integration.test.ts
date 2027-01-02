@@ -49,7 +49,7 @@ const common = () => ({ store: store(), mapping, declaredTypesOf, policy: create
 
 function exportOf(sink: AuditStore['sink'] = audit.sink) {
   const create = createAuditExport({ ...common(), files: createExportFileStore(directory), audit: sink, delivery: sink, refusals: sink, retentionDays: () => Promise.resolve(7) });
-  return (key: string = uuidv7()) => create({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), key, fingerprint: 'same', request: { from: TODAY, to: TODAY } });
+  return (key: string = uuidv7(), request: Parameters<typeof create>[0]['request'] = { from: TODAY, to: TODAY }) => create({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), key, fingerprint: 'same', request });
 }
 
 /** `count` events of a source, the granted one unless another is named, one microsecond apart. */
@@ -60,6 +60,12 @@ const seed = (count: number, sourceId = 'demo'): Promise<unknown> =>
      SELECT gen_random_uuid(), $1::timestamptz + n * interval '1 microsecond', $2::uuid, 'investigator', 'graph.expand', 'success', $4, 'trace' FROM generate_series(1, $3::int) AS n`,
     [`${TODAY}T00:00:01Z`, OTHER, count, sourceId],
   );
+
+const TOMORROW = new Date(Date.parse(TODAY) + 86_400_000).toISOString().slice(0, 10);
+/** Every combination of two days, two actors, two actions and two results, each at a second of its own. */
+const MIXED = [TODAY, TOMORROW]
+  .flatMap((day) => [ADMIN, OTHER].flatMap((actorId) => ['graph.expand', 'graph.search'].flatMap((action) => (['success', 'denied'] as const).map((result) => ({ day, actorId, action, result })))))
+  .map((event, index) => ({ ...event, at: `${event.day}T00:00:${String(index + 10)}.000Z` }));
 
 const exportRows = async (): Promise<{ status: string; storage_key: string | null }[]> => (await rows(database.ownerUrl, 'SELECT status, storage_key FROM exports ORDER BY created_at')) as { status: string; storage_key: string | null }[];
 const createdEvents = async () => rows(database.ownerUrl, `SELECT source_id, investigation_id, detail FROM audit_events WHERE action = 'audit.export.create'`);
@@ -113,6 +119,31 @@ describe('an export of the audit log against Postgres', () => {
     expect(lines.join()).not.toMatch(/ungranted|CASE-DELETED/);
     expect(record.record.status).toBe('ready');
     expect(await createdEvents()).toEqual([{ source_id: null, investigation_id: null, detail: { export: { format: 'csv', kind: 'audit-csv', from: TODAY, to: TODAY, rows: 4 } } }]);
+  });
+
+  it.each([
+    ['one day of two', { from: TODAY, to: TODAY }],
+    ['both days', { from: TODAY, to: TOMORROW }],
+    ['one person', { from: TODAY, to: TOMORROW, actorId: OTHER }],
+    ['one action', { from: TODAY, to: TOMORROW, action: 'graph.search' }],
+    ['one result', { from: TODAY, to: TOMORROW, result: 'denied' as const }],
+    ['a narrower range and every filter', { from: TOMORROW, to: TOMORROW, actorId: ADMIN, action: 'graph.expand', result: 'success' as const }],
+  ])('holds the rows the list shows for the same range and filters: %s', async (_case, request) => {
+    for (const { at, actorId, action, result } of MIXED) {
+      await rows(database.ownerUrl, `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, source_id, trace_id) VALUES (gen_random_uuid(), $1::timestamptz, $2, 'investigator', $3, $4, 'demo', 'trace')`, [at, actorId, action, result]);
+    }
+    const asked: { from: string; to: string; actorId?: string; action?: string; result?: 'success' | 'denied' } = request;
+    const expected = MIXED.filter((event) => event.day >= asked.from && event.day <= asked.to && (asked.actorId ?? event.actorId) === event.actorId && (asked.action ?? event.action) === event.action && (asked.result ?? event.result) === event.result)
+      .map((event) => event.at)
+      .reverse();
+    const list = createAuditView({ ...common(), cursors: createCursorCodec({ key: randomBytes(32), clock: Date.now }), audit: { record: () => Promise.resolve() } });
+
+    const page = await list({ principal: PERSON, traceId: 'trace', confirm: () => Promise.resolve(), ...asked });
+    await exportOf()(uuidv7(), asked);
+    const [, ...lines] = await fileLines();
+
+    expect(page.items.map((item) => new Date(item.at).toISOString())).toEqual(expected);
+    expect(lines.map((line) => line.split(',')[0])).toEqual(expected.map((at) => `"${at}"`));
   });
 
   it('makes one export of two calls with one key at once, and lists the event of a repeat', async () => {
